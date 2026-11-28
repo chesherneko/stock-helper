@@ -23,6 +23,12 @@ const RISK: Record<RiskLevel, { tone: BadgeTone; icon: string; label: string; ri
 };
 
 /** "기사 23건 중 5건 반영 · 의견 2 · 제외 16" */
+const EFFECT_LABEL = {
+  POSITIVE: "호재로 보는 이유",
+  NEGATIVE: "악재로 보는 이유",
+  NEUTRAL: "주가 영향",
+} as const;
+
 const fetchIssue = (code: string, force: boolean, signal: AbortSignal) => api.getIssue(code, force, signal);
 
 export function IssueTab({ stock }: { stock: StockSearchItem }) {
@@ -88,6 +94,11 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
                     )}
                     {r.text}
                   </p>
+                  {r.why && (
+                    <p className="mt-1 text-sm leading-relaxed text-muted">
+                      <span className="font-semibold text-ink">{EFFECT_LABEL[r.effect ?? "NEUTRAL"]}</span> {r.why}
+                    </p>
+                  )}
                   {(r.sources.length > 0 || r.dart.length > 0) && r.basis !== "headline" && (
                     <details className="mt-1 text-sm text-muted">
                       <summary className="cursor-pointer select-none py-1 hover:text-ink">

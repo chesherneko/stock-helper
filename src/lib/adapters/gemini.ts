@@ -273,7 +273,15 @@ export interface IssueSummaryOutput {
   /** 요약의 근거 뉴스 번호 */
   summary_news_refs: number[];
   summary_dart_refs: number[];
-  reasons: { text: string; news_refs: number[]; dart_refs: number[] }[];
+  reasons: {
+    text: string;
+    /** 이 일이 주가에 어떤 방향인지 */
+    effect: NewsImpact;
+    /** 왜 그 방향으로 보는지, 주가로 어떻게 이어지는지 (일반적인 원리) */
+    why: string;
+    news_refs: number[];
+    dart_refs: number[];
+  }[];
   dart_alerts: { index: number; easy_explanation: string; risk_level: RiskLevel }[];
 }
 
@@ -331,12 +339,18 @@ const ISSUE_SCHEMA: Schema = {
       items: {
         type: "OBJECT",
         properties: {
-          text: { type: "STRING", description: "60자 이내 쉬운 문장" },
+          text: { type: "STRING", description: "무슨 일이 있었는지, 60자 이내 쉬운 문장" },
+          effect: { type: "STRING", enum: IMPACTS, description: "이 일이 이 종목 주가에 보통 어떤 방향으로 작용하는지" },
+          why: {
+            type: "STRING",
+            description:
+              "왜 그 방향으로 보는지, 회사 이익·주주 몫·투자 심리로 어떻게 이어지는지 쉬운 원리 설명 1~2문장, 120자 이내. 영향이 작을 것 같으면 그렇게 말함",
+          },
           news_refs: { type: "ARRAY", items: { type: "INTEGER" }, description: "근거 뉴스 번호들" },
           dart_refs: { type: "ARRAY", items: { type: "INTEGER" }, description: "근거 공시 번호들" },
         },
-        required: ["text", "news_refs", "dart_refs"],
-        propertyOrdering: ["text", "news_refs", "dart_refs"],
+        required: ["text", "effect", "why", "news_refs", "dart_refs"],
+        propertyOrdering: ["text", "effect", "why", "news_refs", "dart_refs"],
       },
     },
     dart_alerts: {
@@ -371,8 +385,10 @@ const ISSUE_SYSTEM = [
   "2) summary 는 reasons 와 기사 판정을 종합한 2~4문장이다. 기사 하나를 옮겨 적지 않는다. 여러 매체가 보도한 MAJOR 사실과 공시로 지금 무슨 일이 있는지 먼저 쓰고, 이어서 시장의 전망·의견이 어느 쪽으로 갈리는지 '~라는 분석도 있어요'처럼 의견임을 밝혀 쓴다. 호재와 악재가 섞이면 둘 다 쓴다. MAJOR 사실이 없으면 '큰 소식 없이 ~ 정도가 있었어요'처럼 비중을 솔직하게 쓴다.",
   "   one_line_summary 는 summary 의 제목(40자 이내)이다. summary 에 쓴 근거 번호를 summary_news_refs·summary_dart_refs 에 모두 넣는다.",
   "3) reasons 는 DIRECT+FACT 기사와 공시를 우선 근거로, 중요한 것(MAJOR, 보도 매체 수 많은 것)부터 쓴다. 각 줄에는 근거 번호(news_refs 또는 dart_refs)를 반드시 넣는다. 근거 없는 줄, 같은 내용의 반복은 쓰지 않는다.",
-  "4) 매수·매도 추천이나 주가 예측을 하지 않는다. 쉬운 존댓말(~해요)로 쓴다.",
-  "5) dart_alerts 는 입력 공시 번호마다 하나씩, 공시가 없으면 빈 배열.",
+  "4) reasons 의 why 에는 이 일이 왜 호재·악재·중립인지, 회사 이익·주주에게 돌아가는 몫·투자 심리 중 무엇을 거쳐 주가에 이어지는지 초보도 알 수 있게 원리로 설명한다. 예: '배당을 늘리면 주주가 받는 돈이 늘어 보통 주가에 좋게 받아들여져요. 다만 이미 알려진 내용이면 주가에 먼저 반영됐을 수 있어요.' 일부 사업부 조직 개편처럼 영향이 작으면 '당장 주가에 큰 영향은 없을 수 있어요'라고 솔직하게 쓴다. 기사에 없는 숫자·사실은 만들지 않는다.",
+  "   summary 에도 주요 소식이 왜 호재 또는 악재로 받아들여지는지 한 문장 넣는다.",
+  "5) 매수·매도 추천이나 '오를 것이다·내릴 것이다' 같은 주가 예측을 하지 않는다. 쉬운 존댓말(~해요)로 쓴다.",
+  "6) dart_alerts 는 입력 공시 번호마다 하나씩, 공시가 없으면 빈 배열.",
 ].join("\n");
 
 function intList(v: unknown, valid: Set<number>): number[] {
@@ -411,7 +427,13 @@ function validateIssue(raw: unknown, input: IssueSummaryInput): IssueSummaryOutp
     if (!isObj(r)) continue;
     const text = str(r.text, 80);
     if (!text) continue;
-    reasons.push({ text, news_refs: intList(r.news_refs, newsIdx), dart_refs: intList(r.dart_refs, dartIdx) });
+    reasons.push({
+      text,
+      effect: IMPACTS.find((i) => i === r.effect) ?? "NEUTRAL",
+      why: str(r.why, 160) ?? "",
+      news_refs: intList(r.news_refs, newsIdx),
+      dart_refs: intList(r.dart_refs, dartIdx),
+    });
     if (reasons.length === 3) break;
   }
 

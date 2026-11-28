@@ -33,6 +33,10 @@ export interface ReasonItem {
   text: string;
   /** fact=사실 보도·공시 근거, opinion=의견·전망만 근거, headline=AI 없이 기사 제목 나열 */
   basis: "fact" | "opinion" | "headline";
+  /** 주가에 보통 어떤 방향인지 (AI 판단) */
+  effect?: "POSITIVE" | "NEGATIVE" | "NEUTRAL";
+  /** 왜 그렇게 보는지, 주가로 어떻게 이어지는지 */
+  why?: string;
   sources: { title: string; press: string; url: string }[];
   dart: { title: string; url: string }[];
 }

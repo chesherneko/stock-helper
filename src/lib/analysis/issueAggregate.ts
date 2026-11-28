@@ -131,6 +131,8 @@ export function aggregateIssue(
       item: {
         text: r.text,
         basis: hasFact ? "fact" : "opinion",
+        effect: r.effect,
+        why: r.why || undefined,
         sources: newsRefs.map((n) => {
           const lead = sentClusters[n - 1].lead;
           return { title: lead.title, press: lead.press, url: lead.url };
