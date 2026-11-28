@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { StockSearchItem } from "@/types";
+import { marketLabel } from "@/types";
 import { api } from "@/lib/client/api";
 import { Check, Search, Star } from "lucide-react";
 import { StockAvatar } from "@/components/ui/StockAvatar";
@@ -143,7 +144,7 @@ export function SearchBox() {
                   <span className="min-w-0">
                     <span className="block truncate text-base font-semibold">{s.stock_name}</span>
                     <span className="block text-sm text-muted">
-                      <span className="tabular-nums">{s.stock_code}</span> · {s.market === "KOSPI" ? "코스피" : "코스닥"} · {s.custom_sector}
+                      <span className="tabular-nums">{s.stock_code}</span> · {marketLabel(s.market)} · {s.custom_sector}
                     </span>
                   </span>
                 </button>

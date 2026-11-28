@@ -1,5 +1,9 @@
-/** 시장 구분 */
-export type Market = "KOSPI" | "KOSDAQ";
+/** 시장 구분. UNKNOWN = seed:dart 가 거래소 목록 없이 넣어 아직 확인 못 한 종목 */
+export type Market = "KOSPI" | "KOSDAQ" | "UNKNOWN";
+
+export function marketLabel(m: Market): string {
+  return m === "KOSPI" ? "코스피" : m === "KOSDAQ" ? "코스닥" : "시장 미확인";
+}
 
 /** 한국형 테마 섹터 (stock_master.custom_sector) */
 export const SECTORS = [

@@ -1,5 +1,7 @@
 "use client";
 
+import { marketLabel } from "@/types";
+
 import { KeyRound, Search, X } from "lucide-react";
 import { useApp } from "@/components/layout/AppProvider";
 import { StockAvatar } from "@/components/ui/StockAvatar";
@@ -119,7 +121,7 @@ export function WatchlistView() {
                   <span className="block truncate text-[1.0625rem] font-semibold">{w.stock_name}</span>
                   <span className="block truncate text-sm text-muted">
                     <span className="tabular-nums">{w.stock_code}</span> ·{" "}
-                    {w.market === "KOSPI" ? "코스피" : "코스닥"} · {w.custom_sector}
+                    {marketLabel(w.market)} · {w.custom_sector}
                   </span>
                 </span>
                 <span className="shrink-0 text-right">

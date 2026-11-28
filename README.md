@@ -60,12 +60,14 @@ npm run dev                  # http://localhost:3000
 
 ### 종목 ↔ DART 고유번호 매핑
 ```bash
-npm run seed:dart                    # 기존 종목 corp_code·이름 갱신 + 새 코스피·코스닥 종목 추가 (첫 실행 수 분)
-npm run seed:dart -- --existing-only # 기존 행만 갱신 (빠름)
-npm run seed:dart -- --dry-run       # DB에 쓰지 않고 건수만 확인
+npm run seed:dart                  # corpCode.xml + 거래소 KIND 목록 조인 → 현재 상장 코스피·코스닥만 upsert (보통 5초 이내)
+npm run seed:dart -- --no-market   # KIND 없이 corpCode 만으로 (새 종목은 market 'UNKNOWN')
+npm run seed:dart -- --dry-run     # DB에 쓰지 않고 건수만 확인
 ```
+- 외부 요청은 corpCode.xml 1번 + KIND 상장법인목록 2번(코스피·코스닥)뿐이고, 모두 15초 타임아웃이 걸려 있어요. 기업개황 API 반복 호출은 하지 않습니다.
 - `custom_sector`는 upsert 컬럼에 넣지 않으므로 `seed.sql`로 지정한 섹터가 `'기타'`로 덮이지 않습니다. 새로 추가되는 종목만 기본값 `'기타'`가 됩니다.
-- `stock_name`은 DART 등록 회사명으로 바뀝니다 (예: 현대차 → 현대자동차).
+- `stock_name`은 KIND 회사명(예: SK하이닉스)으로 맞춰집니다.
+- KIND 다운로드가 실패하면 자동으로 `--no-market` 방식으로 바뀌어요. 기존 행은 원래 시장 값을 유지하고 새 종목만 `'UNKNOWN'`으로 들어가며, 이때는 `supabase/migrations/002_market_unknown.sql`을 먼저 한 번 실행해야 해요. 다음에 정상 실행하면 코스피·코스닥으로 고쳐집니다.
 - 매핑을 아직 안 돌렸거나 데모 모드여도, 종목을 열 때 corpCode.xml로 고유번호를 찾아 채웁니다.
 
 ### 뉴스 읽기 모드

@@ -1,36 +1,44 @@
 /**
- * [Phase 2] Open DART corpCode.xml → Supabase stock_master 매핑 스크립트 (주 1회 권장).
+ * Open DART corpCode.xml + 한국거래소 KIND 상장법인목록 → Supabase stock_master (주 1회 권장, 보통 5초 안에 끝남).
  *
- *   npm run seed:dart                 # 기존 종목 corp_code 갱신 + 새 상장사 추가
- *   npm run seed:dart -- --existing-only   # 기존 행만 갱신 (새 종목 추가 안 함, 빠름)
- *   npm run seed:dart -- --dry-run         # DB 에 쓰지 않고 건수만 확인
+ *   npm run seed:dart                  # KIND 로 시장 구분 + corpCode 조인 → 현재 상장 코스피·코스닥만 upsert
+ *   npm run seed:dart -- --no-market   # KIND 없이 corpCode 만으로 (새 종목은 market 'UNKNOWN')
+ *   npm run seed:dart -- --dry-run     # DB 에 쓰지 않고 건수만 확인
+ *
+ * 외부 요청은 corpCode.xml 1번 + KIND 2번(코스피·코스닥)뿐입니다. 기업개황(company.json) 반복 호출은 하지 않습니다.
+ * 모든 외부 요청(Supabase 포함)에 15초 타임아웃을 겁니다.
  *
  * 동작
- * 1) corpCode.xml ZIP 다운로드 → 압축 해제 → XML 파싱 → 6자리 stock_code 가 있는 상장사만 추출
- * 2) 이미 stock_master 에 있는 종목: corp_code, stock_name 만 갱신
- *    (custom_sector 는 upsert 컬럼에 아예 넣지 않으므로 seed.sql 로 넣은 섹터가 '기타'로 덮이지 않음)
- * 3) 새 종목: corpCode.xml 에는 시장 구분이 없어 기업개황(company.json)으로 코스피/코스닥을 확인해 추가
- *    (코넥스·기타 법인은 제외, custom_sector 는 DB 기본값 '기타')
+ * 1) corpCode.xml → stock_code → corp_code 맵 (6자리 숫자 종목코드만)
+ * 2) KIND 코스피·코스닥 목록 → stock_code → market (EUC-KR 디코딩, 6자리 0 채움)
+ * 3) 메모리에서 6자리 stock_code 로 조인 → 현재 상장 코스피·코스닥만 500개씩 upsert
+ * 4) custom_sector 는 upsert 컬럼에 아예 넣지 않음 → 기존 행의 섹터('반도체' 등)는 그대로, 새 행만 DB 기본값 '기타'
+ * 5) KIND 다운로드가 실패하면 자동으로 --no-market 방식으로 전환:
+ *    기존 행은 원래 market 을 유지하고, 새 종목만 'UNKNOWN' 으로 넣음 (002_market_unknown.sql 필요)
  *
  * 필요한 환경 변수(.env.local): OPENDART_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
 import { loadEnvConfig } from "@next/env";
 import { createClient } from "@supabase/supabase-js";
-import { downloadListedCorpCodes, fetchCorpMarket, type CorpCodeEntry } from "../src/lib/adapters/dartCommon";
-import { UpstreamError } from "../src/lib/adapters/upstream";
+import { downloadListedCorpCodes, type CorpCodeEntry } from "../src/lib/adapters/dartCommon";
+import { fetchKindListings, type KindListing } from "../src/lib/adapters/krxKind";
 
 loadEnvConfig(process.cwd());
 
 const args = new Set(process.argv.slice(2));
 const DRY_RUN = args.has("--dry-run");
-const EXISTING_ONLY = args.has("--existing-only");
-const CONCURRENCY = 4;
+const NO_MARKET = args.has("--no-market");
+const TIMEOUT_MS = 15_000;
 const UPSERT_CHUNK = 500;
+const PAGE = 1000;
 
-type Market = "KOSPI" | "KOSDAQ";
-interface Existing {
+type Market = "KOSPI" | "KOSDAQ" | "UNKNOWN";
+interface Row {
   stock_code: string;
+  corp_code: string;
+  stock_name: string;
   market: Market;
+  updated_at: string;
 }
 
 function env(name: string): string {
@@ -42,110 +50,127 @@ function env(name: string): string {
   return v;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Supabase 요청에도 15초 타임아웃 (호출 쪽 signal 이 있으면 둘 다 적용) */
+const fetchWithTimeout: typeof fetch = (input, init) => {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  return fetch(input, { ...init, signal });
+};
 
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  async function worker() {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i], i);
-    }
+const elapsed = (t0: number) => `${((Date.now() - t0) / 1000).toFixed(1)}초`;
+
+async function loadKind(): Promise<Map<string, KindListing> | null> {
+  if (NO_MARKET) {
+    console.log("⏭️  --no-market: KIND 를 건너뛰고 corpCode 만으로 진행합니다.");
+    return null;
   }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
+  try {
+    const [kospi, kosdaq] = await Promise.all([
+      fetchKindListings("KOSPI", TIMEOUT_MS),
+      fetchKindListings("KOSDAQ", TIMEOUT_MS),
+    ]);
+    console.log(`   KIND 코스피 ${kospi.length.toLocaleString()}개 · 코스닥 ${kosdaq.length.toLocaleString()}개`);
+    return new Map([...kospi, ...kosdaq].map((k) => [k.stock_code, k]));
+  } catch (err) {
+    const msg = err instanceof Error ? (err.name === "TimeoutError" ? "15초 안에 응답 없음" : err.message) : String(err);
+    console.warn(`⚠️  KIND 다운로드 실패 (${msg}) → corpCode 만으로 자동 전환합니다 (새 종목 market 'UNKNOWN').`);
+    return null;
+  }
 }
 
 async function main() {
+  const t0 = Date.now();
   const dartKey = env("OPENDART_API_KEY");
-  const sbUrl = env("NEXT_PUBLIC_SUPABASE_URL");
-  const sbKey = env("SUPABASE_SERVICE_ROLE_KEY");
-  const sb = createClient(sbUrl, sbKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const sb = createClient(env("NEXT_PUBLIC_SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: fetchWithTimeout },
+  });
 
-  // 1) corpCode.xml
-  console.log("⏬ Open DART corpCode.xml 다운로드 중...");
-  const listed: CorpCodeEntry[] = await downloadListedCorpCodes(dartKey);
-  console.log(`   상장사(6자리 종목코드 보유) ${listed.length.toLocaleString()}개`);
+  // 1) corpCode.xml + KIND 2건 + 기존 stock_master 를 동시에
+  console.log("⏬ corpCode.xml · KIND 상장법인목록 · 기존 stock_master 불러오는 중...");
+  const loadExisting = async () => {
+    const existing = new Map<string, Market>();
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await sb
+        .from("stock_master")
+        .select("stock_code, market")
+        .range(from, from + PAGE - 1);
+      if (error) throw new Error(`stock_master 조회 실패: ${error.message} (001_init.sql 을 먼저 실행했나요?)`);
+      for (const r of (data ?? []) as { stock_code: string; market: Market }[]) existing.set(r.stock_code, r.market);
+      if (!data || data.length < PAGE) break;
+    }
+    return existing;
+  };
+  const [corpList, kind, existing] = await Promise.all([
+    downloadListedCorpCodes(dartKey, TIMEOUT_MS) as Promise<CorpCodeEntry[]>,
+    loadKind(),
+    loadExisting(),
+  ]);
+  const corpByCode = new Map(corpList.map((e) => [e.stock_code, e]));
+  console.log(
+    `   corpCode 상장사 ${corpByCode.size.toLocaleString()}개 · 기존 stock_master ${existing.size.toLocaleString()}개 (${elapsed(t0)})`,
+  );
 
-  // 2) 기존 stock_master (페이지 단위로 전부)
-  const existing = new Map<string, Existing>();
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from("stock_master").select("stock_code, market").range(from, from + 999);
-    if (error) throw new Error(`stock_master 조회 실패: ${error.message} (001_init.sql 을 먼저 실행했나요?)`);
-    for (const r of (data ?? []) as Existing[]) existing.set(r.stock_code, r);
-    if (!data || data.length < 1000) break;
-  }
-  console.log(`   기존 stock_master ${existing.size.toLocaleString()}개`);
-
-  const toUpdate = listed.filter((e) => existing.has(e.stock_code));
-  const candidates = EXISTING_ONLY ? [] : listed.filter((e) => !existing.has(e.stock_code));
-
-  // 3) 새 종목 시장 구분 확인 (company.json)
-  const newRows: { entry: CorpCodeEntry; market: Market }[] = [];
-  if (candidates.length) {
-    console.log(`🔎 새 종목 ${candidates.length.toLocaleString()}개 시장 구분 확인 중 (기업개황 API)...`);
-    let done = 0;
-    let failed = 0;
-    await mapLimit(candidates, CONCURRENCY, async (entry) => {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          const market = await fetchCorpMarket(dartKey, entry.corp_code);
-          if (market) newRows.push({ entry, market });
-          break;
-        } catch (err) {
-          // 키 오류·한도 초과는 즉시 중단
-          if (err instanceof UpstreamError && (err.kind === "missing_key" || err.message.includes("한도"))) throw err;
-          if (attempt === 2) failed++;
-          else await sleep(800 * (attempt + 1));
-        }
-      }
-      done++;
-      if (done % 200 === 0 || done === candidates.length) {
-        process.stdout.write(`   ${done}/${candidates.length} (코스피·코스닥 ${newRows.length}, 실패 ${failed})\n`);
-      }
-    });
-  }
-
+  // 2) 메모리 조인
   const now = new Date().toISOString();
-  // custom_sector 는 어떤 행에도 넣지 않습니다 → 기존 행은 보존, 새 행은 DB 기본값 '기타'
-  const rows = [
-    ...toUpdate.map((e) => ({
-      stock_code: e.stock_code,
-      corp_code: e.corp_code,
-      stock_name: e.corp_name,
-      market: existing.get(e.stock_code)!.market, // 기존 시장 값 유지 (NOT NULL 충족용)
-      updated_at: now,
-    })),
-    ...newRows.map(({ entry, market }) => ({
-      stock_code: entry.stock_code,
-      corp_code: entry.corp_code,
-      stock_name: entry.corp_name,
-      market,
-      updated_at: now,
-    })),
-  ];
+  const rows: Row[] = [];
+  let needsUnknown = false;
+  if (kind) {
+    // 정상 경로: KIND(현재 상장 코스피·코스닥) ∩ corpCode
+    let noCorp = 0;
+    for (const k of kind.values()) {
+      const corp = corpByCode.get(k.stock_code);
+      if (!corp) {
+        noCorp++;
+        continue;
+      }
+      rows.push({ stock_code: k.stock_code, corp_code: corp.corp_code, stock_name: k.stock_name, market: k.market, updated_at: now });
+    }
+    if (noCorp) console.log(`   ℹ️  KIND 에는 있지만 corpCode 에 없는 종목 ${noCorp}개는 건너뜀 (영문 섞인 신규 코드 등)`);
+    const listed = new Set(kind.keys());
+    const gone = [...existing.keys()].filter((c) => !listed.has(c));
+    if (gone.length) {
+      console.log(`   ⚠️  stock_master 에 있지만 현재 코스피·코스닥 목록에 없는 종목 ${gone.length}개 (상장폐지·이전 등, 지우지는 않음): ${gone.slice(0, 10).join(", ")}`);
+    }
+  } else {
+    // 폴백: corpCode 만. 기존 행은 원래 market 유지, 새 종목만 UNKNOWN
+    for (const e of corpByCode.values()) {
+      const market = existing.get(e.stock_code) ?? "UNKNOWN";
+      if (market === "UNKNOWN") needsUnknown = true;
+      rows.push({ stock_code: e.stock_code, corp_code: e.corp_code, stock_name: e.corp_name, market, updated_at: now });
+    }
+  }
 
-  console.log(`📝 갱신 ${toUpdate.length.toLocaleString()}개 + 신규 ${newRows.length.toLocaleString()}개`);
-  const listedCodes = new Set(listed.map((e) => e.stock_code));
-  const missing = [...existing.keys()].filter((c) => !listedCodes.has(c));
-  if (missing.length) console.log(`   ⚠️ corpCode.xml 에 없는 기존 종목 ${missing.length}개 (상장폐지 등): ${missing.slice(0, 10).join(", ")}`);
+  const inserts = rows.filter((r) => !existing.has(r.stock_code)).length;
+  const marketChanged = rows.filter((r) => existing.has(r.stock_code) && existing.get(r.stock_code) !== r.market).length;
+  console.log(
+    `📝 upsert ${rows.length.toLocaleString()}개 (갱신 ${(rows.length - inserts).toLocaleString()} · 신규 ${inserts.toLocaleString()} · 시장 구분 변경 ${marketChanged})`,
+  );
 
   if (DRY_RUN) {
-    console.log("🧪 --dry-run: DB 에 쓰지 않고 끝냅니다.");
+    console.log(`🧪 --dry-run: DB 에 쓰지 않고 끝냅니다. (${elapsed(t0)})`);
     return;
   }
 
+  // 3) 500개씩 upsert. custom_sector 는 넣지 않으므로 기존 값 보존
   for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
     const chunk = rows.slice(i, i + UPSERT_CHUNK);
     const { error } = await sb.from("stock_master").upsert(chunk, { onConflict: "stock_code" });
-    if (error) throw new Error(`stock_master upsert 실패: ${error.message}`);
-    console.log(`   upsert ${Math.min(i + UPSERT_CHUNK, rows.length)}/${rows.length}`);
+    if (error) {
+      if (needsUnknown && /market_check|check constraint/i.test(error.message)) {
+        throw new Error(
+          "market 'UNKNOWN' 이 아직 허용되지 않아요. Supabase SQL Editor 에서 supabase/migrations/002_market_unknown.sql 을 실행한 뒤 다시 돌려 주세요.",
+        );
+      }
+      throw new Error(`stock_master upsert 실패: ${error.message}`);
+    }
+    console.log(`   upsert ${Math.min(i + UPSERT_CHUNK, rows.length).toLocaleString()}/${rows.length.toLocaleString()}`);
   }
-  console.log("✅ 완료! custom_sector 는 그대로 두었습니다.");
+  console.log(`✅ 완료 (${elapsed(t0)}). custom_sector 는 그대로 두었습니다.`);
 }
 
 main().catch((err) => {
-  console.error("❌ seed:dart 실패:", err instanceof Error ? err.message : err);
+  const msg = err instanceof Error ? (err.name === "TimeoutError" ? "외부 요청이 15초 안에 끝나지 않았어요." : err.message) : err;
+  console.error("❌ seed:dart 실패:", msg);
   process.exit(1);
 });

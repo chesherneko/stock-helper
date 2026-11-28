@@ -1,5 +1,7 @@
 "use client";
 
+import { marketLabel } from "@/types";
+
 import { useState } from "react";
 import { useApp } from "@/components/layout/AppProvider";
 import { BarChart3, CandlestickChart, MousePointerClick, Newspaper, Star, X } from "lucide-react";
@@ -42,7 +44,7 @@ export function DetailPanel({ onClose }: { onClose?: () => void }) {
           <h2 className="truncate text-2xl font-bold tracking-tight">{selected.stock_name}</h2>
           <p className="text-[0.9375rem] text-muted">
             <span className="tabular-nums">{selected.stock_code}</span> ·{" "}
-            {selected.market === "KOSPI" ? "코스피" : "코스닥"} · {selected.custom_sector}
+            {marketLabel(selected.market)} · {selected.custom_sector}
           </p>
         </div>
         <button

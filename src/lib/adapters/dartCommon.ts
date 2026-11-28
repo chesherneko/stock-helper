@@ -125,12 +125,12 @@ export function parseCorpCodeXml(xml: string): CorpCodeEntry[] {
 }
 
 /** corpCode.xml ZIP 다운로드 → 압축 해제 → 상장사 목록 */
-export async function downloadListedCorpCodes(apiKey: string): Promise<CorpCodeEntry[]> {
+export async function downloadListedCorpCodes(apiKey: string, timeoutMs = 60_000): Promise<CorpCodeEntry[]> {
   const res = await fetchWithTimeout(
     "dart",
     `${DART_BASE}/corpCode.xml?crtfc_key=${encodeURIComponent(apiKey)}`,
     {},
-    60_000,
+    timeoutMs,
   );
   if (!res.ok) {
     throw new UpstreamError("dart", "error", `Open DART corpCode 다운로드 실패(${res.status})`);
@@ -158,20 +158,4 @@ export async function downloadListedCorpCodes(apiKey: string): Promise<CorpCodeE
   const xmlName = Object.keys(files).find((n) => n.toLowerCase().endsWith(".xml"));
   if (!xmlName) throw new UpstreamError("dart", "error", "corpCode ZIP 안에 XML 파일이 없어요.");
   return parseCorpCodeXml(new TextDecoder("utf-8").decode(files[xmlName]));
-}
-
-/**
- * 기업개황(company.json)의 법인구분 → 시장.
- * Y=유가증권(코스피), K=코스닥, N=코넥스, E=기타 → 코스피·코스닥 외에는 null
- */
-export async function fetchCorpMarket(
-  apiKey: string,
-  corpCode: string,
-): Promise<"KOSPI" | "KOSDAQ" | null> {
-  const json = await dartGetJson(apiKey, "company.json", { corp_code: corpCode });
-  if (json.status !== "000") return null;
-  const cls = String(json.corp_cls ?? "");
-  if (cls === "Y") return "KOSPI";
-  if (cls === "K") return "KOSDAQ";
-  return null;
 }
