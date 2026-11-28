@@ -126,10 +126,16 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
       <section>
         <SectionTitle>왜 움직였을까?</SectionTitle>
         {data.reason_items && data.reason_items.length > 0 ? (
-          <ol className="space-y-3">
+          <ol className="space-y-1">
             {data.reason_items.map((r, i) => (
-              <li key={i} className="flex gap-3 text-base leading-relaxed">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-sm font-bold tabular-nums">
+              // 줄마다 배경을 번갈아 깔아 항목 구분
+              <li
+                key={i}
+                className={`flex gap-3 rounded-xl p-3 text-base leading-relaxed ${i % 2 === 0 ? "bg-surface-2" : ""}`}
+              >
+                <span
+                  className={`flex size-7 shrink-0 items-center justify-center rounded-lg text-sm font-bold tabular-nums ${i % 2 === 0 ? "bg-surface-3" : "bg-surface-2"}`}
+                >
                   {i + 1}
                 </span>
                 <div className="min-w-0 flex-1 pt-0.5">
