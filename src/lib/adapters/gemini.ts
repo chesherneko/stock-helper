@@ -520,6 +520,47 @@ export async function explainFinancials(input: { stockName: string; facts: strin
 }
 
 // ─────────────────────────────────────────────────────────────
+// ③ 읽기 모드 기사 1건 요약 (사용자가 기사를 열었을 때만, 그 순간의 본문으로)
+// ─────────────────────────────────────────────────────────────
+
+const ARTICLE_SCHEMA: Schema = {
+  type: "OBJECT",
+  properties: {
+    lines: {
+      type: "ARRAY",
+      minItems: 2,
+      maxItems: 4,
+      description: "기사 핵심을 2~4줄로. 각 줄 80자 이내 쉬운 문장",
+      items: { type: "STRING" },
+    },
+  },
+  required: ["lines"],
+};
+
+const ARTICLE_SYSTEM = [
+  "너는 국내 주식 초보 어르신을 위해 뉴스 기사 한 건을 짧게 요약하는 도우미다.",
+  "1) 기사 본문에 적힌 내용만 쓴다. 본문에 없는 사실·숫자·전망을 만들지 않는다.",
+  "2) 가장 중요한 사실을 첫 줄에, 이어서 배경·숫자·관계자 발언 순으로 2~4줄로 쓴다.",
+  "3) 기자나 증권가의 전망·분석은 '~라는 분석이에요'처럼 의견임을 밝힌다.",
+  "4) 매수·매도 추천이나 주가 예측을 하지 않는다. 쉬운 존댓말(~해요)로 쓴다.",
+].join("\n");
+
+const ARTICLE_MAX_CHARS = 6000;
+
+export async function summarizeArticle(input: { title: string; press: string | null; text: string }): Promise<string[]> {
+  const body = Array.from(input.text).slice(0, ARTICLE_MAX_CHARS).join("");
+  const prompt = `제목: ${input.title}\n언론사: ${input.press ?? "알 수 없음"}\n\n## 본문\n${body}\n\n이 기사를 2~4줄로 요약한 JSON 을 써 주세요.`;
+  return generateJson(ARTICLE_SYSTEM, prompt, ARTICLE_SCHEMA, (raw) => {
+    if (!isObj(raw) || !Array.isArray(raw.lines)) throw new SchemaError("lines");
+    const lines = raw.lines.map((l) => str(l, 110)).filter((l): l is string => l !== null).slice(0, 4);
+    if (lines.length < 2) throw new SchemaError("lines 2줄 미만");
+    // 본문에 없는 숫자를 지어내면 버리고 다시 요청
+    if (!numbersAreGrounded(lines, [input.title, body])) throw new SchemaError("본문에 없는 숫자");
+    return lines;
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
 // [Phase 4] 아침 브리핑 — 아직 구현하지 않음
 // ─────────────────────────────────────────────────────────────
 

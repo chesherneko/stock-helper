@@ -107,3 +107,6 @@ export type NewsReadResponse =
       blocks: ArticleBlock[];
     }
   | { ok: false; url: string; press: string | null; message: string };
+
+/** 읽기 모드 기사 1건 AI 요약 (요약 문장만 잠시 기억, 본문은 저장하지 않음) */
+export type NewsSummaryResponse = { ok: true; lines: string[] } | { ok: false; message: string };

@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ExternalLink } from "lucide-react";
-import type { ArticleBlock, NewsLink, NewsReadResponse } from "@/types";
+import { ArrowLeft, ExternalLink, Sparkles } from "lucide-react";
+import type { ArticleBlock, NewsLink, NewsReadResponse, NewsSummaryResponse } from "@/types";
 import { api } from "@/lib/client/api";
 import { formatKst } from "@/lib/client/useStockResource";
 import { SkeletonLines } from "@/components/ui/PhaseNotice";
@@ -28,6 +28,38 @@ function ArticleImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
+/** 본문 위 AI 요약 상자 */
+function ArticleSummary({ summary }: { summary: NewsSummaryResponse | null }) {
+  return (
+    <section aria-label="기사 요약" className="rounded-2xl border border-line bg-surface-2 p-4">
+      <p className="mb-2 flex items-center gap-1.5 text-sm font-bold">
+        <Sparkles className="size-4" aria-hidden />
+        요약
+        <span className="rounded-md bg-surface-3 px-1.5 py-0.5 text-xs font-semibold text-muted">AI</span>
+      </p>
+      {!summary && (
+        <div aria-busy="true">
+          <p className="mb-2 text-sm text-muted">기사를 요약하고 있어요…</p>
+          <SkeletonLines rows={2} />
+        </div>
+      )}
+      {summary?.ok && (
+        <ul className="space-y-1.5 text-base leading-relaxed">
+          {summary.lines.map((l, i) => (
+            <li key={i} className="flex gap-2 break-keep">
+              <span aria-hidden className="text-muted">
+                ·
+              </span>
+              <span>{l}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {summary && !summary.ok && <p className="text-sm text-muted">{summary.message}</p>}
+    </section>
+  );
+}
+
 /** 본문 덩어리 종류별 모양: 소제목은 굵게, 사진·표 설명은 작고 흐리게, 인용은 왼쪽 선 */
 function Block({ block }: { block: ArticleBlock }) {
   switch (block.type) {
@@ -42,7 +74,7 @@ function Block({ block }: { block: ArticleBlock }) {
     case "caption":
       return (
         <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm leading-relaxed text-muted">
-          <span className="mr-1 font-semibold">사진·자료</span>
+          <span className="mr-1 font-semibold">사진·자료</span>{" "}
           {block.text.replace(/^@\s*/, "")}
         </p>
       );
@@ -60,6 +92,7 @@ function Block({ block }: { block: ArticleBlock }) {
 export function NewsReader({ news, onBack }: { news: NewsLink; onBack: () => void }) {
   const [data, setData] = useState<NewsReadResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<NewsSummaryResponse | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -71,6 +104,17 @@ export function NewsReader({ news, onBack }: { news: NewsLink; onBack: () => voi
       .readNews(news.url, ctrl.signal)
       .then((r) => !ctrl.signal.aborted && setData(r))
       .catch((e: unknown) => !ctrl.signal.aborted && setError(e instanceof Error ? e.message : "본문을 불러오지 못했어요."));
+    return () => ctrl.abort();
+  }, [news.url]);
+
+  // 기사 요약은 본문과 따로, 동시에 요청 (요약이 늦어도 본문은 먼저 보임)
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setSummary(null);
+    api
+      .summarizeNews(news.url, ctrl.signal)
+      .then((r) => !ctrl.signal.aborted && setSummary(r))
+      .catch(() => !ctrl.signal.aborted && setSummary({ ok: false, message: "AI 요약을 불러오지 못했어요." }));
     return () => ctrl.abort();
   }, [news.url]);
 
@@ -127,6 +171,7 @@ export function NewsReader({ news, onBack }: { news: NewsLink; onBack: () => voi
 
       {data?.ok && (
         <>
+          <ArticleSummary summary={summary} />
           <div className="flex flex-col gap-5 text-[1.0625rem] leading-[1.9] break-keep">
             {data.blocks.map((b, i) => <Block key={i} block={b} />)}
           </div>

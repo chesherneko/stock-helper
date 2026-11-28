@@ -8,7 +8,7 @@ import { SafeFetchError, assertPublicUrl, safeFetchHtml } from "@/lib/net/safeFe
 
 /**
  * 읽기 모드: 요청 순간 원문을 가져와 Readability 로 본문만 뽑아 돌려줍니다.
- * 본문은 저장·캐시하지 않고, AI 에도 넣지 않습니다 (화면 표시 전용).
+ * 본문은 저장·캐시하지 않습니다. 기사별 AI 요약(articleSummary.ts)만 사용자가 기사를 열 때 이 본문을 씁니다.
  */
 
 const MIN_TEXT = 200;
@@ -44,6 +44,9 @@ function imageSrc(img: Element, baseUrl: string): string | null {
 /** 언론사 화면 부품에서 섞여 들어오는 문구 (글자 크기 버튼, 공유, 저작권 안내 등) */
 const JUNK_RE =
   /(글자\s*크기|본문\s*내용은\s*이|폰트\s*(크기|변경)|인쇄하기|프린트|공유하기|스크랩|URL\s*복사|기사\s*제보|구독하기|좋아요|무단\s*(전재|복제|배포)|재배포\s*금지|저작권자|copyright|all rights reserved|기사를\s*추천|많이\s*본\s*뉴스|관련\s*기사)/i;
+/** 기사 아래 감정 반응 버튼: "슬퍼요 0개", "좋아요 12", "후속기사 원해요" */
+const REACTION_RE =
+  /^((좋아요|슬퍼요|화나요|훈훈해요|놀라워요|기뻐요|응원해요|궁금해요|최고예요|추천해요|싫어요|공감|비공감|흥미진진|후속\s*기사\s*원해요|화이팅|팬이에요|감동이에요)\s*\d*\s*개?\s*)+$/;
 /** "홍길동 기자", "홍길동 기자 hong@ex.com" 처럼 기자 이름만 있는 줄 */
 const REPORTER_RE = /^[가-힣]{2,4}\s*(기자|특파원|에디터|객원기자|선임기자)(\s*[\w.+-]+@[\w.-]+)?\s*$/;
 /** ◇소제목, ■소제목, 【소제목】 같은 국내 기사 소제목 */
@@ -116,6 +119,7 @@ function toBlocks(
       continue;
     }
     if (Array.from(text).length <= 80 && JUNK_RE.test(text)) continue;
+    if (REACTION_RE.test(text)) continue;
     const last = out.at(-1);
     if (last && last.type !== "img" && last.text === text) continue;
     out.push({ type: classify(tag, text), text });
