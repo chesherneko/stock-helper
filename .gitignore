@@ -43,3 +43,6 @@ next-env.d.ts
 
 # seed:dart 가 보관하는 corpCode ZIP
 /.cache/
+/corpCode.xml
+/CORPCODE.xml
+/corpCode.zip
