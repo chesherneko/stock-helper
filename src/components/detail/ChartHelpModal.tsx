@@ -213,6 +213,39 @@ function GuideButton({ title, sub, onClick }: { title: string; sub: string; onCl
   );
 }
 
+function ComboCard({
+  tone,
+  order,
+  cross,
+  verdict,
+  desc,
+}: {
+  tone: "up" | "down" | "flat";
+  order: "정배열" | "역배열";
+  cross: "골든크로스" | "데드크로스";
+  verdict: string;
+  desc: string;
+}) {
+  const box =
+    tone === "up"
+      ? "border-up/40 bg-up/5"
+      : tone === "down"
+        ? "border-down/40 bg-down/5"
+        : "border-line bg-surface";
+  const head = tone === "up" ? "text-up" : tone === "down" ? "text-down" : "text-ink";
+  return (
+    <div className={`rounded-2xl border-2 px-4 py-3 ${box}`}>
+      <p className="text-[0.9375rem] font-semibold">
+        <span className={order === "정배열" ? "text-up" : "text-down"}>{order}</span>
+        <span className="text-muted"> + </span>
+        <span className={cross === "골든크로스" ? "text-up" : "text-down"}>{cross}</span>
+      </p>
+      <p className={`mt-1 text-lg font-bold break-keep ${head}`}>{verdict}</p>
+      <p className="mt-0.5 text-[0.9375rem] leading-snug break-keep">{desc}</p>
+    </div>
+  );
+}
+
 function MaContent({ onGuide }: { onGuide: (key: HelpGuideKey) => void }) {
   return (
     <>
@@ -258,6 +291,31 @@ function MaContent({ onGuide }: { onGuide: (key: HelpGuideKey) => void }) {
           ]}
         />
         <GuideButton title="6단계로 자세히 보기" sub="선의 순서로 흐름 읽는 법, 눌림목과 함정까지" onClick={() => onGuide("ma-order")} />
+      </Section>
+      <Section no={3} title="둘을 함께 보는 법" sub="배열은 '큰 흐름', 크로스는 '타이밍'이에요. 둘을 겹쳐 보면 신호를 얼마나 믿을지 정할 수 있어요.">
+        <Points
+          items={[
+            <>
+              먼저 <B>배열</B>로 지금 오르는 판인지 내리는 판인지 봐요. 날씨를 먼저 보는 것과 같아요.
+            </>,
+            <>
+              그다음 <B>크로스</B>가 나오면, 그 흐름과 <B>같은 방향</B>인지 확인해요. 같은 방향이면 믿을 만하고, 반대면 조심해요.
+            </>,
+          ]}
+        />
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <ComboCard tone="up" order="정배열" cross="골든크로스" verdict="가장 힘 있는 신호" desc="오르는 흐름에 올라타는 순간이에요. 넷 중 가장 믿을 만해요." />
+          <ComboCard tone="flat" order="역배열" cross="골든크로스" verdict="잠깐 반등일 수 있어요" desc="위에 60·120일선이 천장처럼 눌러요. 그 선들을 넘는지 지켜봐요." />
+          <ComboCard tone="flat" order="정배열" cross="데드크로스" verdict="잠시 쉬어가는 중일 수 있어요" desc="20·60일선 근처에서 버티면 다시 오르기도 해요. 깨지면 조심해요." />
+          <ComboCard tone="down" order="역배열" cross="데드크로스" verdict="내리는 힘이 강해요" desc="흐름과 신호가 모두 아래쪽이에요. 서두르지 말고 피하는 게 좋아요." />
+        </div>
+        <Points
+          items={[
+            <>
+              골든크로스 뒤에 선들이 차례로 <B c="up">정배열로 풀리면</B> 진짜 흐름이 바뀐 거예요. 크로스 하나만 보고 서두르지 마세요.
+            </>,
+          ]}
+        />
       </Section>
       <Caution>평균선은 지난 가격으로 만들어서 늘 조금 늦게 따라와요. 신호가 나와도 이미 많이 움직인 뒤일 수 있어요.</Caution>
     </>
