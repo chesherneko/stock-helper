@@ -22,6 +22,7 @@ export interface Aggregated {
   sentiment_badge: SentimentBadge;
   badge_reason: string;
   one_line_summary: string;
+  summary: string;
   reason_items: ReasonItem[];
   news_links: NewsLink[];
   stats: NewsStats;
@@ -150,6 +151,9 @@ export function aggregateIssue(
     : reason_items[0]
       ? truncate(reason_items[0].text, 50)
       : "최근 눈에 띄는 사실 보도가 없어요";
+  // 종합 요약: 근거가 맞지 않거나 비었으면 남은 이유 줄을 이어서 대신
+  const summary =
+    summaryOk && ai.summary ? ai.summary : reason_items.map((r) => r.text).join(" ");
 
   // 화면 기사 목록: 사실 보도(영향 큰 것, 매체 수 많은 순) → 의견
   const toLink = (idx: number, kind: "FACT" | "OPINION"): NewsLink => {
@@ -168,6 +172,7 @@ export function aggregateIssue(
     sentiment_badge,
     badge_reason,
     one_line_summary,
+    summary,
     reason_items,
     news_links,
     stats: {

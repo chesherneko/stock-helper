@@ -268,7 +268,9 @@ export interface IssueSummaryOutput {
     materiality: NewsMateriality;
   }[];
   one_line_summary: string;
-  /** 한 줄 요약의 근거 뉴스 번호 */
+  /** 근거들을 종합한 2~4문장 요약 (사실 먼저, 의견은 의견이라고 밝힘) */
+  summary: string;
+  /** 요약의 근거 뉴스 번호 */
   summary_news_refs: number[];
   summary_dart_refs: number[];
   reasons: { text: string; news_refs: number[]; dart_refs: number[] }[];
@@ -314,7 +316,11 @@ const ISSUE_SCHEMA: Schema = {
     },
     one_line_summary: {
       type: "STRING",
-      description: "최근 이 종목 상황 전체를 보여주는 50자 이내 한 문장. 기사 하나만 옮기지 말 것",
+      description: "summary 의 제목. 최근 상황 전체를 보여주는 40자 이내 한 문장",
+    },
+    summary: {
+      type: "STRING",
+      description: "reasons 와 판정 결과를 종합한 2~4문장, 250자 이내 요약. 확인된 사실 먼저, 전망·의견은 '~라는 분석도 있어요'처럼 의견임을 밝혀 함께",
     },
     summary_news_refs: { type: "ARRAY", items: { type: "INTEGER" }, description: "한 줄 요약의 근거 뉴스 번호들" },
     summary_dart_refs: { type: "ARRAY", items: { type: "INTEGER" }, description: "한 줄 요약의 근거 공시 번호들" },
@@ -348,8 +354,9 @@ const ISSUE_SCHEMA: Schema = {
       },
     },
   },
-  required: ["news_assessments", "one_line_summary", "summary_news_refs", "summary_dart_refs", "reasons", "dart_alerts"],
-  propertyOrdering: ["news_assessments", "one_line_summary", "summary_news_refs", "summary_dart_refs", "reasons", "dart_alerts"],
+  required: ["news_assessments", "reasons", "summary", "one_line_summary", "summary_news_refs", "summary_dart_refs", "dart_alerts"],
+  // 기사 판정 → 이유 → 종합 요약 → 제목 순서로 쓰게 해서, 요약이 앞의 근거를 모두 반영하도록
+  propertyOrdering: ["news_assessments", "reasons", "summary", "one_line_summary", "summary_news_refs", "summary_dart_refs", "dart_alerts"],
 };
 
 const ISSUE_SYSTEM = [
@@ -361,7 +368,8 @@ const ISSUE_SYSTEM = [
   "- 애매하면 더 낮은 등급(INDIRECT, OPINION, MINOR)으로 판정한다.",
   "요약 규칙:",
   "1) 입력 뉴스 제목과 공시 제목에 적힌 내용만 쓴다. 없는 사실·숫자·주가·목표가를 만들지 않는다.",
-  "2) one_line_summary 는 기사 하나를 옮겨 적지 말고 전체 흐름을 쓴다. 여러 매체가 보도한 MAJOR 사실과 공시를 먼저 담고, 호재와 악재가 섞이면 둘 다 쓴다. MAJOR 사실이 없으면 '큰 소식 없이 ~ 정도가 있었어요'처럼 비중을 솔직하게 쓴다. 근거 번호를 summary_news_refs·summary_dart_refs 에 넣는다.",
+  "2) summary 는 reasons 와 기사 판정을 종합한 2~4문장이다. 기사 하나를 옮겨 적지 않는다. 여러 매체가 보도한 MAJOR 사실과 공시로 지금 무슨 일이 있는지 먼저 쓰고, 이어서 시장의 전망·의견이 어느 쪽으로 갈리는지 '~라는 분석도 있어요'처럼 의견임을 밝혀 쓴다. 호재와 악재가 섞이면 둘 다 쓴다. MAJOR 사실이 없으면 '큰 소식 없이 ~ 정도가 있었어요'처럼 비중을 솔직하게 쓴다.",
+  "   one_line_summary 는 summary 의 제목(40자 이내)이다. summary 에 쓴 근거 번호를 summary_news_refs·summary_dart_refs 에 모두 넣는다.",
   "3) reasons 는 DIRECT+FACT 기사와 공시를 우선 근거로, 중요한 것(MAJOR, 보도 매체 수 많은 것)부터 쓴다. 각 줄에는 근거 번호(news_refs 또는 dart_refs)를 반드시 넣는다. 근거 없는 줄, 같은 내용의 반복은 쓰지 않는다.",
   "4) 매수·매도 추천이나 주가 예측을 하지 않는다. 쉬운 존댓말(~해요)로 쓴다.",
   "5) dart_alerts 는 입력 공시 번호마다 하나씩, 공시가 없으면 빈 배열.",
@@ -374,8 +382,9 @@ function intList(v: unknown, valid: Set<number>): number[] {
 
 function validateIssue(raw: unknown, input: IssueSummaryInput): IssueSummaryOutput {
   if (!isObj(raw)) throw new SchemaError("객체 아님");
-  const one = str(raw.one_line_summary, 60);
+  const one = str(raw.one_line_summary, 50);
   if (!one) throw new SchemaError("one_line_summary");
+  const summary = str(raw.summary, 300) ?? "";
 
   const newsIdx = new Set(input.news.map((n) => n.index));
   const dartIdx = new Set(input.disclosures.map((d) => d.index));
@@ -420,6 +429,7 @@ function validateIssue(raw: unknown, input: IssueSummaryInput): IssueSummaryOutp
   return {
     news_assessments: assessments,
     one_line_summary: one,
+    summary,
     summary_news_refs: intList(raw.summary_news_refs, newsIdx),
     summary_dart_refs: intList(raw.summary_dart_refs, dartIdx),
     reasons,

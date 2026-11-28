@@ -60,7 +60,9 @@ export interface StockIssue {
   stock_code: string;
   stock_name: string;
   sentiment_badge: SentimentBadge;
-  one_line_summary: string; // 40자 이내
+  one_line_summary: string; // 요약 제목, 40자 이내
+  /** 근거를 종합한 2~4문장 요약 (AI 가 없으면 비어 있을 수 있음) */
+  summary?: string;
   three_line_reasons: string[];
   /** 근거가 달린 이유 (화면은 이것을 우선 사용) */
   reason_items?: ReasonItem[];

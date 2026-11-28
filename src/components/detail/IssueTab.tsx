@@ -60,7 +60,12 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
           </Badge>
           <SourceTag ai={data.ai_generated} />
         </div>
-        <p className="mb-4 text-xl font-bold leading-snug tracking-tight">{data.one_line_summary}</p>
+        <div className="mb-4 space-y-2">
+          <p className="text-xl font-bold leading-snug tracking-tight">{data.one_line_summary}</p>
+          {data.summary && data.summary !== data.one_line_summary && (
+            <p className="text-base leading-relaxed">{data.summary}</p>
+          )}
+        </div>
         <RefreshRow generatedAt={data.generated_at} cached={data.cached} refreshing={refreshing} onRefresh={refresh} />
       </section>
 

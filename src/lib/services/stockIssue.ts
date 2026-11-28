@@ -204,6 +204,7 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
   let sentiment_badge: SentimentBadge;
   let one_line_summary: string;
   let badge_reason: string | undefined;
+  let summary: string | undefined;
   let reason_items: ReasonItem[];
   let links: NewsLink[];
   let news_stats: NewsStats;
@@ -211,6 +212,7 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     const agg = aggregateIssue(filtered, sentClusters, dart_alerts, dartByIndex, ai);
     sentiment_badge = agg.sentiment_badge;
     one_line_summary = agg.one_line_summary;
+    summary = agg.summary || undefined;
     badge_reason = agg.badge_reason;
     reason_items = agg.reason_items;
     links = agg.news_links;
@@ -244,6 +246,7 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     sentiment_badge,
     badge_reason,
     one_line_summary,
+    summary,
     three_line_reasons: reason_items.length
       ? reason_items.map((r) => r.text)
       : ["확인된 사실 근거가 부족해요. 아래 기사와 공시 원문을 직접 확인해 주세요."],
