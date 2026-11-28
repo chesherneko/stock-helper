@@ -1,6 +1,7 @@
 import type {
   ApiErrorBody,
   FinancialResponse,
+  NewsReadResponse,
   SearchResponse,
   StockIssueResponse,
   WatchlistResponse,
@@ -60,6 +61,8 @@ export const api = {
       `/api/stocks/${encodeURIComponent(code)}/issue${force ? "?force=true" : ""}`,
       { signal },
     ),
+  readNews: (url: string, signal?: AbortSignal) =>
+    request<NewsReadResponse>(`/api/news/read?url=${encodeURIComponent(url)}`, { signal }),
   getFinancials: (code: string, force = false, signal?: AbortSignal) =>
     request<FinancialResponse>(
       `/api/stocks/${encodeURIComponent(code)}/financials${force ? "?force=true" : ""}`,

@@ -12,12 +12,6 @@ export function dartApiKey(): string | null {
   return clean(process.env.OPENDART_API_KEY);
 }
 
-export function naverCredentials(): { id: string; secret: string } | null {
-  const id = clean(process.env.NAVER_CLIENT_ID);
-  const secret = clean(process.env.NAVER_CLIENT_SECRET);
-  return id && secret ? { id, secret } : null;
-}
-
 export function geminiApiKey(): string | null {
   return clean(process.env.GEMINI_API_KEY);
 }

@@ -6,7 +6,7 @@
  */
 export class UpstreamError extends Error {
   constructor(
-    public readonly source: "dart" | "naver" | "gemini",
+    public readonly source: "dart" | "google" | "gemini",
     public readonly kind: "missing_key" | "error",
     message: string,
   ) {
@@ -17,7 +17,7 @@ export class UpstreamError extends Error {
 
 export const SOURCE_LABEL: Record<UpstreamError["source"], string> = {
   dart: "Open DART",
-  naver: "네이버 뉴스",
+  google: "구글 뉴스",
   gemini: "Gemini AI",
 };
 

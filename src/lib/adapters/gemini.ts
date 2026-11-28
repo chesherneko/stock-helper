@@ -135,7 +135,7 @@ const RISKS: RiskLevel[] = ["POSITIVE", "DANGER", "NEUTRAL"];
 export interface IssueSummaryInput {
   stockName: string;
   stockCode: string;
-  news: { title: string; description: string; press: string; published_at: string }[];
+  news: { title: string; press: string; published_at: string }[];
   disclosures: { index: number; title: string; date: string }[];
 }
 
@@ -184,7 +184,7 @@ const ISSUE_SCHEMA: Schema = {
 const ISSUE_SYSTEM = [
   "너는 국내 주식 초보 어르신을 돕는 뉴스·공시 요약 도우미다.",
   "규칙:",
-  "1) 입력으로 받은 뉴스와 공시에 적힌 내용만 사용한다. 입력에 없는 사실, 숫자, 주가, 목표가는 절대 만들지 않는다.",
+  "1) 입력으로 받은 뉴스 제목과 공시 제목에 적힌 내용만 사용한다. 입력에 없는 사실, 숫자, 주가, 목표가는 절대 만들지 않는다.",
   "2) 매수·매도 추천이나 주가 예측을 하지 않는다.",
   "3) 해당 종목과 무관한 기사는 무시한다.",
   "4) 쉬운 한국어 존댓말(~해요)로, 전문용어는 풀어서 쓴다.",
@@ -224,7 +224,7 @@ function validateIssue(raw: unknown, input: IssueSummaryInput): IssueSummaryOutp
 export async function summarizeIssue(input: IssueSummaryInput): Promise<IssueSummaryOutput> {
   const newsText = input.news.length
     ? input.news
-        .map((n, i) => `[뉴스${i + 1}] (${n.published_at.slice(0, 16).replace("T", " ")} UTC, ${n.press}) ${n.title}\n  ${n.description}`)
+        .map((n, i) => `[뉴스${i + 1}] (${n.published_at.slice(0, 16).replace("T", " ")} UTC, ${n.press}) ${n.title}`)
         .join("\n")
     : "(최근 뉴스 없음)";
   const dartText = input.disclosures.length

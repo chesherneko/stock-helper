@@ -2,7 +2,7 @@ import "server-only";
 import type { DartAlert, SentimentBadge, SourceStatus, StockIssue, StockIssueResponse } from "@/types";
 import { readCache, writeCache } from "@/lib/repo/cache";
 import { listRecentDisclosures, type DartDisclosure } from "@/lib/adapters/opendart";
-import { preferRecent, searchNews, type NewsItem } from "@/lib/adapters/naverNews";
+import { preferRecent, resolveOriginalUrls, searchNews, type NewsItem } from "@/lib/adapters/googleNews";
 import { summarizeIssue, type IssueSummaryOutput } from "@/lib/adapters/gemini";
 import { UpstreamError, noticeOf } from "@/lib/adapters/upstream";
 import { dartApiKey } from "@/lib/adapters/env";
@@ -102,7 +102,7 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     newsStatus = news.length ? "ok" : "empty";
   } else {
     newsStatus = statusOf(newsRes.reason);
-    notices.push(noticeOf(newsRes.reason, "naver"));
+    notices.push(noticeOf(newsRes.reason, "google"));
   }
 
   let dartStatus: SourceStatus;
@@ -133,7 +133,8 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
       ai = await summarizeIssue({
         stockName: stock.stock_name,
         stockCode: stock.stock_code,
-        news: news.slice(0, MAX_NEWS_FOR_AI),
+        // 뉴스는 제목·언론사·시각만 AI 에 전달 (본문은 넣지 않음)
+        news: news.slice(0, MAX_NEWS_FOR_AI).map(({ title, press, published_at }) => ({ title, press, published_at })),
         disclosures: disclosures.map((d, i) => ({ index: i + 1, title: d.report_nm, date: d.rcept_dt })),
       });
       aiStatus = "ok";
@@ -144,6 +145,8 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
   }
 
   const dart_alerts = buildAlerts(disclosures, ai);
+  // 화면에 보일 기사만 구글 중간 링크 → 원문 링크로 풀기 (실패하면 구글 링크 유지)
+  const shownNews = await resolveOriginalUrls(news.slice(0, MAX_NEWS_LINKS));
   const base = ai
     ? { sentiment_badge: ai.sentiment_badge, one_line_summary: ai.one_line_summary, three_line_reasons: ai.three_line_reasons }
     : fallbackSummary(
@@ -157,7 +160,7 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     stock_name: stock.stock_name,
     ...base,
     dart_alerts,
-    news_links: news.slice(0, MAX_NEWS_LINKS).map(({ title, press, published_at, url }) => ({ title, press, published_at, url })),
+    news_links: shownNews.map(({ title, press, published_at, url }) => ({ title, press, published_at, url })),
     ai_generated: ai !== null,
     sources: { news: newsStatus, dart: dartStatus, ai: aiStatus },
     notices: [...new Set(notices)],

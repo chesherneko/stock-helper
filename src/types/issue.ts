@@ -46,3 +46,16 @@ export interface StockIssueResponse extends StockIssue {
   cached: boolean;
   expires_at: string | null;
 }
+
+/** 읽기 모드 응답 (본문은 저장·캐시하지 않음) */
+export type NewsReadResponse =
+  | {
+      ok: true;
+      url: string;
+      press: string | null;
+      title: string;
+      byline: string | null;
+      published_at: string | null;
+      paragraphs: string[];
+    }
+  | { ok: false; url: string; press: string | null; message: string };

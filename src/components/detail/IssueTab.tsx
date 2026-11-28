@@ -1,12 +1,14 @@
 "use client";
 
-import { ExternalLink, FileText, Newspaper } from "lucide-react";
-import type { RiskLevel, SentimentBadge, StockIssueResponse, StockSearchItem } from "@/types";
+import { useState } from "react";
+import { BookOpen, ExternalLink, FileText } from "lucide-react";
+import type { NewsLink, RiskLevel, SentimentBadge, StockIssueResponse, StockSearchItem } from "@/types";
 import { api } from "@/lib/client/api";
 import { timeAgo, useStockResource } from "@/lib/client/useStockResource";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { SkeletonLines } from "@/components/ui/PhaseNotice";
 import { ErrorBox, NoticeList, RefreshRow, SectionTitle, SourceTag } from "./DetailCommon";
+import { NewsReader } from "./NewsReader";
 
 const SENTIMENT: Record<SentimentBadge, { tone: BadgeTone; icon: string; label: string }> = {
   POSITIVE: { tone: "good", icon: "🟢", label: "호재" },
@@ -27,6 +29,7 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
     stock.stock_code,
     fetchIssue,
   );
+  const [reading, setReading] = useState<NewsLink | null>(null);
 
   if (loading) {
     return (
@@ -40,6 +43,8 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
     );
   }
   if (error || !data) return <ErrorBox message={error ?? "이슈를 불러오지 못했어요."} onRetry={retry} />;
+
+  if (reading) return <NewsReader news={reading} onBack={() => setReading(null)} />;
 
   const s = SENTIMENT[data.sentiment_badge];
   const sensitiveCount = data.dart_alerts.filter((a) => a.is_sensitive).length;
@@ -141,22 +146,28 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
         ) : (
           <ul className="divide-y divide-line rounded-2xl border border-line">
             {data.news_links.map((n) => (
-              <li key={n.url}>
+              <li key={n.url} className="flex items-stretch">
+                <button
+                  type="button"
+                  onClick={() => setReading(n)}
+                  className="flex min-h-12 min-w-0 flex-1 items-start gap-3 p-4 text-left hover:bg-surface-2"
+                >
+                  <BookOpen className="mt-1 size-4 shrink-0 text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="line-clamp-2 text-base font-semibold leading-snug">{n.title}</span>
+                    <span className="mt-0.5 block text-sm text-muted">
+                      {n.press} · {timeAgo(n.published_at)} · 눌러서 본문 읽기
+                    </span>
+                  </span>
+                </button>
                 <a
                   href={n.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex min-h-12 items-start gap-3 p-4 hover:bg-surface-2"
+                  aria-label={`${n.title} 원문 새 창으로 열기`}
+                  className="flex min-w-12 items-center justify-center border-l border-line text-muted hover:bg-surface-2 hover:text-ink"
                 >
-                  <Newspaper className="mt-1 size-4 shrink-0 text-muted" aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 text-base font-semibold leading-snug">{n.title}</span>
-                    <span className="mt-0.5 block text-sm text-muted">
-                      {n.press} · {timeAgo(n.published_at)}
-                    </span>
-                  </span>
-                  <ExternalLink className="mt-1 size-4 shrink-0 text-muted" aria-hidden />
-                  <span className="sr-only">(원문 기사, 새 창)</span>
+                  <ExternalLink className="size-4" aria-hidden />
                 </a>
               </li>
             ))}
