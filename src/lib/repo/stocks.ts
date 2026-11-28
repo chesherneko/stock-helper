@@ -1,5 +1,5 @@
 import "server-only";
-import type { DataSource, StockSearchItem } from "@/types";
+import type { DataSource, StockMaster, StockSearchItem } from "@/types";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { memDb } from "./memoryStore";
 import { RepoError } from "./errors";
@@ -76,4 +76,29 @@ export async function stockExists(code: string): Promise<boolean> {
     .maybeSingle();
   if (error) throw new RepoError("SERVER_ERROR", `종목 조회 실패: ${error.message}`, 500);
   return data !== null;
+}
+
+/** 종목 1건 조회 (없으면 null) */
+export async function getStock(code: string): Promise<StockMaster | null> {
+  const sb = getSupabaseServer();
+  if (!sb) return memDb().stocks.get(code) ?? null;
+  const { data, error } = await sb
+    .from("stock_master")
+    .select("stock_code, corp_code, stock_name, market, custom_sector, updated_at")
+    .eq("stock_code", code)
+    .maybeSingle();
+  if (error) throw new RepoError("SERVER_ERROR", `종목 조회 실패: ${error.message}`, 500);
+  return (data as StockMaster | null) ?? null;
+}
+
+/** corp_code 만 채워 넣기 (custom_sector 등 다른 값은 건드리지 않음). 실패해도 화면 흐름은 계속. */
+export async function saveCorpCode(code: string, corpCode: string): Promise<void> {
+  const sb = getSupabaseServer();
+  if (!sb) {
+    const s = memDb().stocks.get(code);
+    if (s) s.corp_code = corpCode;
+    return;
+  }
+  const { error } = await sb.from("stock_master").update({ corp_code: corpCode }).eq("stock_code", code);
+  if (error) console.warn("[stock_master] corp_code 저장 실패", error.message);
 }

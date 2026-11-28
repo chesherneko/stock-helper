@@ -1,0 +1,66 @@
+import "server-only";
+import { getSupabaseServer } from "@/lib/supabase/server";
+import { memDb } from "./memoryStore";
+
+/**
+ * Phase 2 캐시 저장소 (Supabase stock_issue_cache / financial_cache ↔ 인메모리 폴백).
+ * 캐시 읽기·쓰기 실패는 화면을 막지 않도록 경고만 남기고 넘어갑니다.
+ */
+
+export interface CacheHit<T> {
+  payload: T;
+  expires_at: string;
+  updated_at: string;
+}
+
+type Table = "stock_issue_cache" | "financial_cache";
+
+function memMap(table: Table) {
+  const db = memDb();
+  return table === "stock_issue_cache" ? db.issueCache : db.financialCache;
+}
+
+/** 만료 전(expires_at > NOW()) 캐시만 반환 */
+export async function readCache<T>(table: Table, stockCode: string): Promise<CacheHit<T> | null> {
+  const nowIso = new Date().toISOString();
+  const sb = getSupabaseServer();
+  if (!sb) {
+    const row = memMap(table).get(stockCode);
+    if (!row || row.expires_at <= nowIso) return null;
+    return row as CacheHit<T>;
+  }
+  const { data, error } = await sb
+    .from(table)
+    .select("payload, expires_at, updated_at")
+    .eq("stock_code", stockCode)
+    .gt("expires_at", nowIso)
+    .maybeSingle();
+  if (error) {
+    console.warn(`[${table}] 캐시 조회 실패`, error.message);
+    return null;
+  }
+  return (data as CacheHit<T> | null) ?? null;
+}
+
+export async function writeCache(
+  table: Table,
+  stockCode: string,
+  payload: unknown,
+  ttlMs: number,
+  extra: Record<string, string> = {},
+): Promise<{ expires_at: string; updated_at: string }> {
+  const now = new Date();
+  const row = {
+    payload,
+    expires_at: new Date(now.getTime() + ttlMs).toISOString(),
+    updated_at: now.toISOString(),
+  };
+  const sb = getSupabaseServer();
+  if (!sb) {
+    memMap(table).set(stockCode, row);
+    return row;
+  }
+  const { error } = await sb.from(table).upsert({ stock_code: stockCode, ...extra, ...row }, { onConflict: "stock_code" });
+  if (error) console.warn(`[${table}] 캐시 저장 실패`, error.message);
+  return row;
+}

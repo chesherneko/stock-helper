@@ -1,4 +1,10 @@
-import type { ApiErrorBody, SearchResponse, WatchlistResponse } from "@/types";
+import type {
+  ApiErrorBody,
+  FinancialResponse,
+  SearchResponse,
+  StockIssueResponse,
+  WatchlistResponse,
+} from "@/types";
 
 export class ApiError extends Error {
   constructor(
@@ -49,4 +55,14 @@ export const api = {
       method: "DELETE",
       pinHash,
     }),
+  getIssue: (code: string, force = false, signal?: AbortSignal) =>
+    request<StockIssueResponse>(
+      `/api/stocks/${encodeURIComponent(code)}/issue${force ? "?force=true" : ""}`,
+      { signal },
+    ),
+  getFinancials: (code: string, force = false, signal?: AbortSignal) =>
+    request<FinancialResponse>(
+      `/api/stocks/${encodeURIComponent(code)}/financials${force ? "?force=true" : ""}`,
+      { signal },
+    ),
 };

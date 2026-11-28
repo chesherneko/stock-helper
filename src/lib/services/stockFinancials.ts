@@ -1,0 +1,106 @@
+import "server-only";
+import { FS_DIV_LABEL, type DartReportRef, type FinancialResponse, type FinancialSummary } from "@/types";
+import { readCache, writeCache } from "@/lib/repo/cache";
+import { dartApiKey } from "@/lib/adapters/env";
+import { fetchFinancialReports, findLatestPeriodicReport } from "@/lib/adapters/opendart";
+import { explainFinancials } from "@/lib/adapters/gemini";
+import { noticeOf } from "@/lib/adapters/upstream";
+import {
+  buildFinancialFacts,
+  evaluateFinancialSignal,
+  isFinancialCompany,
+  normalizeAnnualReports,
+  normalizeQuarterReport,
+  ruleBasedTwoLines,
+} from "@/lib/analysis/financialSignal";
+import { resolveStock } from "./resolveStock";
+
+/** 재무는 분기마다 바뀌므로 14일 장기 캐시. AI 해설이 빠진 결과는 6시간 뒤 다시 시도. */
+export const FINANCIAL_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const FALLBACK_TTL_MS = 6 * 60 * 60 * 1000;
+
+function empty(notices: string[]): FinancialResponse {
+  return { summary: null, notices: [...new Set(notices)], cached: false, expires_at: null };
+}
+
+export async function getStockFinancials(rawCode: unknown, force: boolean): Promise<FinancialResponse> {
+  const { stock, corpCode, notices } = await resolveStock(rawCode);
+
+  if (!force) {
+    const hit = await readCache<FinancialSummary>("financial_cache", stock.stock_code);
+    if (hit) return { summary: hit.payload, notices: hit.payload.notices, cached: true, expires_at: hit.expires_at };
+  }
+
+  if (!dartApiKey()) {
+    return empty([...notices, "Open DART 키(OPENDART_API_KEY)가 설정되지 않아 재무제표를 불러올 수 없어요."]);
+  }
+  if (!corpCode) return empty(notices.length ? notices : ["이 종목의 DART 고유번호가 없어 재무제표를 찾을 수 없어요."]);
+
+  // 재무제표와 최신 정기보고서 링크를 병렬 조회 (링크 실패는 무시)
+  const [finRes, reportRes] = await Promise.allSettled([
+    fetchFinancialReports(corpCode),
+    findLatestPeriodicReport(corpCode),
+  ]);
+  if (finRes.status === "rejected") return empty([...notices, noticeOf(finRes.reason, "dart")]);
+  const reports = finRes.value;
+  const latest_report: DartReportRef | null = reportRes.status === "fulfilled" ? reportRes.value : null;
+
+  if (!reports) {
+    return empty([
+      ...notices,
+      "Open DART에 이 종목의 재무제표가 아직 없어요. 새로 상장했거나 스팩·리츠처럼 재무 공시 형식이 다른 회사일 수 있어요.",
+    ]);
+  }
+
+  // ── 정규화 + 규칙 판정 (전부 코드) ──
+  const annual = normalizeAnnualReports(reports.annualReports);
+  const quarterly = reports.quarterReports
+    .map(normalizeQuarterReport)
+    .filter((r): r is NonNullable<typeof r> => r !== null);
+  const isFinancial = isFinancialCompany(stock.stock_name, stock.custom_sector);
+  const result = evaluateFinancialSignal({ annual, quarterly, isFinancial });
+  if (!result) {
+    return empty([...notices, "재무제표에서 영업이익 항목을 찾지 못해 신호등을 만들 수 없어요. 아래 DART 원문을 확인해 주세요."]);
+  }
+  if (reports.api === "fnlttSinglAcnt") {
+    notices.push("상세 재무제표가 없어 요약 재무제표로 계산했어요 (현금성자산은 빠질 수 있어요).");
+  }
+
+  // ── Gemini 2줄 해설 (코드가 만든 사실만 전달, 실패 시 규칙 문장) ──
+  const fsLabel = FS_DIV_LABEL[reports.fs_div];
+  const facts = buildFinancialFacts(stock.stock_name, fsLabel, annual, quarterly, result);
+  let ai_two_lines: string[];
+  let ai_generated = false;
+  try {
+    ai_two_lines = await explainFinancials({ stockName: stock.stock_name, facts });
+    ai_generated = true;
+  } catch (err) {
+    notices.push(noticeOf(err, "gemini"));
+    ai_two_lines = ruleBasedTwoLines(result);
+  }
+
+  const summary: FinancialSummary = {
+    stock_code: stock.stock_code,
+    stock_name: stock.stock_name,
+    fs_div: reports.fs_div,
+    signal_level: result.level,
+    signal_reasons: result.reasons,
+    metrics: result.metrics,
+    annual,
+    quarterly,
+    ai_two_lines,
+    ai_generated,
+    latest_report,
+    notices: [...new Set(notices)],
+    generated_at: new Date().toISOString(),
+  };
+
+  const saved = await writeCache(
+    "financial_cache",
+    stock.stock_code,
+    summary,
+    ai_generated ? FINANCIAL_TTL_MS : FALLBACK_TTL_MS,
+    { fs_div: summary.fs_div, signal_level: summary.signal_level },
+  );
+  return { summary, notices: summary.notices, cached: false, expires_at: saved.expires_at };
+}

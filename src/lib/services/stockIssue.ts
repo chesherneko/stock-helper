@@ -1,0 +1,170 @@
+import "server-only";
+import type { DartAlert, SentimentBadge, SourceStatus, StockIssue, StockIssueResponse } from "@/types";
+import { readCache, writeCache } from "@/lib/repo/cache";
+import { listRecentDisclosures, type DartDisclosure } from "@/lib/adapters/opendart";
+import { preferRecent, searchNews, type NewsItem } from "@/lib/adapters/naverNews";
+import { summarizeIssue, type IssueSummaryOutput } from "@/lib/adapters/gemini";
+import { UpstreamError, noticeOf } from "@/lib/adapters/upstream";
+import { dartApiKey } from "@/lib/adapters/env";
+import { matchDisclosureRule } from "@/lib/analysis/disclosureKeywords";
+import { resolveStock } from "./resolveStock";
+
+/** 정상 결과 캐시 10분, 일부 소스가 실패한 결과는 2분만 보관(곧 다시 시도) */
+export const ISSUE_TTL_MS = 10 * 60 * 1000;
+const PARTIAL_TTL_MS = 2 * 60 * 1000;
+const MAX_DISCLOSURES = 15;
+const MAX_NEWS_FOR_AI = 10;
+const MAX_NEWS_LINKS = 5;
+
+function statusOf(err: unknown): SourceStatus {
+  return err instanceof UpstreamError && err.kind === "missing_key" ? "missing_key" : "error";
+}
+
+function truncate(s: string, max: number): string {
+  const chars = Array.from(s);
+  return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : s;
+}
+
+function buildAlerts(disclosures: DartDisclosure[], ai: IssueSummaryOutput | null): DartAlert[] {
+  const aiByIndex = new Map(ai?.dart_alerts.map((a) => [a.index, a]) ?? []);
+  const alerts = disclosures.map((d, i): DartAlert => {
+    const rule = matchDisclosureRule(d.report_nm);
+    const fromAi = aiByIndex.get(i + 1);
+    return {
+      raw_title: d.report_nm, // 제목은 항상 원본 (AI 가 바꾸지 못함)
+      easy_explanation: fromAi?.easy_explanation ?? rule?.explanation ?? "회사가 알린 공시예요. 자세한 내용은 원문에서 확인하세요.",
+      // 민감 키워드는 코드 판정 우선
+      risk_level: rule?.risk ?? fromAi?.risk_level ?? "NEUTRAL",
+      is_sensitive: rule !== null,
+      keyword: rule?.keyword,
+      rcept_no: d.rcept_no,
+      rcept_dt: d.rcept_dt,
+      url: d.url,
+    };
+  });
+  // 민감 공시를 위로, 같은 그룹 안에서는 최신순
+  return alerts.sort((a, b) => Number(b.is_sensitive) - Number(a.is_sensitive) || b.rcept_dt.localeCompare(a.rcept_dt));
+}
+
+/** Gemini 를 못 쓸 때 코드로 만드는 기본 요약 */
+function fallbackSummary(
+  alerts: DartAlert[],
+  news: NewsItem[],
+  fetchedAnything: boolean,
+): Pick<StockIssue, "sentiment_badge" | "one_line_summary" | "three_line_reasons"> {
+  if (!fetchedAnything) {
+    return {
+      sentiment_badge: "NEUTRAL",
+      one_line_summary: "뉴스·공시를 불러오지 못했어요",
+      three_line_reasons: ["외부 정보를 가져오지 못해 원인을 정리할 수 없어요. 위 안내를 확인해 주세요."],
+    };
+  }
+  const sensitive = alerts.filter((a) => a.is_sensitive);
+  const badge: SentimentBadge = sensitive.some((a) => a.risk_level === "DANGER")
+    ? "DANGER"
+    : sensitive.some((a) => a.risk_level === "POSITIVE")
+      ? "POSITIVE"
+      : "NEUTRAL";
+  const one = sensitive.length
+    ? `최근 7일 '${sensitive[0].keyword}' 공시가 있어요`
+    : news.length
+      ? news[0].title
+      : "최근 눈에 띄는 뉴스·공시가 없어요";
+  const reasons = [
+    ...sensitive.slice(0, 2).map((a) => `[공시] ${a.raw_title}`),
+    ...news.map((n) => `[뉴스] ${n.title}`),
+  ].slice(0, 3);
+  return {
+    sentiment_badge: badge,
+    one_line_summary: truncate(one, 40),
+    three_line_reasons: reasons.length ? reasons : ["최근 24~48시간 동안 관련 뉴스와 공시가 거의 없어요."],
+  };
+}
+
+export async function getStockIssue(rawCode: unknown, force: boolean): Promise<StockIssueResponse> {
+  const { stock, corpCode, notices, corpLookupFailed } = await resolveStock(rawCode);
+
+  if (!force) {
+    const hit = await readCache<StockIssue>("stock_issue_cache", stock.stock_code);
+    if (hit) return { ...hit.payload, cached: true, expires_at: hit.expires_at };
+  }
+
+  // 뉴스 + 공시 병렬 수집 (한쪽이 실패해도 다른 쪽은 그대로 사용)
+  const [newsRes, dartRes] = await Promise.allSettled([
+    searchNews(stock.stock_name, 10),
+    corpCode ? listRecentDisclosures(corpCode, 7) : Promise.resolve(null),
+  ]);
+
+  let newsStatus: SourceStatus;
+  let news: NewsItem[] = [];
+  if (newsRes.status === "fulfilled") {
+    news = preferRecent(newsRes.value);
+    newsStatus = news.length ? "ok" : "empty";
+  } else {
+    newsStatus = statusOf(newsRes.reason);
+    notices.push(noticeOf(newsRes.reason, "naver"));
+  }
+
+  let dartStatus: SourceStatus;
+  let disclosures: DartDisclosure[] = [];
+  if (dartRes.status === "fulfilled") {
+    if (dartRes.value === null) {
+      // corp_code 없음: 키가 없으면 안내, 키가 있으면 resolveStock 이 이미 안내를 넣었음
+      if (!dartApiKey()) {
+        dartStatus = "missing_key";
+        notices.push("Open DART 키(OPENDART_API_KEY)가 설정되지 않아 공시를 불러올 수 없어요.");
+      } else {
+        dartStatus = corpLookupFailed ? "error" : "skipped";
+      }
+    } else {
+      disclosures = dartRes.value.slice(0, MAX_DISCLOSURES);
+      dartStatus = disclosures.length ? "ok" : "empty";
+    }
+  } else {
+    dartStatus = statusOf(dartRes.reason);
+    notices.push(noticeOf(dartRes.reason, "dart"));
+  }
+
+  // Gemini 요약 (자료가 하나도 없으면 호출하지 않음)
+  let ai: IssueSummaryOutput | null = null;
+  let aiStatus: SourceStatus = "skipped";
+  if (news.length || disclosures.length) {
+    try {
+      ai = await summarizeIssue({
+        stockName: stock.stock_name,
+        stockCode: stock.stock_code,
+        news: news.slice(0, MAX_NEWS_FOR_AI),
+        disclosures: disclosures.map((d, i) => ({ index: i + 1, title: d.report_nm, date: d.rcept_dt })),
+      });
+      aiStatus = "ok";
+    } catch (err) {
+      aiStatus = statusOf(err);
+      notices.push(noticeOf(err, "gemini"));
+    }
+  }
+
+  const dart_alerts = buildAlerts(disclosures, ai);
+  const base = ai
+    ? { sentiment_badge: ai.sentiment_badge, one_line_summary: ai.one_line_summary, three_line_reasons: ai.three_line_reasons }
+    : fallbackSummary(
+        dart_alerts,
+        news,
+        [newsStatus, dartStatus].some((st) => st === "ok" || st === "empty"),
+      );
+
+  const issue: StockIssue = {
+    stock_code: stock.stock_code,
+    stock_name: stock.stock_name,
+    ...base,
+    dart_alerts,
+    news_links: news.slice(0, MAX_NEWS_LINKS).map(({ title, press, published_at, url }) => ({ title, press, published_at, url })),
+    ai_generated: ai !== null,
+    sources: { news: newsStatus, dart: dartStatus, ai: aiStatus },
+    notices: [...new Set(notices)],
+    generated_at: new Date().toISOString(),
+  };
+
+  const complete = [newsStatus, dartStatus, aiStatus].every((s) => s === "ok" || s === "empty" || s === "skipped");
+  const saved = await writeCache("stock_issue_cache", stock.stock_code, issue, complete ? ISSUE_TTL_MS : PARTIAL_TTL_MS);
+  return { ...issue, cached: false, expires_at: saved.expires_at };
+}

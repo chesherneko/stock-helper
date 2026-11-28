@@ -6,10 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "seed:dart": "tsx scripts/seed-stock-master.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
+    "fflate": "^0.8.3",
     "lucide-react": "^1.83.0",
     "next": "15.5.29",
     "pretendard": "^1.3.9",
@@ -26,6 +28,7 @@
     "eslint": "^9",
     "eslint-config-next": "15.5.29",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   },
   "overrides": {

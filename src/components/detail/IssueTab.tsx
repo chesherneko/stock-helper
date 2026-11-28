@@ -1,25 +1,168 @@
-import type { StockSearchItem } from "@/types";
-import { Badge } from "@/components/ui/Badge";
-import { PhaseNotice, SkeletonLines } from "@/components/ui/PhaseNotice";
+"use client";
+
+import { ExternalLink, FileText, Newspaper } from "lucide-react";
+import type { RiskLevel, SentimentBadge, StockIssueResponse, StockSearchItem } from "@/types";
+import { api } from "@/lib/client/api";
+import { timeAgo, useStockResource } from "@/lib/client/useStockResource";
+import { Badge, type BadgeTone } from "@/components/ui/Badge";
+import { SkeletonLines } from "@/components/ui/PhaseNotice";
+import { ErrorBox, NoticeList, RefreshRow, SectionTitle, SourceTag } from "./DetailCommon";
+
+const SENTIMENT: Record<SentimentBadge, { tone: BadgeTone; icon: string; label: string }> = {
+  POSITIVE: { tone: "good", icon: "🟢", label: "호재" },
+  DANGER: { tone: "danger", icon: "🔴", label: "악재주의" },
+  NEUTRAL: { tone: "neutral", icon: "🟡", label: "단순수급" },
+};
+
+const RISK: Record<RiskLevel, { tone: BadgeTone; icon: string; label: string; ring: string }> = {
+  POSITIVE: { tone: "good", icon: "🟢", label: "호재성", ring: "border-emerald-500/50" },
+  DANGER: { tone: "danger", icon: "🔴", label: "위험", ring: "border-up/50" },
+  NEUTRAL: { tone: "neutral", icon: "🟡", label: "확인 필요", ring: "border-amber-500/50" },
+};
+
+const fetchIssue = (code: string, force: boolean, signal: AbortSignal) => api.getIssue(code, force, signal);
 
 export function IssueTab({ stock }: { stock: StockSearchItem }) {
+  const { data, error, loading, refreshing, refresh, retry } = useStockResource<StockIssueResponse>(
+    stock.stock_code,
+    fetchIssue,
+  );
+
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-5" aria-busy="true">
+        <section className="rounded-2xl border border-line p-5">
+          <p className="mb-3 text-[0.9375rem] text-muted">뉴스와 공시를 모아 정리하고 있어요…</p>
+          <SkeletonLines rows={4} />
+        </section>
+        <SkeletonLines rows={3} />
+      </div>
+    );
+  }
+  if (error || !data) return <ErrorBox message={error ?? "이슈를 불러오지 못했어요."} onRetry={retry} />;
+
+  const s = SENTIMENT[data.sentiment_badge];
+  const sensitiveCount = data.dart_alerts.filter((a) => a.is_sensitive).length;
+
   return (
     <div className="flex flex-col gap-5">
+      {/* 1) 배지 + 1줄 요약 + 새로고침 */}
       <section className="rounded-2xl border border-line p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="font-bold">왜 움직였을까?</h3>
-          <div className="flex gap-1.5">
-            <Badge tone="good" icon="🟢">호재</Badge>
-            <Badge tone="danger" icon="🔴">악재주의</Badge>
-            <Badge tone="neutral" icon="🟡">단순수급</Badge>
-          </div>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Badge tone={s.tone} icon={s.icon} className="px-3 py-1 text-base">
+            {s.label}
+          </Badge>
+          <SourceTag ai={data.ai_generated} />
         </div>
-        <SkeletonLines rows={3} />
+        <p className="mb-4 text-xl font-bold leading-snug tracking-tight">{data.one_line_summary}</p>
+        <RefreshRow generatedAt={data.generated_at} cached={data.cached} refreshing={refreshing} onRefresh={refresh} />
       </section>
-      <PhaseNotice phase={2} title={`${stock.stock_name} 이슈 요약`}>
-        <p>최근 24시간 뉴스와 7일 공시를 모아 한 줄 원인과 세 줄 이유로 정리해 드려요.</p>
-        <p>원문 기사 링크와 공시의 쉬운 풀이도 함께 보여드립니다.</p>
-      </PhaseNotice>
+
+      <NoticeList notices={data.notices} />
+
+      {/* 2) 3줄 상세 원인 */}
+      <section>
+        <SectionTitle>왜 움직였을까?</SectionTitle>
+        <ol className="space-y-2.5">
+          {data.three_line_reasons.map((r, i) => (
+            <li key={i} className="flex gap-3 text-base leading-relaxed">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-sm font-bold tabular-nums">
+                {i + 1}
+              </span>
+              <span className="pt-0.5">{r}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {/* 3) 최근 7일 DART 공시 쉬운 풀이 */}
+      <section>
+        <SectionTitle
+          aside={
+            sensitiveCount > 0 ? (
+              <span className="text-sm font-semibold text-muted">주의 공시 {sensitiveCount}건</span>
+            ) : undefined
+          }
+        >
+          최근 7일 공시
+        </SectionTitle>
+        {data.dart_alerts.length === 0 ? (
+          <p className="rounded-2xl bg-surface-2 p-4 text-[0.9375rem] text-muted">
+            {data.sources.dart === "ok" || data.sources.dart === "empty"
+              ? "최근 7일 동안 올라온 공시가 없어요."
+              : "공시 정보를 불러오지 못했어요."}
+          </p>
+        ) : (
+          <ul className="space-y-2.5">
+            {data.dart_alerts.slice(0, 10).map((a) => {
+              const r = RISK[a.risk_level];
+              return (
+                <li
+                  key={a.rcept_no}
+                  className={`rounded-2xl border p-4 ${a.is_sensitive ? `${r.ring} border-2` : "border-line"}`}
+                >
+                  <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                    <Badge tone={r.tone} icon={r.icon}>
+                      {r.label}
+                    </Badge>
+                    {a.keyword && (
+                      <span className="rounded-md bg-surface-2 px-2 py-0.5 text-sm font-bold">{a.keyword}</span>
+                    )}
+                    <span className="ml-auto text-sm text-muted tabular-nums">{a.rcept_dt}</span>
+                  </div>
+                  <p className="mb-1 text-base font-semibold leading-snug">{a.easy_explanation}</p>
+                  <a
+                    href={a.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-10 items-center gap-1.5 text-[0.9375rem] text-muted underline-offset-2 hover:text-ink hover:underline"
+                  >
+                    <FileText className="size-4 shrink-0" aria-hidden />
+                    <span className="line-clamp-2">{a.raw_title}</span>
+                    <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+                    <span className="sr-only">(DART 원문, 새 창)</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {/* 4) 핵심 뉴스 원문 링크 */}
+      <section>
+        <SectionTitle>핵심 뉴스</SectionTitle>
+        {data.news_links.length === 0 ? (
+          <p className="rounded-2xl bg-surface-2 p-4 text-[0.9375rem] text-muted">
+            {data.sources.news === "ok" || data.sources.news === "empty"
+              ? "최근 관련 뉴스가 없어요."
+              : "뉴스를 불러오지 못했어요."}
+          </p>
+        ) : (
+          <ul className="divide-y divide-line rounded-2xl border border-line">
+            {data.news_links.map((n) => (
+              <li key={n.url}>
+                <a
+                  href={n.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-12 items-start gap-3 p-4 hover:bg-surface-2"
+                >
+                  <Newspaper className="mt-1 size-4 shrink-0 text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="line-clamp-2 text-base font-semibold leading-snug">{n.title}</span>
+                    <span className="mt-0.5 block text-sm text-muted">
+                      {n.press} · {timeAgo(n.published_at)}
+                    </span>
+                  </span>
+                  <ExternalLink className="mt-1 size-4 shrink-0 text-muted" aria-hidden />
+                  <span className="sr-only">(원문 기사, 새 창)</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

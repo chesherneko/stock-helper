@@ -14,9 +14,18 @@ interface MemoryWatchRow {
   created_at: string;
 }
 
+/** 캐시 테이블(stock_issue_cache, financial_cache)의 인메모리 대체 */
+export interface MemoryCacheRow {
+  payload: unknown;
+  expires_at: string;
+  updated_at: string;
+}
+
 interface MemoryDb {
   stocks: Map<string, StockMaster>;
   watchlists: MemoryWatchRow[];
+  issueCache: Map<string, MemoryCacheRow>;
+  financialCache: Map<string, MemoryCacheRow>;
 }
 
 const g = globalThis as unknown as { __stockHelperMemDb?: MemoryDb };
@@ -29,7 +38,12 @@ export function memDb(): MemoryDb {
         SEED_STOCKS.map((s) => [s.stock_code, { ...s, corp_code: null, updated_at: now }]),
       ),
       watchlists: [],
+      issueCache: new Map(),
+      financialCache: new Map(),
     };
   }
+  // Phase 1 때 만들어진 객체(핫 리로드)에도 캐시 맵을 보충
+  g.__stockHelperMemDb.issueCache ??= new Map();
+  g.__stockHelperMemDb.financialCache ??= new Map();
   return g.__stockHelperMemDb;
 }
