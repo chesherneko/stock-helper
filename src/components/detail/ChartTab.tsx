@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, RotateCcw, Sparkles } from "lucide-react";
+import { ChevronDown, CircleHelp, RotateCcw, Sparkles } from "lucide-react";
 import type {
   CandlestickData,
   HistogramData,
@@ -20,6 +20,7 @@ import { formatKst } from "@/lib/client/useStockResource";
 import { DOWN_COLOR, FLAT_COLOR, LEVEL_COLORS, UP_COLOR } from "@/lib/analysis/chartColors";
 import { ChangeRate } from "@/components/ui/ChangeRate";
 import { ErrorBox, NoticeList, SourceTag } from "./DetailCommon";
+import { ChartHelpModal } from "./ChartHelpModal";
 import { VolumeProfilePrimitive, type VolumeProfileColors } from "./volumeProfilePrimitive";
 
 type LW = typeof import("lightweight-charts");
@@ -90,6 +91,8 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadSeq, setReloadSeq] = useState(0);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const closeHelp = useCallback(() => setHelpOpen(false), []);
 
   const elRef = useRef<HTMLDivElement>(null);
   const [chartApi, setChartApi] = useState<ChartApi | null>(null);
@@ -306,6 +309,16 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
         </div>
         <button
           type="button"
+          onClick={() => setHelpOpen(true)}
+          aria-label="분석 기법 설명 보기"
+          aria-haspopup="dialog"
+          className="flex min-h-12 min-w-12 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 font-semibold transition-colors hover:bg-surface-2"
+        >
+          <CircleHelp className="size-5" aria-hidden />
+          <span className="hidden sm:inline">설명</span>
+        </button>
+        <button
+          type="button"
           onClick={() => choose("none")}
           disabled={preset === "none"}
           className="flex min-h-12 shrink-0 items-center gap-1.5 rounded-xl bg-surface-2 px-4 font-semibold transition-colors hover:bg-surface-3 disabled:opacity-50"
@@ -314,6 +327,8 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
           초기화
         </button>
       </div>
+
+      <ChartHelpModal open={helpOpen} initial={preset} onClose={closeHelp} />
 
       {/* 자동 해설: 현재가 + 항목별 한 줄씩 (코드 계산) */}
       <SummaryCard data={current} failed={!!error && !current} preset={preset} />
