@@ -7,9 +7,32 @@ import { api } from "@/lib/client/api";
 import { formatKst } from "@/lib/client/useStockResource";
 import { SkeletonLines } from "@/components/ui/PhaseNotice";
 
+/**
+ * 본문 사진: 언론사 서버에서 바로 불러옴 (우리 서버는 저장·중계하지 않음).
+ * 다른 사이트에서 띄우는 걸 막는 언론사가 많아 referrer 를 보내지 않고, 실패하면 자리를 숨김.
+ */
+function ArticleImage({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- 외부 언론사 이미지, 최적화 서버를 거치지 않음
+    <img
+      src={src}
+      alt={alt || "기사 사진"}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="h-auto w-full rounded-xl bg-surface-2 object-contain"
+    />
+  );
+}
+
 /** 본문 덩어리 종류별 모양: 소제목은 굵게, 사진·표 설명은 작고 흐리게, 인용은 왼쪽 선 */
 function Block({ block }: { block: ArticleBlock }) {
   switch (block.type) {
+    case "img":
+      return <ArticleImage src={block.src} alt={block.alt} />;
     case "h":
       return (
         <h4 className="mt-3 text-lg font-bold leading-snug tracking-tight">
@@ -109,7 +132,7 @@ export function NewsReader({ news, onBack }: { news: NewsLink; onBack: () => voi
           </div>
           <footer className="mt-2 flex flex-col gap-3 border-t border-line pt-4">
             <p className="text-sm text-muted">
-              출처: {press} · 본문은 원문에서 그때그때 가져와 보여드리며 따로 저장하지 않아요. 사진·표는 원문에서 확인하세요.
+              출처: {press} · 본문과 사진은 원문에서 그때그때 가져와 보여드리며 따로 저장하지 않아요. 일부 사진·표는 원문에서만 보일 수 있어요.
             </p>
             {originalButton}
           </footer>

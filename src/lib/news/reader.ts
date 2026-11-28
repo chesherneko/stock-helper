@@ -14,6 +14,32 @@ import { SafeFetchError, assertPublicUrl, safeFetchHtml } from "@/lib/net/safeFe
 const MIN_TEXT = 200;
 const MAX_BLOCKS = 150;
 const BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, figcaption";
+const MAX_IMAGES = 12;
+/** 로고·아이콘·광고·추적 픽셀 같은 본문 아닌 이미지 */
+const NON_CONTENT_IMG_RE = /(logo|icon|btn|button|banner|\/ads?\/|[_-]ad[_.-]|adsense|tracking|pixel|spacer|blank\.|emoticon|sns_|share|profile|reporter|byline|thumb_s)/i;
+
+/** 사진 주소: 지연 로딩 속성까지 보고, http(s) 절대 주소만 */
+function imageSrc(img: Element, baseUrl: string): string | null {
+  const cand =
+    img.getAttribute("data-src") ||
+    img.getAttribute("data-original") ||
+    img.getAttribute("data-lazy-src") ||
+    img.getAttribute("src") ||
+    "";
+  if (!cand || cand.startsWith("data:")) return null;
+  try {
+    const u = new URL(cand, baseUrl);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    if (NON_CONTENT_IMG_RE.test(u.pathname)) return null;
+    const w = Number(img.getAttribute("width"));
+    const h = Number(img.getAttribute("height"));
+    if ((w && w < 120) || (h && h < 80)) return null; // 작은 아이콘
+    if (u.protocol === "http:") u.protocol = "https:"; // 혼합 콘텐츠 방지
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
 
 /** 언론사 화면 부품에서 섞여 들어오는 문구 (글자 크기 버튼, 공유, 저작권 안내 등) */
 const JUNK_RE =
@@ -25,7 +51,7 @@ const HEADING_RE = /^\s*([◇◆■□▶▷●○▲△◈★☆]|【|\[(?!사�
 /** 사진·표 설명: "… @ 삼성전자", "사진=연합뉴스", "자료=…" */
 const CAPTION_RE = /(^@\s|\s@\s?\S[^.。]*$|(사진|자료|그래픽|출처|제공)\s*=|^\(?(사진|그래픽|표)\)?\s|ⓒ)/;
 
-function classify(tag: string, text: string): ArticleBlock["type"] {
+function classify(tag: string, text: string): "p" | "h" | "caption" | "quote" {
   if (tag === "FIGCAPTION") return "caption";
   if (/^H[1-6]$/.test(tag)) return "h";
   if (tag === "BLOCKQUOTE") return "quote";
@@ -40,15 +66,26 @@ function toBlocks(
   contentHtml: string,
   title: string,
   byline: string | null,
+  baseUrl: string,
 ): { blocks: ArticleBlock[]; reporter: string | null } {
   const doc = new JSDOM(`<body>${contentHtml}</body>`, { virtualConsole: new VirtualConsole() }).window.document;
   const clean = (t: string) => decodeEntities(t.replace(/\s+/g, " ")).trim();
-  let raw: { tag: string; text: string }[] = [...doc.body.querySelectorAll(BLOCK_SELECTOR)]
-    .filter((el) => !el.querySelector(BLOCK_SELECTOR))
-    .map((el) => ({ tag: el.tagName, text: clean(el.textContent ?? "") }))
-    .filter((b) => b.text.length > 0);
+  // 사진은 문서 순서대로 끼워 넣기 위해 글 덩어리와 함께 훑음
+  let raw: { tag: string; text: string; src?: string; alt?: string }[] = [];
+  for (const el of doc.body.querySelectorAll(`${BLOCK_SELECTOR}, img`)) {
+    if (el.tagName === "IMG") {
+      const src = imageSrc(el, baseUrl);
+      if (src) raw.push({ tag: "IMG", text: "", src, alt: clean(el.getAttribute("alt") ?? "") });
+      continue;
+    }
+    if (el.querySelector(BLOCK_SELECTOR)) continue;
+    const text = clean(el.textContent ?? "");
+    if (text) raw.push({ tag: el.tagName, text });
+  }
+  const images = raw.filter((b) => b.tag === "IMG");
 
   if (raw.map((b) => b.text).join("").length < MIN_TEXT) {
+    // 이 경우 사진 위치를 알 수 없어 본문 맨 앞에 모아 둠
     // <br> 로만 줄을 나눈 기사(국내 언론사에 흔함): <br> 을 줄바꿈으로 바꿔 나눔
     doc.body.querySelectorAll("figcaption").forEach((fc) => fc.prepend("\n@ "));
     doc.body.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
@@ -56,13 +93,21 @@ function toBlocks(
       .split(/\n+/)
       .map((t) => ({ tag: "P", text: clean(t) }))
       .filter((b) => b.text.length > 0);
+    raw = [...images, ...raw];
   }
 
   const titleKey = title.replace(/\s+/g, "");
   const bylineKey = byline?.replace(/\s+/g, "") ?? "";
   const out: ArticleBlock[] = [];
   let reporter: string | null = null;
-  for (const { tag, text } of raw) {
+  const seenImg = new Set<string>();
+  for (const { tag, text, src, alt } of raw) {
+    if (tag === "IMG" && src) {
+      if (seenImg.has(src) || seenImg.size >= MAX_IMAGES) continue;
+      seenImg.add(src);
+      out.push({ type: "img", src, alt: alt ?? "" });
+      continue;
+    }
     const key = text.replace(/\s+/g, "");
     if (Array.from(key).length <= 2) continue; // "가", "+" 같은 버튼 글자
     if (key === titleKey || (bylineKey && key === bylineKey)) continue;
@@ -71,7 +116,8 @@ function toBlocks(
       continue;
     }
     if (Array.from(text).length <= 80 && JUNK_RE.test(text)) continue;
-    if (out.at(-1)?.text === text) continue;
+    const last = out.at(-1);
+    if (last && last.type !== "img" && last.text === text) continue;
     out.push({ type: classify(tag, text), text });
   }
   // 끝에 남은 소제목(본문 없음)은 버림
@@ -97,10 +143,9 @@ export function extractArticle(html: string, finalUrl: string): NewsReadResponse
     .replace(new RegExp(`\\s*[-|ㅣ]\\s*${pressRe}\\s*$`), "")
     .trim();
   const byline = article.byline ? decodeEntities(article.byline).replace(/\s+/g, " ").trim() || null : null;
-  const { blocks, reporter } = toBlocks(article.content ?? "", title, byline);
+  const { blocks, reporter } = toBlocks(article.content ?? "", title, byline, finalUrl);
   const bodyLength = blocks
-    .filter((b) => b.type === "p" || b.type === "quote")
-    .map((b) => b.text)
+    .map((b) => (b.type === "p" || b.type === "quote" ? b.text : ""))
     .join("").length;
   if (bodyLength < MIN_TEXT) {
     return {

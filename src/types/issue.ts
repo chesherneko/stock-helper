@@ -90,10 +90,10 @@ export interface StockIssueResponse extends StockIssue {
 }
 
 /** 읽기 모드 본문 한 덩어리: p=문단, h=소제목, caption=사진·표 설명, quote=인용 */
-export interface ArticleBlock {
-  type: "p" | "h" | "caption" | "quote";
-  text: string;
-}
+export type ArticleBlock =
+  | { type: "p" | "h" | "caption" | "quote"; text: string }
+  /** 본문 사진: 주소만 전달하고 브라우저가 언론사 서버에서 바로 불러옴 (저장·중계하지 않음) */
+  | { type: "img"; src: string; alt: string };
 
 /** 읽기 모드 응답 (본문은 저장·캐시하지 않음) */
 export type NewsReadResponse =
