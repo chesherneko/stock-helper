@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { BookOpen, ExternalLink, FileText } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { BookOpen, ChevronDown, ExternalLink, FileText } from "lucide-react";
 import type { NewsLink, RiskLevel, SentimentBadge, StockIssueResponse, StockSearchItem } from "@/types";
 import { api } from "@/lib/client/api";
 import { timeAgo, useStockResource } from "@/lib/client/useStockResource";
@@ -30,6 +30,47 @@ const EFFECT_LABEL = {
   NEUTRAL: "주가 영향",
 } as const;
 
+/** 제목을 눌러 접고 펼치는 구역 */
+function Collapsible({
+  title,
+  count,
+  aside,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  count: number;
+  aside?: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  const id = `sec-${title.replace(/\s+/g, "-")}`;
+  return (
+    <section>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={id}
+        className="mb-3 flex min-h-12 w-full items-center gap-2 rounded-xl px-1 text-left hover:bg-surface-2"
+      >
+        <h3 className="text-lg font-bold">{title}</h3>
+        <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-sm font-semibold tabular-nums text-muted">{count}</span>
+        {aside && <span className="text-sm font-semibold text-muted">· {aside}</span>}
+        <span className="ml-auto flex items-center gap-1 text-sm text-muted">
+          {open ? "접기" : "펼치기"}
+          <ChevronDown className={`size-5 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        </span>
+      </button>
+      <div id={id} hidden={!open}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
 const fetchIssue = (code: string, force: boolean, signal: AbortSignal) => api.getIssue(code, force, signal);
 
 export function IssueTab({ stock }: { stock: StockSearchItem }) {
@@ -38,6 +79,9 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
     fetchIssue,
   );
   const [reading, setReading] = useState<NewsLink | null>(null);
+  // 펼침 상태는 기사 읽기 화면에 다녀와도 유지
+  const [newsOpen, setNewsOpen] = useState(true);
+  const [dartOpen, setDartOpen] = useState(true);
 
   if (loading) {
     return (
@@ -141,17 +185,61 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
         )}
       </section>
 
-      {/* 3) 최근 7일 DART 공시 쉬운 풀이 */}
-      <section>
-        <SectionTitle
-          aside={
-            sensitiveCount > 0 ? (
-              <span className="text-sm font-semibold text-muted">주의 공시 {sensitiveCount}건</span>
-            ) : undefined
-          }
-        >
-          최근 7일 공시
-        </SectionTitle>
+      {/* 3) 핵심 뉴스 (접기 가능) */}
+      <Collapsible
+        title="핵심 뉴스"
+        count={data.news_links.length}
+        open={newsOpen}
+        onToggle={() => setNewsOpen((v) => !v)}
+      >
+        {data.news_links.length === 0 ? (
+          <p className="rounded-2xl bg-surface-2 p-4 text-[0.9375rem] text-muted">
+            {data.sources.news === "ok" || data.sources.news === "empty"
+              ? "최근 관련 뉴스가 없어요."
+              : "뉴스를 불러오지 못했어요."}
+          </p>
+        ) : (
+          <ul className="divide-y divide-line rounded-2xl border border-line">
+            {data.news_links.map((n) => (
+              <li key={n.url} className="flex items-stretch">
+                <button
+                  type="button"
+                  onClick={() => setReading(n)}
+                  className="flex min-h-12 min-w-0 flex-1 items-start gap-3 p-4 text-left hover:bg-surface-2"
+                >
+                  <BookOpen className="mt-1 size-4 shrink-0 text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="line-clamp-2 text-base font-semibold leading-snug">{n.title}</span>
+                    <span className="mt-0.5 block text-sm text-muted">
+                      {n.kind === "FACT" ? "사실 보도 · " : n.kind === "OPINION" ? "의견·전망 · " : ""}
+                      {n.press}
+                      {n.reported_by && n.reported_by > 1 ? ` 외 ${n.reported_by - 1}곳` : ""} · {timeAgo(n.published_at)} · 눌러서 본문 읽기
+                    </span>
+                  </span>
+                </button>
+                <a
+                  href={n.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${n.title} 원문 새 창으로 열기`}
+                  className="flex min-w-12 items-center justify-center border-l border-line text-muted hover:bg-surface-2 hover:text-ink"
+                >
+                  <ExternalLink className="size-4" aria-hidden />
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Collapsible>
+
+      {/* 4) 최근 7일 DART 공시 쉬운 풀이 (접기 가능) */}
+      <Collapsible
+        title="최근 7일 공시"
+        count={data.dart_alerts.length}
+        aside={sensitiveCount > 0 ? `주의 공시 ${sensitiveCount}건` : undefined}
+        open={dartOpen}
+        onToggle={() => setDartOpen((v) => !v)}
+      >
         {data.dart_alerts.length === 0 ? (
           <p className="rounded-2xl bg-surface-2 p-4 text-[0.9375rem] text-muted">
             {data.sources.dart === "ok" || data.sources.dart === "empty"
@@ -193,50 +281,7 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
             })}
           </ul>
         )}
-      </section>
-
-      {/* 4) 핵심 뉴스 원문 링크 */}
-      <section>
-        <SectionTitle>핵심 뉴스</SectionTitle>
-        {data.news_links.length === 0 ? (
-          <p className="rounded-2xl bg-surface-2 p-4 text-[0.9375rem] text-muted">
-            {data.sources.news === "ok" || data.sources.news === "empty"
-              ? "최근 관련 뉴스가 없어요."
-              : "뉴스를 불러오지 못했어요."}
-          </p>
-        ) : (
-          <ul className="divide-y divide-line rounded-2xl border border-line">
-            {data.news_links.map((n) => (
-              <li key={n.url} className="flex items-stretch">
-                <button
-                  type="button"
-                  onClick={() => setReading(n)}
-                  className="flex min-h-12 min-w-0 flex-1 items-start gap-3 p-4 text-left hover:bg-surface-2"
-                >
-                  <BookOpen className="mt-1 size-4 shrink-0 text-muted" aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 text-base font-semibold leading-snug">{n.title}</span>
-                    <span className="mt-0.5 block text-sm text-muted">
-                      {n.kind === "FACT" ? "사실 보도 · " : n.kind === "OPINION" ? "의견·전망 · " : ""}
-                      {n.press}
-                      {n.reported_by && n.reported_by > 1 ? ` 외 ${n.reported_by - 1}곳` : ""} · {timeAgo(n.published_at)} · 눌러서 본문 읽기
-                    </span>
-                  </span>
-                </button>
-                <a
-                  href={n.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`${n.title} 원문 새 창으로 열기`}
-                  className="flex min-w-12 items-center justify-center border-l border-line text-muted hover:bg-surface-2 hover:text-ink"
-                >
-                  <ExternalLink className="size-4" aria-hidden />
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      </Collapsible>
     </div>
   );
 }
