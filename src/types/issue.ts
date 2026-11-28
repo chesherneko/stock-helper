@@ -89,6 +89,12 @@ export interface StockIssueResponse extends StockIssue {
   expires_at: string | null;
 }
 
+/** 읽기 모드 본문 한 덩어리: p=문단, h=소제목, caption=사진·표 설명, quote=인용 */
+export interface ArticleBlock {
+  type: "p" | "h" | "caption" | "quote";
+  text: string;
+}
+
 /** 읽기 모드 응답 (본문은 저장·캐시하지 않음) */
 export type NewsReadResponse =
   | {
@@ -98,6 +104,6 @@ export type NewsReadResponse =
       title: string;
       byline: string | null;
       published_at: string | null;
-      paragraphs: string[];
+      blocks: ArticleBlock[];
     }
   | { ok: false; url: string; press: string | null; message: string };

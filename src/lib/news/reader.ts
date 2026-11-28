@@ -1,7 +1,8 @@
 import "server-only";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { Readability } from "@mozilla/readability";
-import type { NewsReadResponse } from "@/types";
+import type { ArticleBlock, NewsReadResponse } from "@/types";
+import { decodeEntities } from "@/lib/text/html";
 import { decodeGoogleNewsUrl, isGoogleNewsUrl, pressFromUrl } from "@/lib/adapters/googleNews";
 import { SafeFetchError, assertPublicUrl, safeFetchHtml } from "@/lib/net/safeFetch";
 
@@ -11,28 +12,71 @@ import { SafeFetchError, assertPublicUrl, safeFetchHtml } from "@/lib/net/safeFe
  */
 
 const MIN_TEXT = 200;
-const MAX_PARAGRAPHS = 120;
-const BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, li, blockquote, pre, figcaption";
+const MAX_BLOCKS = 150;
+const BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, figcaption";
 
-/** Readability 결과 HTML → 문단 텍스트 배열 (HTML 을 그대로 내보내지 않아 XSS 걱정이 없음) */
-function toParagraphs(contentHtml: string): string[] {
+/** 언론사 화면 부품에서 섞여 들어오는 문구 (글자 크기 버튼, 공유, 저작권 안내 등) */
+const JUNK_RE =
+  /(글자\s*크기|본문\s*내용은\s*이|폰트\s*(크기|변경)|인쇄하기|프린트|공유하기|스크랩|URL\s*복사|기사\s*제보|구독하기|좋아요|무단\s*(전재|복제|배포)|재배포\s*금지|저작권자|copyright|all rights reserved|기사를\s*추천|많이\s*본\s*뉴스|관련\s*기사)/i;
+/** "홍길동 기자", "홍길동 기자 hong@ex.com" 처럼 기자 이름만 있는 줄 */
+const REPORTER_RE = /^[가-힣]{2,4}\s*(기자|특파원|에디터|객원기자|선임기자)(\s*[\w.+-]+@[\w.-]+)?\s*$/;
+/** ◇소제목, ■소제목, 【소제목】 같은 국내 기사 소제목 */
+const HEADING_RE = /^\s*([◇◆■□▶▷●○▲△◈★☆]|【|\[(?!사진|그래픽|자료|표))/;
+/** 사진·표 설명: "… @ 삼성전자", "사진=연합뉴스", "자료=…" */
+const CAPTION_RE = /(^@\s|\s@\s?\S[^.。]*$|(사진|자료|그래픽|출처|제공)\s*=|^\(?(사진|그래픽|표)\)?\s|ⓒ)/;
+
+function classify(tag: string, text: string): ArticleBlock["type"] {
+  if (tag === "FIGCAPTION") return "caption";
+  if (/^H[1-6]$/.test(tag)) return "h";
+  if (tag === "BLOCKQUOTE") return "quote";
+  const len = Array.from(text).length;
+  if (len <= 40 && HEADING_RE.test(text)) return "h";
+  if (len <= 160 && CAPTION_RE.test(text)) return "caption";
+  return "p";
+}
+
+/** Readability 결과 HTML → 텍스트 덩어리 배열 (HTML 을 그대로 내보내지 않아 XSS 걱정이 없음) */
+function toBlocks(
+  contentHtml: string,
+  title: string,
+  byline: string | null,
+): { blocks: ArticleBlock[]; reporter: string | null } {
   const doc = new JSDOM(`<body>${contentHtml}</body>`, { virtualConsole: new VirtualConsole() }).window.document;
-  let paras = [...doc.body.querySelectorAll(BLOCK_SELECTOR)]
+  const clean = (t: string) => decodeEntities(t.replace(/\s+/g, " ")).trim();
+  let raw: { tag: string; text: string }[] = [...doc.body.querySelectorAll(BLOCK_SELECTOR)]
     .filter((el) => !el.querySelector(BLOCK_SELECTOR))
-    .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim())
-    .filter((t) => t.length > 0);
+    .map((el) => ({ tag: el.tagName, text: clean(el.textContent ?? "") }))
+    .filter((b) => b.text.length > 0);
 
-  if (paras.join("").length < MIN_TEXT) {
+  if (raw.map((b) => b.text).join("").length < MIN_TEXT) {
     // <br> 로만 줄을 나눈 기사(국내 언론사에 흔함): <br> 을 줄바꿈으로 바꿔 나눔
+    doc.body.querySelectorAll("figcaption").forEach((fc) => fc.prepend("\n@ "));
     doc.body.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
-    paras = (doc.body.textContent ?? "")
+    raw = (doc.body.textContent ?? "")
       .split(/\n+/)
-      .map((t) => t.replace(/\s+/g, " ").trim())
-      .filter((t) => t.length > 0);
+      .map((t) => ({ tag: "P", text: clean(t) }))
+      .filter((b) => b.text.length > 0);
   }
-  const out: string[] = [];
-  for (const p of paras) if (out.at(-1) !== p) out.push(p);
-  return out.slice(0, MAX_PARAGRAPHS);
+
+  const titleKey = title.replace(/\s+/g, "");
+  const bylineKey = byline?.replace(/\s+/g, "") ?? "";
+  const out: ArticleBlock[] = [];
+  let reporter: string | null = null;
+  for (const { tag, text } of raw) {
+    const key = text.replace(/\s+/g, "");
+    if (Array.from(key).length <= 2) continue; // "가", "+" 같은 버튼 글자
+    if (key === titleKey || (bylineKey && key === bylineKey)) continue;
+    if (REPORTER_RE.test(text)) {
+      reporter ??= text; // 본문 속 기자 이름 줄은 빼고 머리말로 옮김
+      continue;
+    }
+    if (Array.from(text).length <= 80 && JUNK_RE.test(text)) continue;
+    if (out.at(-1)?.text === text) continue;
+    out.push({ type: classify(tag, text), text });
+  }
+  // 끝에 남은 소제목(본문 없음)은 버림
+  while (out.at(-1)?.type === "h") out.pop();
+  return { blocks: out.slice(0, MAX_BLOCKS), reporter };
 }
 
 /** HTML → 읽기 모드 응답 (네트워크 없음, 순수 추출) */
@@ -47,8 +91,18 @@ export function extractArticle(html: string, finalUrl: string): NewsReadResponse
   if (!article) {
     return { ok: false, url: finalUrl, press, message: "이 기사는 본문을 자동으로 찾지 못했어요." };
   }
-  const paragraphs = toParagraphs(article.content ?? "");
-  if (paragraphs.join("").length < MIN_TEXT) {
+  // "제목 - 한국경제", "제목 | 매일경제" 같은 사이트명 꼬리 제거
+  const pressRe = press.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const title = decodeEntities(article.title ?? "")
+    .replace(new RegExp(`\\s*[-|ㅣ]\\s*${pressRe}\\s*$`), "")
+    .trim();
+  const byline = article.byline ? decodeEntities(article.byline).replace(/\s+/g, " ").trim() || null : null;
+  const { blocks, reporter } = toBlocks(article.content ?? "", title, byline);
+  const bodyLength = blocks
+    .filter((b) => b.type === "p" || b.type === "quote")
+    .map((b) => b.text)
+    .join("").length;
+  if (bodyLength < MIN_TEXT) {
     return {
       ok: false,
       url: finalUrl,
@@ -60,11 +114,10 @@ export function extractArticle(html: string, finalUrl: string): NewsReadResponse
     ok: true,
     url: finalUrl,
     press,
-    // "제목 - 한국경제", "제목 | 매일경제" 같은 사이트명 꼬리 제거
-    title: (article.title ?? "").replace(new RegExp(`\\s*[-|ㅣ]\\s*${press.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`), "").trim(),
-    byline: article.byline?.trim() || null,
+    title,
+    byline: byline ?? reporter,
     published_at: published && !Number.isNaN(new Date(published).getTime()) ? new Date(published).toISOString() : null,
-    paragraphs,
+    blocks,
   };
 }
 

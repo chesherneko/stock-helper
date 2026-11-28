@@ -2,10 +2,33 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import type { NewsLink, NewsReadResponse } from "@/types";
+import type { ArticleBlock, NewsLink, NewsReadResponse } from "@/types";
 import { api } from "@/lib/client/api";
 import { formatKst } from "@/lib/client/useStockResource";
 import { SkeletonLines } from "@/components/ui/PhaseNotice";
+
+/** 본문 덩어리 종류별 모양: 소제목은 굵게, 사진·표 설명은 작고 흐리게, 인용은 왼쪽 선 */
+function Block({ block }: { block: ArticleBlock }) {
+  switch (block.type) {
+    case "h":
+      return (
+        <h4 className="mt-3 text-lg font-bold leading-snug tracking-tight">
+          {block.text.replace(/^[◇◆■□▶▷●○▲△◈★☆]\s*/, "").replace(/^【(.*)】$/, "$1")}
+        </h4>
+      );
+    case "caption":
+      return (
+        <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm leading-relaxed text-muted">
+          <span className="mr-1 font-semibold">사진·자료</span>
+          {block.text.replace(/^@\s*/, "")}
+        </p>
+      );
+    case "quote":
+      return <blockquote className="border-l-4 border-line pl-4 text-muted">{block.text}</blockquote>;
+    default:
+      return <p>{block.text}</p>;
+  }
+}
 
 /**
  * 읽기 모드: 서버가 그 순간 원문에서 뽑은 본문을 패널 안에서 보여줍니다.
@@ -81,12 +104,8 @@ export function NewsReader({ news, onBack }: { news: NewsLink; onBack: () => voi
 
       {data?.ok && (
         <>
-          <div className="space-y-4 text-[1.0625rem] leading-[1.85]">
-            {data.paragraphs.map((p, i) => (
-              <p key={i} className="break-keep">
-                {p}
-              </p>
-            ))}
+          <div className="flex flex-col gap-5 text-[1.0625rem] leading-[1.9] break-keep">
+            {data.blocks.map((b, i) => <Block key={i} block={b} />)}
           </div>
           <footer className="mt-2 flex flex-col gap-3 border-t border-line pt-4">
             <p className="text-sm text-muted">
