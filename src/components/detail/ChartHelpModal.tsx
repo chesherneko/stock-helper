@@ -513,7 +513,7 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
             );
           })}
         </div>
-        <div ref={bodyRef} role="tabpanel" className="flex flex-col gap-4 overflow-y-auto px-5 py-5">
+        <div ref={bodyRef} role="tabpanel" className="flex flex-col gap-4 overflow-y-auto px-5 py-5 [&>*]:shrink-0">
           {tab === "ma" && (
             <button
               type="button"
