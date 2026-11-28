@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Delete, Lock } from "lucide-react";
 import { PIN_RE, useApp } from "./AppProvider";
 
-const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "지움", "0", "확인"] as const;
+const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 
 /**
  * 4자리 PIN 입력 모달.
@@ -52,31 +53,44 @@ export function PinModal() {
     }
   };
 
-  const press = (k: (typeof KEYS)[number]) => {
+  const press = (k: string) => {
     setError(null);
-    if (k === "지움") setPinValue((p) => p.slice(0, -1));
-    else if (k === "확인") void submit();
-    else setPinValue((p) => (p.length < 4 ? p + k : p));
+    setPinValue((p) => (p.length < 4 ? p + k : p));
+    inputRef.current?.focus();
+  };
+  const backspace = () => {
+    setError(null);
+    setPinValue((p) => p.slice(0, -1));
+    inputRef.current?.focus();
   };
 
+  const keyCls =
+    "flex min-h-14 items-center justify-center rounded-2xl text-2xl font-semibold tabular-nums transition-colors hover:bg-surface-2 active:bg-surface-3 disabled:opacity-40";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
       <form
         role="dialog"
         aria-modal="true"
         aria-labelledby="pin-title"
         onSubmit={submit}
-        className="w-full max-w-sm rounded-2xl border border-line bg-surface p-6 shadow-2xl"
+        className="w-full max-w-sm rounded-3xl bg-surface p-6 shadow-pop"
       >
-        <h2 id="pin-title" className="mb-2 text-2xl font-bold">
-          {isChange ? "PIN 변경" : "🔐 내 PIN 4자리"}
-        </h2>
-        <p className="mb-4 text-base text-muted">
-          {isChange
-            ? "새 PIN을 입력하면 그 PIN의 관심종목 목록으로 바뀝니다."
-            : "처음이시면 기억하기 쉬운 숫자 4자리를 정해 주세요. 다른 기기에서 같은 PIN을 넣으면 관심종목이 똑같이 보입니다."}
-        </p>
+        <div className="mb-5 flex flex-col items-center text-center">
+          <span className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-surface-2">
+            <Lock className="size-6" aria-hidden />
+          </span>
+          <h2 id="pin-title" className="mb-1.5 text-xl font-bold">
+            {isChange ? "PIN 변경" : "PIN 4자리를 입력하세요"}
+          </h2>
+          <p className="text-[0.9375rem] leading-relaxed text-muted">
+            {isChange
+              ? "새 PIN을 넣으면 그 PIN의 관심종목 목록으로 바뀝니다."
+              : "기억하기 쉬운 숫자 4자리를 정해 주세요. 다른 기기에서 같은 PIN을 넣으면 관심종목이 똑같이 보입니다."}
+          </p>
+        </div>
 
+        {/* 실제 입력은 숨은 input 이 받고(키보드·모바일 숫자패드), 화면에는 점 4개로 표시 */}
         <label htmlFor="pin-input" className="sr-only">
           PIN 숫자 4자리
         </label>
@@ -93,30 +107,41 @@ export function PinModal() {
             setError(null);
             setPinValue(e.target.value.replace(/\D/g, "").slice(0, 4));
           }}
-          className="mb-2 h-16 w-full rounded-xl border-2 border-line bg-surface-2 text-center text-4xl tracking-[0.6em] focus:border-accent"
+          className="peer sr-only"
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "pin-error" : undefined}
+          aria-describedby="pin-error"
         />
-        <div className="mb-3 min-h-6 text-base font-bold text-up" id="pin-error" role="alert">
-          {error}
+        <div
+          onClick={() => inputRef.current?.focus()}
+          className="mb-2 flex justify-center gap-4 rounded-2xl py-3 peer-focus-visible:ring-2 peer-focus-visible:ring-ink/60"
+          aria-hidden
+        >
+          {[0, 1, 2, 3].map((i) => (
+            <span
+              key={i}
+              className={`size-4 rounded-full transition-all ${
+                i < pin.length ? "scale-110 bg-ink" : "bg-surface-3"
+              } ${error ? "bg-up/70" : ""}`}
+            />
+          ))}
         </div>
+        <p id="pin-error" role="alert" className="mb-3 min-h-6 text-center text-[0.9375rem] font-semibold text-up">
+          {error}
+        </p>
 
-        <div className="mb-4 grid grid-cols-3 gap-2">
-          {KEYS.map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => press(k)}
-              disabled={busy}
-              className={`min-h-14 rounded-xl border border-line text-xl font-bold active:scale-95 ${
-                k === "확인"
-                  ? "bg-accent text-white dark:text-black"
-                  : "bg-surface-2 hover:bg-surface"
-              }`}
-            >
+        <div className="mb-5 grid grid-cols-3 gap-1.5">
+          {DIGITS.map((k) => (
+            <button key={k} type="button" onClick={() => press(k)} disabled={busy} className={keyCls}>
               {k}
             </button>
           ))}
+          <span />
+          <button type="button" onClick={() => press("0")} disabled={busy} className={keyCls}>
+            0
+          </button>
+          <button type="button" onClick={backspace} disabled={busy} aria-label="한 글자 지우기" className={keyCls}>
+            <Delete className="size-6" aria-hidden />
+          </button>
         </div>
 
         <div className="flex gap-2">
@@ -124,7 +149,7 @@ export function PinModal() {
             <button
               type="button"
               onClick={closePinModal}
-              className="min-h-12 flex-1 rounded-xl border border-line text-lg font-bold"
+              className="min-h-13 flex-1 rounded-2xl bg-surface-2 text-lg font-semibold"
             >
               취소
             </button>
@@ -132,9 +157,9 @@ export function PinModal() {
           <button
             type="submit"
             disabled={busy || pin.length !== 4}
-            className="min-h-12 flex-1 rounded-xl bg-accent text-lg font-bold text-white disabled:opacity-40 dark:text-black"
+            className="min-h-13 flex-[2] rounded-2xl bg-primary text-lg font-semibold text-on-primary transition-opacity disabled:opacity-30"
           >
-            {busy ? "저장 중…" : "시작하기"}
+            {busy ? "확인 중…" : isChange ? "변경하기" : "시작하기"}
           </button>
         </div>
       </form>

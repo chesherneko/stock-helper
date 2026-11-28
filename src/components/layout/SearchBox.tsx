@@ -3,7 +3,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { StockSearchItem } from "@/types";
 import { api } from "@/lib/client/api";
-import { MarketBadge } from "@/components/ui/Badge";
+import { Check, Search, Star } from "lucide-react";
+import { StockAvatar } from "@/components/ui/StockAvatar";
 import { useApp } from "./AppProvider";
 
 /** 종목명/종목코드 자동완성 검색 (200ms 디바운스, 키보드 ↑↓ Enter Esc 지원) */
@@ -82,13 +83,12 @@ export function SearchBox() {
       <label htmlFor={`${listId}-input`} className="sr-only">
         종목 검색
       </label>
-      <div className="flex min-h-12 items-center rounded-xl border-2 border-line bg-surface px-3 focus-within:border-accent">
-        <span aria-hidden className="mr-2 text-lg">
-          🔍
-        </span>
+      <div className="flex min-h-12 items-center rounded-xl bg-surface-2 px-3.5 ring-1 ring-transparent transition-shadow focus-within:bg-surface focus-within:ring-ink/80">
+        <Search className="mr-2.5 size-5 shrink-0 text-muted" aria-hidden />
         <input
           id={`${listId}-input`}
-          type="search"
+          type="text"
+          enterKeyHint="search"
           role="combobox"
           aria-expanded={showList}
           aria-controls={listId}
@@ -112,7 +112,7 @@ export function SearchBox() {
         <ul
           id={listId}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-40 mt-1 max-h-[60vh] overflow-y-auto rounded-xl border-2 border-line bg-surface shadow-xl"
+          className="absolute left-0 right-0 top-full z-40 mt-2 max-h-[60vh] overflow-y-auto rounded-2xl border border-line bg-surface p-1.5 shadow-pop"
         >
           {error && <li className="p-4 text-base text-up">{error}</li>}
           {!error && !loading && items.length === 0 && (
@@ -130,19 +130,22 @@ export function SearchBox() {
                 role="option"
                 aria-selected={i === active}
                 onMouseEnter={() => setActive(i)}
-                className={`flex min-h-14 items-center gap-2 border-b border-line px-3 last:border-b-0 ${
+                className={`flex min-h-14 items-center gap-2 rounded-xl px-2 ${
                   i === active ? "bg-surface-2" : ""
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => choose(s)}
-                  className="flex min-h-12 flex-1 items-center gap-2 text-left"
+                  className="flex min-h-12 min-w-0 flex-1 items-center gap-3 text-left"
                 >
-                  <span className="text-base font-bold">{s.stock_name}</span>
-                  <span className="text-sm tabular-nums text-muted">{s.stock_code}</span>
-                  <MarketBadge market={s.market} />
-                  <span className="hidden text-sm text-muted sm:inline">{s.custom_sector}</span>
+                  <StockAvatar name={s.stock_name} sector={s.custom_sector} size="sm" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-base font-semibold">{s.stock_name}</span>
+                    <span className="block text-sm text-muted">
+                      <span className="tabular-nums">{s.stock_code}</span> · {s.market === "KOSPI" ? "코스피" : "코스닥"} · {s.custom_sector}
+                    </span>
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -151,13 +154,21 @@ export function SearchBox() {
                     inList ? void removeFromWatchlist(s.stock_code) : void addToWatchlist(s)
                   }
                   aria-label={inList ? `${s.stock_name} 관심종목에서 빼기` : `${s.stock_name} 관심종목에 담기`}
-                  className={`min-h-12 shrink-0 rounded-lg border-2 px-3 text-sm font-bold disabled:opacity-50 ${
+                  className={`flex min-h-12 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-[0.9375rem] font-semibold transition-colors disabled:opacity-50 ${
                     inList
-                      ? "border-yellow-500 bg-yellow-50 text-yellow-900 dark:bg-yellow-950/40 dark:text-yellow-200"
-                      : "border-line hover:border-accent"
+                      ? "bg-amber-100 text-amber-900 hover:bg-amber-200 dark:bg-amber-500/15 dark:text-amber-200"
+                      : "bg-primary text-on-primary hover:opacity-90"
                   }`}
                 >
-                  {inList ? "⭐ 담김 (빼기)" : "☆ 관심 담기"}
+                  {inList ? (
+                    <>
+                      <Check className="size-4" aria-hidden /> 담김
+                    </>
+                  ) : (
+                    <>
+                      <Star className="size-4" aria-hidden /> 관심 담기
+                    </>
+                  )}
                 </button>
               </li>
             );

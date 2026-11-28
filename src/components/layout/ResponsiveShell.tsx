@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { CircleAlert, FlaskConical } from "lucide-react";
 import { useMediaQuery, WIDE_QUERY } from "@/lib/client/useMediaQuery";
 import { MainTabs } from "@/components/main/MainTabs";
 import { DetailPanel } from "@/components/detail/DetailPanel";
@@ -34,29 +35,34 @@ export function ResponsiveShell({ supabaseReady }: { supabaseReady: boolean }) {
     <div className="flex min-h-dvh flex-col">
       <TopBriefingBar />
 
-      {demoMode && (
-        <div
-          role="status"
-          className="border-b-2 border-yellow-500 bg-yellow-50 px-4 py-2 text-base text-yellow-900 dark:bg-yellow-950/40 dark:text-yellow-100"
-        >
-          🧪 <strong>데모 모드</strong> — Supabase 설정이 비어 있어 관심종목을 서버 메모리에 임시
-          저장합니다 (서버를 재시작하면 초기화). <code className="font-mono">.env.local</code>에
-          Supabase 주소와 키를 넣고 서버를 다시 켜면 실제 DB에 저장됩니다.
-        </div>
-      )}
-
-      <main className="mx-auto flex w-full max-w-[1800px] flex-1 gap-4 p-3 wide:p-5">
-        <div className="w-full min-w-0 wide:w-[55%]">
-          <MainTabs />
-        </div>
-        {isWide && (
-          <aside
-            aria-label="종목 상세"
-            className="sticky top-[calc(var(--topbar-h,10rem)+1rem)] hidden max-h-[calc(100dvh-var(--topbar-h,10rem)-2rem)] w-[45%] min-w-0 self-start overflow-y-auto rounded-2xl border border-line bg-surface p-4 wide:block"
+      <main className="mx-auto flex w-full max-w-[1680px] flex-1 flex-col gap-4 p-4 wide:p-6">
+        {demoMode && (
+          <div
+            role="status"
+            className="flex items-start gap-3 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-[0.9375rem] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100"
           >
-            <DetailPanel />
-          </aside>
+            <FlaskConical className="mt-0.5 size-5 shrink-0" aria-hidden />
+            <p>
+              <strong className="font-semibold">데모 모드</strong>로 실행 중이에요. 관심종목이 서버
+              메모리에만 저장돼서 서버를 다시 켜면 사라집니다. <code className="rounded bg-amber-100 px-1 font-mono text-sm dark:bg-amber-500/20">.env.local</code>에
+              Supabase 주소와 키를 넣으면 실제 DB에 저장돼요.
+            </p>
+          </div>
         )}
+
+        <div className="flex flex-1 gap-6">
+          <div className="w-full min-w-0 wide:w-[55%]">
+            <MainTabs />
+          </div>
+          {isWide && (
+            <aside
+              aria-label="종목 상세"
+              className="sticky top-[calc(var(--topbar-h,8rem)+1.5rem)] hidden max-h-[calc(100dvh-var(--topbar-h,8rem)-3rem)] w-[45%] min-w-0 self-start overflow-y-auto rounded-3xl border border-line bg-surface p-6 shadow-card wide:block"
+            >
+              <DetailPanel />
+            </aside>
+          )}
+        </div>
       </main>
 
       {!isWide && <DetailDrawer open={drawerOpen} onClose={closeDrawer} />}
@@ -67,12 +73,9 @@ export function ResponsiveShell({ supabaseReady }: { supabaseReady: boolean }) {
         <div
           key={toast.id}
           role={toast.tone === "error" ? "alert" : "status"}
-          className={`fixed bottom-4 left-1/2 z-50 w-[min(92vw,480px)] -translate-x-1/2 rounded-xl border-2 px-4 py-3 text-base font-bold shadow-xl ${
-            toast.tone === "error"
-              ? "border-up bg-red-50 text-red-900 dark:bg-red-950 dark:text-red-100"
-              : "border-line bg-surface text-ink"
-          }`}
+          className="fixed bottom-6 left-1/2 z-50 flex w-max max-w-[92vw] -translate-x-1/2 items-center gap-2.5 rounded-2xl bg-[#191f28] px-5 py-3.5 text-base font-medium text-white shadow-pop dark:bg-[#f2f4f6] dark:text-[#111318]"
         >
+          {toast.tone === "error" && <CircleAlert className="size-5 shrink-0 text-[#ff6b6b]" aria-hidden />}
           {toast.text}
         </div>
       )}

@@ -26,7 +26,7 @@ export function DetailDrawer({ open, onClose }: { open: boolean; onClose: () => 
     <div className={`fixed inset-0 z-40 ${open ? "" : "pointer-events-none"}`} inert={!open}>
       <div
         onClick={onClose}
-        className={`absolute inset-0 bg-black/50 transition-opacity duration-200 ${open ? "opacity-100" : "opacity-0"}`}
+        className={`absolute inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity duration-200 ${open ? "opacity-100" : "opacity-0"}`}
       />
       <div
         ref={panelRef}
@@ -34,8 +34,8 @@ export function DetailDrawer({ open, onClose }: { open: boolean; onClose: () => 
         aria-modal="true"
         aria-label="종목 상세"
         tabIndex={-1}
-        className={`absolute right-0 top-0 flex h-full w-[min(92vw,560px)] flex-col overflow-y-auto bg-surface p-4 outline-none transition-transform duration-300 ease-out ${
-          open ? "translate-x-0 shadow-2xl" : "translate-x-full"
+        className={`absolute right-0 top-0 flex h-full w-[min(94vw,600px)] flex-col overflow-y-auto rounded-l-3xl bg-surface p-5 outline-none transition-transform duration-300 ease-out ${
+          open ? "translate-x-0 shadow-pop" : "translate-x-full"
         }`}
       >
         <DetailPanel onClose={onClose} />

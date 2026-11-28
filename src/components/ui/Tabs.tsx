@@ -38,7 +38,7 @@ export function Tabs<K extends string>({ items, value, onChange, ariaLabel, idPr
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface-2 p-1"
+      className="flex gap-1 overflow-x-auto rounded-2xl bg-surface-2 p-1"
     >
       {items.map((t, i) => {
         const active = t.key === value;
@@ -56,10 +56,10 @@ export function Tabs<K extends string>({ items, value, onChange, ariaLabel, idPr
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(t.key)}
             onKeyDown={(e) => onKeyDown(e, i)}
-            className={`min-h-12 flex-1 whitespace-nowrap rounded-lg px-3 text-base font-bold transition-colors ${
+            className={`flex min-h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-base font-semibold transition-all ${
               active
-                ? "bg-surface text-ink shadow-sm ring-2 ring-accent"
-                : "text-muted hover:bg-surface hover:text-ink"
+                ? "bg-surface text-ink shadow-card dark:bg-surface-3"
+                : "text-muted hover:text-ink"
             }`}
           >
             {t.label}

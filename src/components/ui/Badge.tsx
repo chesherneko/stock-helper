@@ -3,12 +3,12 @@ import type { ReactNode } from "react";
 export type BadgeTone = "good" | "danger" | "neutral" | "info" | "up" | "down";
 
 const TONE: Record<BadgeTone, string> = {
-  good: "border-green-600 text-green-800 bg-green-50 dark:text-green-300 dark:bg-green-950/40",
-  danger: "border-up text-red-800 bg-red-50 dark:text-red-300 dark:bg-red-950/40",
-  neutral: "border-yellow-500 text-yellow-900 bg-yellow-50 dark:text-yellow-200 dark:bg-yellow-950/40",
-  info: "border-line text-muted bg-surface-2",
-  up: "border-up text-up bg-red-50 dark:bg-red-950/30",
-  down: "border-down text-down bg-blue-50 dark:bg-blue-950/30",
+  good: "border-emerald-500/60 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300",
+  danger: "border-up/60 bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300",
+  neutral: "border-amber-500/60 bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200",
+  info: "border-line bg-surface-2 text-muted",
+  up: "border-up/60 bg-red-50 text-up dark:bg-red-500/10",
+  down: "border-down/60 bg-blue-50 text-down dark:bg-blue-500/10",
 };
 
 /** SPEC 3.2: 색상만 쓰지 않고 아이콘 + 텍스트 + 테두리를 함께 표시 */
@@ -25,9 +25,13 @@ export function Badge({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border-2 px-2.5 py-0.5 text-sm font-bold ${TONE[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-sm font-semibold whitespace-nowrap ${TONE[tone]} ${className}`}
     >
-      {icon && <span aria-hidden>{icon}</span>}
+      {icon && (
+        <span aria-hidden className="text-[0.7rem]">
+          {icon}
+        </span>
+      )}
       {children}
     </span>
   );
@@ -35,7 +39,7 @@ export function Badge({
 
 export function MarketBadge({ market }: { market: string }) {
   return (
-    <span className="rounded-md border border-line px-1.5 py-0.5 text-xs font-bold text-muted">
+    <span className="text-muted">
       {market === "KOSPI" ? "코스피" : market === "KOSDAQ" ? "코스닥" : market}
     </span>
   );
@@ -43,7 +47,7 @@ export function MarketBadge({ market }: { market: string }) {
 
 export function SampleTag() {
   return (
-    <span className="rounded-md border border-dashed border-muted px-1.5 py-0.5 text-xs font-bold text-muted">
+    <span className="rounded-md bg-surface-3 px-1.5 py-0.5 text-xs font-semibold text-muted">
       예시
     </span>
   );
