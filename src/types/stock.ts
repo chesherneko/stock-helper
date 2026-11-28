@@ -64,5 +64,6 @@ export interface ApiErrorBody {
     | "DUPLICATE"
     | "LIMIT_EXCEEDED"
     | "NOT_IMPLEMENTED"
+    | "UPSTREAM_UNAVAILABLE"
     | "SERVER_ERROR";
 }

@@ -89,7 +89,7 @@ export function DetailPanel({ onClose }: { onClose?: () => void }) {
       <TabPanel idPrefix="detail" tabKey={tab}>
         {tab === "issue" && <IssueTab key={selected.stock_code} stock={selected} />}
         {tab === "financial" && <FinancialTab stock={selected} />}
-        {tab === "chart" && <ChartTab stock={selected} />}
+        {tab === "chart" && <ChartTab key={selected.stock_code} stock={selected} />}
       </TabPanel>
     </div>
   );

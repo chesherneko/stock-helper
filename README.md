@@ -2,14 +2,15 @@
 
 국내 주식(코스피·코스닥) 단기 매매용 **3초 요약 → 클릭 시 상세** 대시보드입니다. 전체 명세는 `SPEC.md`(작업지시서)를 따릅니다.
 
-## 현재 단계: Phase 2
+## 현재 단계: Phase 3
 
 | 구현됨 | 자리만 준비됨 |
 | --- | --- |
-| **Phase 1** Next.js + Tailwind, Supabase 스키마·시드, 반응형 2단/서랍, 큰 글씨·다크모드, PIN 관심종목 | 시장 히트맵 / 거래대금 상위 / 차트 분석 (Phase 3) |
-| **Phase 2** DART corpCode 매핑(`npm run seed:dart`), `[이슈·뉴스]`(구글 뉴스 RSS + DART 7일 공시 + Gemini 요약, 10분 캐시, 기사 읽기 모드), `[재무 체크]`(CFS→OFS 폴백 + 코드 신호등 + Gemini 2줄 해설, 14일 캐시) | 아침 브리핑 배치, PWA, 배포 (Phase 4) |
+| **Phase 1** Next.js + Tailwind, Supabase 스키마·시드, 반응형 2단/서랍, 큰 글씨·다크모드, PIN 관심종목 | 아침 브리핑 배치, PWA, 배포 (Phase 4) |
+| **Phase 2** DART corpCode 매핑(`npm run seed:dart`), `[이슈·뉴스]`(구글 뉴스 RSS + DART 7일 공시 + Gemini 요약, 10분 캐시, 기사 읽기 모드), `[재무 체크]`(CFS→OFS 폴백 + 코드 신호등 + Gemini 2줄 해설, 14일 캐시) | |
+| **Phase 3** `[시장 히트맵]`(ECharts 트리맵, 거래대금/시총 토글, 900px 미만 섹터 축약), `[오늘 돈 몰리는 곳]`, `[차트 분석]`(Lightweight Charts v5 + 4종 프리셋 + 1줄 해설, LLM 미사용) | |
 
-Phase 3~4 API(`/api/heatmap`, `/api/briefing/today`, `/api/stocks/[code]/chart`)는 아직 `501 NOT_IMPLEMENTED`를 돌려줍니다.
+Phase 4 API(`/api/briefing/today`)는 아직 `501 NOT_IMPLEMENTED`를 돌려줍니다.
 
 ## 실행
 
@@ -109,3 +110,15 @@ supabase/
 ├── migrations/001_init.sql
 └── seed.sql
 ```
+
+## Phase 3: 시장 히트맵 / 차트 분석
+
+| GET | 경로 | 설명 |
+| --- | --- | --- |
+| GET | `/api/heatmap?market=ALL\|KOSPI\|KOSDAQ&force=false` | 상위 100종목 + 섹터 요약 + 거래대금 순위 (`heatmap_cache` 2분) |
+| GET | `/api/stocks/005930/chart?preset=ma\|sr\|bb\|candle\|none` | 최근 6개월 일봉 + 프리셋 오버레이 + 1줄 해설 (서버 메모리 5분) |
+
+- **요청 수:** 히트맵은 네이버 금융 시장 목록만 씁니다 — 코스피·코스닥 × (시가총액 상위 100, 거래 상위 100) = **한 번에 4회**. 받은 목록으로 전체·코스피·코스닥 결과를 모두 만들어 저장하므로 필터를 바꿔도 다시 받지 않아요. `force=true`도 30초 안에는 다시 받지 않습니다. 일봉은 종목당 네이버 1회(실패 시 Yahoo `.KS`/`.KQ`).
+- 모든 외부 요청은 10초 타임아웃. 시세가 실패하면 마지막 정상 결과를 "이전 시세" 안내와 함께 보여주고, 처음부터 실패하면 503 + 한국어 안내.
+- 섹터는 `stock_master.custom_sector`로 붙이며 미등록·미지정 종목은 `기타`. 상위 종목의 섹터를 `seed.sql` 방식으로 지정해 두면 히트맵이 더 잘 나뉩니다.
+- 이동평균·볼린저·지지저항·매물대·캔들 패턴·1줄 해설은 `src/lib/analysis/`의 TypeScript 코드로만 계산합니다(Gemini 호출 없음).

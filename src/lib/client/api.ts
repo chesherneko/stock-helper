@@ -1,6 +1,10 @@
 import type {
   ApiErrorBody,
+  ChartAnalysisResponse,
+  ChartPreset,
   FinancialResponse,
+  HeatmapMarketFilter,
+  HeatmapResponse,
   NewsReadResponse,
   NewsSummaryResponse,
   SearchResponse,
@@ -71,4 +75,8 @@ export const api = {
       `/api/stocks/${encodeURIComponent(code)}/financials${force ? "?force=true" : ""}`,
       { signal },
     ),
+  getHeatmap: (market: HeatmapMarketFilter, force = false, signal?: AbortSignal) =>
+    request<HeatmapResponse>(`/api/heatmap?market=${market}${force ? "&force=true" : ""}`, { signal }),
+  getChart: (code: string, preset: ChartPreset, signal?: AbortSignal) =>
+    request<ChartAnalysisResponse>(`/api/stocks/${encodeURIComponent(code)}/chart?preset=${preset}`, { signal }),
 };

@@ -1,20 +1,426 @@
-import type { HeatmapMarketFilter, OhlcvBar, StockQuote } from "@/types";
-import { NotImplementedError } from "./notImplemented";
+import "server-only";
+import type { MarketSnapshotItem, OhlcvBar } from "@/types";
 
 /**
- * [Phase 3] 시세 데이터 어댑터 (KRX / Yahoo Finance 등 교체 가능).
- * 구현체는 이 인터페이스만 맞추면 됩니다.
+ * [Phase 3] 시세 데이터 어댑터
+ *
+ * 요청 수 원칙 (대량 개별 호출 금지):
+ *  - 히트맵 스냅샷: 시장 "목록" 엔드포인트만 사용. 코스피·코스닥 × (시가총액 상위, 거래 상위) = 최대 4회.
+ *    종목마다 개별 시세를 부르지 않습니다.
+ *  - 일봉: 종목 1개당 네이버 1회, 실패할 때만 Yahoo 폴백 1~2회.
+ *  - 모든 외부 fetch 에 10초 타임아웃(AbortSignal.timeout(10000)).
+ *
+ * 소스는 이 파일만 바꾸면 교체할 수 있도록 서비스 레이어와 분리해 두었습니다.
  */
-export interface MarketDataAdapter {
-  getTopQuotes(market: HeatmapMarketFilter, limit: number): Promise<StockQuote[]>;
-  getDailyBars(stockCode: string, days: number): Promise<OhlcvBar[]>;
+
+export const FETCH_TIMEOUT_MS = 10_000;
+
+const UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+/** 외부 시세 장애 (사용자에게 그대로 보여줄 수 있는 한국어 message) */
+export class MarketDataError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "MarketDataError";
+  }
 }
 
-export const marketDataAdapter: MarketDataAdapter = {
-  async getTopQuotes() {
-    throw new NotImplementedError("시세(상위 종목) 조회", 3);
-  },
-  async getDailyBars() {
-    throw new NotImplementedError("일봉 OHLCV 조회", 3);
-  },
-};
+type FetchSource = "네이버 금융" | "Yahoo Finance";
+
+async function getText(
+  source: FetchSource,
+  url: string,
+  { encoding = "utf-8", referer }: { encoding?: string; referer?: string } = {},
+): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      cache: "no-store",
+      headers: {
+        "User-Agent": UA,
+        Accept: "application/json,text/html;q=0.9,*/*;q=0.5",
+        "Accept-Language": "ko-KR,ko;q=0.9",
+        ...(referer ? { Referer: referer } : {}),
+      },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+  } catch (err) {
+    const timeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    throw new MarketDataError(
+      timeout ? `${source} 응답이 10초 안에 오지 않았어요.` : `${source}에 연결하지 못했어요.`,
+      { cause: err },
+    );
+  }
+  if (!res.ok) throw new MarketDataError(`${source}가 요청을 거절했어요(${res.status}).`);
+  const buf = await res.arrayBuffer();
+  try {
+    return new TextDecoder(encoding).decode(buf);
+  } catch {
+    return new TextDecoder("utf-8").decode(buf);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// 숫자 파싱
+// ─────────────────────────────────────────────────────────────
+
+/** "71,200" / "+1.25%" / "-300" → 숫자 (실패 시 NaN) */
+export function parseNum(v: unknown): number {
+  if (typeof v === "number") return v;
+  if (typeof v !== "string") return NaN;
+  const s = v.replace(/[,%\s원]/g, "").replace(/^\+/, "");
+  if (!s || s === "-" || s === "N/A") return NaN;
+  return Number(s);
+}
+
+/** "1조 2,345억원" / "8,801억원" / "950만원" → 원 */
+export function parseHangeulKrw(v: unknown): number {
+  if (typeof v !== "string" || !/[조억만]/.test(v)) return NaN;
+  const s = v.replace(/[,\s원]/g, "");
+  let total = 0;
+  let matched = false;
+  for (const [, num, unit] of s.matchAll(/([\d.]+)(조|억|만)/g)) {
+    matched = true;
+    total += Number(num) * (unit === "조" ? 1e12 : unit === "억" ? 1e8 : 1e4);
+  }
+  return matched ? total : NaN;
+}
+
+/** ETF·ETN·스팩 등 개별 기업이 아닌 상품은 히트맵에서 제외 */
+const NON_STOCK_RE =
+  /^(KODEX|TIGER|KBSTAR|RISE|ACE|SOL|HANARO|KOSEF|ARIRANG|PLUS|KIWOOM|TIMEFOLIO|WOORI|BNK|TREX|UNICORN|FOCUS|마이티|에셋플러스|히어로즈|파워|1Q|VITA|DAISHIN343|ITF|KoAct|TRUSTON)(?=\s|$)|ETN|스팩|선물|인버스|레버리지|\d+호$/i;
+
+export function isPlainStock(name: string): boolean {
+  return !NON_STOCK_RE.test(name);
+}
+
+// ─────────────────────────────────────────────────────────────
+// 히트맵 스냅샷: 네이버 금융 시장 목록 (최대 4회)
+// ─────────────────────────────────────────────────────────────
+
+type ListMarket = MarketSnapshotItem["market"];
+
+interface NaverMobileStock {
+  itemCode?: string;
+  stockName?: string;
+  stockEndType?: string;
+  closePrice?: string;
+  fluctuationsRatio?: string;
+  compareToPreviousPrice?: { name?: string; code?: string };
+  accumulatedTradingValue?: string; // 백만원
+  accumulatedTradingValueKrwHangeul?: string;
+  marketValue?: string; // 억원
+  marketValueHangeul?: string;
+}
+
+function signedRatio(raw: unknown, direction?: { name?: string; code?: string }): number {
+  const v = parseNum(raw);
+  if (!Number.isFinite(v)) return NaN;
+  const name = direction?.name ?? "";
+  const code = direction?.code ?? "";
+  if (/FALL|LOWER/.test(name) || code === "4" || code === "5") return -Math.abs(v);
+  if (/RIS|UPPER/.test(name) || code === "1" || code === "2") return Math.abs(v);
+  return v;
+}
+
+/** m.stock.naver.com 시가총액 상위 목록 JSON → 스냅샷 */
+export function parseNaverMarketValue(json: unknown, market: ListMarket): MarketSnapshotItem[] {
+  const stocks = (json as { stocks?: NaverMobileStock[] } | null)?.stocks;
+  if (!Array.isArray(stocks)) throw new MarketDataError("네이버 금융 시가총액 목록 형식이 바뀌었어요.");
+  const out: MarketSnapshotItem[] = [];
+  for (const s of stocks) {
+    const code = String(s.itemCode ?? "");
+    const name = String(s.stockName ?? "").trim();
+    if (!/^\d{6}$/.test(code) || !name) continue;
+    if (s.stockEndType && s.stockEndType !== "stock") continue;
+    if (!isPlainStock(name)) continue;
+    const tvHangeul = parseHangeulKrw(s.accumulatedTradingValueKrwHangeul);
+    const capHangeul = parseHangeulKrw(s.marketValueHangeul);
+    const item: MarketSnapshotItem = {
+      stock_code: code,
+      stock_name: name,
+      market,
+      price: parseNum(s.closePrice),
+      change_pct: signedRatio(s.fluctuationsRatio, s.compareToPreviousPrice),
+      trading_value: Number.isFinite(tvHangeul) ? tvHangeul : parseNum(s.accumulatedTradingValue) * 1e6,
+      market_cap: Number.isFinite(capHangeul) ? capHangeul : parseNum(s.marketValue) * 1e8,
+    };
+    if (isValidSnapshot(item)) out.push(item);
+  }
+  return out;
+}
+
+function stripTags(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * finance.naver.com 거래상위(sise_quant) 표 HTML → 스냅샷.
+ * 열 순서는 머리글(<th>)을 읽어 찾고, 단위는 거래대금 백만원 · 시가총액 억원.
+ */
+export function parseNaverQuantHtml(html: string, market: ListMarket): MarketSnapshotItem[] {
+  const table = html.match(/<table[^>]*class="type_2"[^>]*>([\s\S]*?)<\/table>/i)?.[1] ?? html;
+  const headers = [...table.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)].map((m) => stripTags(m[1]));
+  const col = (label: string, fallback: number) => {
+    const i = headers.findIndex((h) => h.replace(/\s/g, "").startsWith(label));
+    return i >= 0 ? i : fallback;
+  };
+  const iPrice = col("현재가", 2);
+  const iRate = col("등락률", 4);
+  const iTv = col("거래대금", 6);
+  const iCap = col("시가총액", 9);
+
+  const out: MarketSnapshotItem[] = [];
+  for (const row of table.split(/<tr[\s>]/i)) {
+    const code = row.match(/code=(\d{6})/)?.[1];
+    if (!code) continue;
+    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTags(m[1]));
+    const name = row.match(/<a[^>]*code=\d{6}[^>]*>([\s\S]*?)<\/a>/i)?.[1];
+    if (!name || cells.length <= Math.max(iPrice, iRate, iTv, iCap)) continue;
+    const stockName = stripTags(name);
+    if (!isPlainStock(stockName)) continue;
+    const item: MarketSnapshotItem = {
+      stock_code: code,
+      stock_name: stockName,
+      market,
+      price: parseNum(cells[iPrice]),
+      change_pct: parseNum(cells[iRate]),
+      trading_value: parseNum(cells[iTv]) * 1e6,
+      market_cap: parseNum(cells[iCap]) * 1e8,
+    };
+    if (isValidSnapshot(item)) out.push(item);
+  }
+  return out;
+}
+
+function isValidSnapshot(i: MarketSnapshotItem): boolean {
+  return (
+    Number.isFinite(i.price) &&
+    i.price > 0 &&
+    Number.isFinite(i.change_pct) &&
+    Number.isFinite(i.trading_value) &&
+    i.trading_value >= 0 &&
+    Number.isFinite(i.market_cap) &&
+    i.market_cap > 0
+  );
+}
+
+const LIST_SIZE = 100;
+const MARKETS: { market: ListMarket; sosok: 0 | 1 }[] = [
+  { market: "KOSPI", sosok: 0 },
+  { market: "KOSDAQ", sosok: 1 },
+];
+
+async function fetchMarketValueList(market: ListMarket): Promise<MarketSnapshotItem[]> {
+  const text = await getText(
+    "네이버 금융",
+    `https://m.stock.naver.com/api/stocks/marketValue/${market}?page=1&pageSize=${LIST_SIZE}`,
+    { referer: "https://m.stock.naver.com/" },
+  );
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (err) {
+    throw new MarketDataError("네이버 금융 시가총액 목록을 읽지 못했어요.", { cause: err });
+  }
+  return parseNaverMarketValue(json, market);
+}
+
+async function fetchQuantList(market: ListMarket, sosok: 0 | 1): Promise<MarketSnapshotItem[]> {
+  const html = await getText("네이버 금융", `https://finance.naver.com/sise/sise_quant.naver?sosok=${sosok}`, {
+    encoding: "euc-kr",
+    referer: "https://finance.naver.com/sise/",
+  });
+  return parseNaverQuantHtml(html, market);
+}
+
+export interface SnapshotResult {
+  items: MarketSnapshotItem[];
+  notices: string[];
+  /** 이번 수집에 쓴 외부 요청 수 (로그·검증용) */
+  requests: number;
+}
+
+/**
+ * 코스피·코스닥 시가총액 상위 + 거래 상위 목록을 한 번에(병렬 4회) 받아 중복 제거.
+ * 일부 목록만 실패하면 나머지로 진행하고 안내 문구를 붙입니다. 전부 실패하면 MarketDataError.
+ */
+export async function fetchMarketSnapshot(): Promise<SnapshotResult> {
+  const jobs = MARKETS.flatMap(({ market, sosok }) => [
+    { label: `${market === "KOSPI" ? "코스피" : "코스닥"} 시가총액 상위`, run: () => fetchMarketValueList(market) },
+    { label: `${market === "KOSPI" ? "코스피" : "코스닥"} 거래 상위`, run: () => fetchQuantList(market, sosok) },
+  ]);
+  const settled = await Promise.allSettled(jobs.map((j) => j.run()));
+
+  const byCode = new Map<string, MarketSnapshotItem>();
+  const failed: string[] = [];
+  let firstError: unknown = null;
+  settled.forEach((r, i) => {
+    if (r.status === "rejected") {
+      failed.push(jobs[i].label);
+      firstError ??= r.reason;
+      return;
+    }
+    for (const item of r.value) {
+      const prev = byCode.get(item.stock_code);
+      // 같은 종목이 두 목록에 있으면 거래대금이 더 큰(더 최근) 값을 사용
+      if (!prev || item.trading_value > prev.trading_value) byCode.set(item.stock_code, item);
+    }
+  });
+
+  if (byCode.size === 0) {
+    const reason = firstError instanceof MarketDataError ? firstError.message : "시세 목록이 비어 있어요.";
+    throw new MarketDataError(`시장 시세를 받아오지 못했어요. ${reason}`, { cause: firstError });
+  }
+  const notices = failed.length ? [`${failed.join(", ")} 목록을 받지 못해 나머지 목록으로만 그렸어요.`] : [];
+  return { items: [...byCode.values()], notices, requests: jobs.length };
+}
+
+// ─────────────────────────────────────────────────────────────
+// 일봉 OHLCV: 네이버 금융 일봉 → 실패 시 Yahoo Finance
+// ─────────────────────────────────────────────────────────────
+
+/** 지표(120일선 등) 계산용으로 화면(6개월)보다 길게 받는 기간 */
+export const HISTORY_DAYS = 400;
+const MIN_BARS = 20;
+
+function kstYmd(d: Date): string {
+  return new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+function cleanBars(bars: OhlcvBar[]): OhlcvBar[] {
+  const byDate = new Map<string, OhlcvBar>();
+  for (const b of bars) {
+    if (![b.open, b.high, b.low, b.close, b.volume].every(Number.isFinite)) continue;
+    if (b.close <= 0) continue;
+    // 거래정지일 등 시가 0 → 종가로 채움
+    const open = b.open > 0 ? b.open : b.close;
+    const high = Math.max(b.high, open, b.close);
+    const low = Math.min(b.low > 0 ? b.low : Math.min(open, b.close), open, b.close);
+    byDate.set(b.time, { time: b.time, open, high, low, close: b.close, volume: Math.max(0, Math.round(b.volume)) });
+  }
+  return [...byDate.values()].sort((a, b) => a.time.localeCompare(b.time));
+}
+
+/**
+ * api.finance.naver.com/siseJson.naver 응답(자바스크립트 배열 문자열) 파싱.
+ * [['날짜','시가','고가','저가','종가','거래량','외국인소진율'], ["20260102", 78200, 79800, 78200, 79600, 17142847, 53.29], ...]
+ */
+export function parseNaverSiseJson(text: string): OhlcvBar[] {
+  const rows = text.matchAll(
+    /\[\s*["'](\d{4})(\d{2})(\d{2})["']\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/g,
+  );
+  const bars: OhlcvBar[] = [];
+  for (const m of rows) {
+    bars.push({
+      time: `${m[1]}-${m[2]}-${m[3]}`,
+      open: Number(m[4]),
+      high: Number(m[5]),
+      low: Number(m[6]),
+      close: Number(m[7]),
+      volume: Number(m[8]),
+    });
+  }
+  return cleanBars(bars);
+}
+
+interface YahooChart {
+  chart?: {
+    result?: {
+      timestamp?: number[];
+      meta?: { gmtoffset?: number };
+      indicators?: { quote?: { open?: (number | null)[]; high?: (number | null)[]; low?: (number | null)[]; close?: (number | null)[]; volume?: (number | null)[] }[] };
+    }[];
+    error?: { description?: string } | null;
+  };
+}
+
+export function parseYahooChart(json: unknown): OhlcvBar[] {
+  const r = (json as YahooChart | null)?.chart?.result?.[0];
+  const ts = r?.timestamp;
+  const q = r?.indicators?.quote?.[0];
+  if (!r || !Array.isArray(ts) || !q) throw new MarketDataError("Yahoo Finance 응답 형식이 달라요.");
+  const offset = (r.meta?.gmtoffset ?? 32_400) * 1000;
+  const bars: OhlcvBar[] = [];
+  ts.forEach((t, i) => {
+    const o = q.open?.[i];
+    const h = q.high?.[i];
+    const l = q.low?.[i];
+    const c = q.close?.[i];
+    const v = q.volume?.[i];
+    if (o == null || h == null || l == null || c == null) return;
+    bars.push({
+      time: new Date(t * 1000 + offset).toISOString().slice(0, 10),
+      open: Math.round(o),
+      high: Math.round(h),
+      low: Math.round(l),
+      close: Math.round(c),
+      volume: v ?? 0,
+    });
+  });
+  return cleanBars(bars);
+}
+
+async function fetchNaverDaily(code: string): Promise<OhlcvBar[]> {
+  const end = new Date();
+  const start = new Date(end.getTime() - HISTORY_DAYS * 86_400_000);
+  const text = await getText(
+    "네이버 금융",
+    `https://api.finance.naver.com/siseJson.naver?symbol=${code}&requestType=1&startTime=${kstYmd(start)}&endTime=${kstYmd(end)}&timeframe=day`,
+    { referer: "https://finance.naver.com/" },
+  );
+  return parseNaverSiseJson(text);
+}
+
+async function fetchYahooDaily(symbol: string): Promise<OhlcvBar[]> {
+  const text = await getText(
+    "Yahoo Finance",
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1y&interval=1d`,
+  );
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (err) {
+    throw new MarketDataError("Yahoo Finance 응답을 읽지 못했어요.", { cause: err });
+  }
+  return parseYahooChart(json);
+}
+
+export interface DailyBarsResult {
+  bars: OhlcvBar[];
+  source: "naver" | "yahoo";
+  notices: string[];
+}
+
+/** 일봉 (오름차순). market 이 코스닥이면 Yahoo 폴백 때 .KQ 를 먼저 시도 */
+export async function fetchDailyBars(code: string, market: string): Promise<DailyBarsResult> {
+  let naverReason = "";
+  try {
+    const bars = await fetchNaverDaily(code);
+    if (bars.length >= MIN_BARS) return { bars, source: "naver", notices: [] };
+    naverReason = "네이버 금융 일봉이 비어 있어요.";
+  } catch (err) {
+    naverReason = err instanceof MarketDataError ? err.message : "네이버 금융 일봉을 읽지 못했어요.";
+  }
+
+  const suffixes = market === "KOSDAQ" ? [".KQ"] : market === "KOSPI" ? [".KS"] : [".KS", ".KQ"];
+  let lastErr: unknown = null;
+  for (const sfx of suffixes) {
+    try {
+      const bars = await fetchYahooDaily(`${code}${sfx}`);
+      if (bars.length >= MIN_BARS) {
+        return { bars, source: "yahoo", notices: [`${naverReason} 대신 Yahoo Finance 일봉으로 그렸어요.`] };
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  const yahooReason = lastErr instanceof MarketDataError ? lastErr.message : "Yahoo Finance에도 일봉이 없어요.";
+  throw new MarketDataError(`일봉 시세를 받아오지 못했어요. ${naverReason} ${yahooReason}`.trim(), { cause: lastErr });
+}
