@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { ChevronRight, PlayCircle, X } from "lucide-react";
 import type { ChartPreset } from "@/types";
 import { CHART_PRESETS } from "@/types";
 import { BB_COLORS, DOWN_COLOR, MA_COLORS, UP_COLOR } from "@/lib/analysis/chartColors";
+import { MaCrossGuide } from "./MaCrossGuide";
 
 /**
  * [차트 분석] 기법 도움말 팝업.
@@ -419,11 +420,15 @@ const CONTENT: Record<HelpKey, ReactNode> = {
 
 export function ChartHelpModal({ open, initial, onClose }: { open: boolean; initial: ChartPreset; onClose: () => void }) {
   const [tab, setTab] = useState<HelpKey>(initial === "none" ? "ma" : initial);
+  const [guide, setGuide] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const guideRef = useRef(false);
+  guideRef.current = guide;
 
   useEffect(() => {
     if (open) setTab(initial === "none" ? "ma" : initial);
+    if (!open) setGuide(false);
   }, [open, initial]);
 
   useEffect(() => {
@@ -433,7 +438,8 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        if (guideRef.current) setGuide(false);
+        else onClose();
       }
     };
     window.addEventListener("keydown", onKey, true);
@@ -448,6 +454,21 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
   }, [tab]);
 
   if (!open || typeof document === "undefined") return null;
+
+  if (guide) {
+    return createPortal(
+      <div
+        data-guide-scroll
+        className="fixed inset-0 z-[60] overflow-y-auto bg-black/45 backdrop-blur-sm"
+        onClick={() => setGuide(false)}
+      >
+        <div className="flex min-h-full items-center justify-center p-2 sm:p-4">
+          <MaCrossGuide onClose={() => setGuide(false)} />
+        </div>
+      </div>,
+      document.body,
+    );
+  }
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
@@ -493,6 +514,20 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
           })}
         </div>
         <div ref={bodyRef} role="tabpanel" className="flex flex-col gap-4 overflow-y-auto px-5 py-5">
+          {tab === "ma" && (
+            <button
+              type="button"
+              onClick={() => setGuide(true)}
+              className="flex min-h-14 items-center gap-3 rounded-2xl border-2 border-up/40 bg-up/5 px-4 py-3 text-left hover:bg-up/10"
+            >
+              <PlayCircle className="size-7 shrink-0 text-up" aria-hidden />
+              <span className="flex-1">
+                <span className="block text-base font-bold">골든크로스 · 데드크로스 6단계로 보기</span>
+                <span className="block text-sm text-muted">움직이는 그림과 퀴즈로 차근차근 알려드려요</span>
+              </span>
+              <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
+            </button>
+          )}
           {CONTENT[tab]}
           <p className="text-sm text-muted">그림은 설명을 위한 예시이며 실제 시세가 아니에요. 모든 신호는 참고용이에요.</p>
         </div>
