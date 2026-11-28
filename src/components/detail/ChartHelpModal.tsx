@@ -15,7 +15,7 @@ import imgHammer from "./help-images/candle-hammer.webp";
 import imgLongBull from "./help-images/candle-long-bull.webp";
 import imgBullEngulf from "./help-images/candle-bull-engulf.webp";
 import imgBearEngulf from "./help-images/candle-bear-engulf.webp";
-import { MaCrossGuide } from "./MaCrossGuide";
+import { HelpGuide, type HelpGuideKey } from "./HelpGuide";
 
 /**
  * [차트 분석] 기법 도움말 팝업.
@@ -77,6 +77,12 @@ function CandlePatternsFigure() {
     </div>
   );
 }
+
+/** 이동평균선 탭에서 여는 6단계 그림 가이드 */
+const MA_GUIDES: { key: HelpGuideKey; title: string; sub: string }[] = [
+  { key: "ma-cross", title: "골든크로스 · 데드크로스 6단계로 보기", sub: "움직이는 그림과 퀴즈로 차근차근 알려드려요" },
+  { key: "ma-order", title: "정배열 · 역배열 6단계로 보기", sub: "선의 순서로 흐름 읽는 법, 눌림목과 함정까지" },
+];
 
 // ─────────────────────────────────────────────────────────────
 // 내용
@@ -219,15 +225,15 @@ const CONTENT: Record<HelpKey, ReactNode> = {
 
 export function ChartHelpModal({ open, initial, onClose }: { open: boolean; initial: ChartPreset; onClose: () => void }) {
   const [tab, setTab] = useState<HelpKey>(initial === "none" ? "ma" : initial);
-  const [guide, setGuide] = useState(false);
+  const [guide, setGuide] = useState<HelpGuideKey | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const guideRef = useRef(false);
+  const guideRef = useRef<HelpGuideKey | null>(null);
   guideRef.current = guide;
 
   useEffect(() => {
     if (open) setTab(initial === "none" ? "ma" : initial);
-    if (!open) setGuide(false);
+    if (!open) setGuide(null);
   }, [open, initial]);
 
   useEffect(() => {
@@ -237,7 +243,7 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        if (guideRef.current) setGuide(false);
+        if (guideRef.current) setGuide(null);
         else onClose();
       }
     };
@@ -259,10 +265,10 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
       <div
         data-guide-scroll
         className="fixed inset-0 z-[60] overflow-y-auto bg-black/45 backdrop-blur-sm"
-        onClick={() => setGuide(false)}
+        onClick={() => setGuide(null)}
       >
         <div className="flex min-h-full items-center justify-center p-2 sm:p-4">
-          <MaCrossGuide onClose={() => setGuide(false)} />
+          <HelpGuide guide={guide} onClose={() => setGuide(null)} />
         </div>
       </div>,
       document.body,
@@ -314,18 +320,23 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
         </div>
         <div ref={bodyRef} role="tabpanel" className="flex flex-col gap-4 overflow-y-auto px-5 py-5 [&>*]:shrink-0">
           {tab === "ma" && (
-            <button
-              type="button"
-              onClick={() => setGuide(true)}
-              className="flex min-h-14 items-center gap-3 rounded-2xl border-2 border-up/40 bg-up/5 px-4 py-3 text-left hover:bg-up/10"
-            >
-              <PlayCircle className="size-7 shrink-0 text-up" aria-hidden />
-              <span className="flex-1">
-                <span className="block text-base font-bold">골든크로스 · 데드크로스 6단계로 보기</span>
-                <span className="block text-sm text-muted">움직이는 그림과 퀴즈로 차근차근 알려드려요</span>
-              </span>
-              <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
-            </button>
+            <div className="flex flex-col gap-2">
+              {MA_GUIDES.map((g) => (
+                <button
+                  key={g.key}
+                  type="button"
+                  onClick={() => setGuide(g.key)}
+                  className="flex min-h-14 items-center gap-3 rounded-2xl border-2 border-up/40 bg-up/5 px-4 py-3 text-left hover:bg-up/10"
+                >
+                  <PlayCircle className="size-7 shrink-0 text-up" aria-hidden />
+                  <span className="flex-1">
+                    <span className="block text-base font-bold">{g.title}</span>
+                    <span className="block text-sm text-muted">{g.sub}</span>
+                  </span>
+                  <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
+                </button>
+              ))}
+            </div>
           )}
           {CONTENT[tab]}
           <p className="text-sm text-muted">그림은 설명을 위한 예시이며 실제 시세가 아니에요. 모든 신호는 참고용이에요.</p>

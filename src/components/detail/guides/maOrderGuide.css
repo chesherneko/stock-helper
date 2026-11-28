@@ -1,0 +1,272 @@
+/* 이동평균선 정배열 · 역배열 6단계 가이드(제미나이 원본) 전용 스타일. 앱의 html.dark 에 맞춰 바뀐다. */
+.ma-order-guide {
+      --bg-page: #F1F5F9;
+      --bg-modal: #FFFFFF;
+      --bg-chart: #FAFBFD;
+      --bg-sub: #F8FAFC;
+      --bg-muted: #EEF2F6;
+      --bg-footer: #F8FAFC;
+      --bg-pill-idle: #F1F5F9;
+      --bg-pill-hover: #E2E8F0;
+
+      --border-main: #E2E8F0;
+      --border-soft: #EEF2F6;
+      --modal-shadow: 0 16px 44px rgba(15, 23, 42, 0.10);
+
+      --text-main: #0F172A;
+      --text-sub: #475569;
+      --text-muted: #64748B;
+
+      --btn-primary-bg: #0F172A;
+      --btn-primary-hover: #1E293B;
+      --btn-primary-text: #FFFFFF;
+
+      --btn-sec-bg: #FFFFFF;
+      --btn-sec-hover: #F8FAFC;
+      --btn-sec-border: #CBD5E1;
+      --btn-sec-text: #0F172A;
+
+      --tab-active-bg: #FFFFFF;
+      --tab-active-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+
+      
+      --up-tint-bg: #FEF2F2;
+      --up-tint-border: #FECACA;
+      --up-tint-text: #D32F2F;
+
+      --down-tint-bg: #EFF6FF;
+      --down-tint-border: #BFDBFE;
+      --down-tint-text: #1E88E5;
+
+      --warn-tint-bg: #FFFBEB;
+      --warn-tint-border: #FDE68A;
+      --warn-tint-text: #B45309;
+
+      --ok-tint-bg: #ECFDF5;
+      --ok-tint-border: #A7F3D0;
+      --ok-tint-text: #047857;
+
+      --neutral-tint-bg: #F1F5F9;
+      --neutral-tint-border: #CBD5E1;
+      --neutral-tint-text: #475569;
+
+      --checkcard-bg: #0F172A;
+      --checkcard-border: #1E293B;
+      --checkcard-text: #F1F5F9;
+      --checkcard-num-bg: rgba(255, 255, 255, 0.16);
+
+      --toast-bg: rgba(15, 23, 42, 0.95);
+      --toast-text: #FFFFFF;
+}
+
+html.dark .ma-order-guide {
+      --bg-page: #0B1120;
+      --bg-modal: #131C2E;
+      --bg-chart: #0F172A;
+      --bg-sub: #1A253B;
+      --bg-muted: #182235;
+      --bg-footer: #0F172A;
+      --bg-pill-idle: #1B273D;
+      --bg-pill-hover: #263449;
+
+      --border-main: #263449;
+      --border-soft: #1E2B40;
+      --modal-shadow: 0 20px 54px rgba(0, 0, 0, 0.58);
+
+      --text-main: #F8FAFC;
+      --text-sub: #CBD5E1;
+      --text-muted: #94A3B8;
+
+      --btn-primary-bg: #F8FAFC;
+      --btn-primary-hover: #E2E8F0;
+      --btn-primary-text: #0F172A;
+
+      --btn-sec-bg: #1A253B;
+      --btn-sec-hover: #23314A;
+      --btn-sec-border: #334560;
+      --btn-sec-text: #F8FAFC;
+
+      --tab-active-bg: #0F172A;
+      --tab-active-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
+
+      
+      --up-tint-bg: rgba(229, 57, 53, 0.18);
+      --up-tint-border: rgba(229, 57, 53, 0.45);
+      --up-tint-text: #FCA5A5;
+
+      --down-tint-bg: rgba(30, 136, 229, 0.20);
+      --down-tint-border: rgba(30, 136, 229, 0.48);
+      --down-tint-text: #93C5FD;
+
+      --warn-tint-bg: rgba(245, 158, 11, 0.18);
+      --warn-tint-border: rgba(245, 158, 11, 0.45);
+      --warn-tint-text: #FCD34D;
+
+      --ok-tint-bg: rgba(16, 185, 129, 0.18);
+      --ok-tint-border: rgba(16, 185, 129, 0.45);
+      --ok-tint-text: #6EE7B7;
+
+      --neutral-tint-bg: rgba(107, 114, 128, 0.22);
+      --neutral-tint-border: rgba(148, 163, 184, 0.40);
+      --neutral-tint-text: #CBD5E1;
+
+      --checkcard-bg: #1A253B;
+      --checkcard-border: #334560;
+      --checkcard-text: #F1F5F9;
+      --checkcard-num-bg: rgba(248, 250, 252, 0.15);
+
+      --toast-bg: rgba(248, 250, 252, 0.96);
+      --toast-text: #0F172A;
+}
+
+.ma-order-guide {
+  color: var(--text-main);
+  word-break: keep-all;
+}
+
+.ma-order-guide .theme-surface {
+      transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.ma-order-guide .modal-shell {
+      background-color: var(--bg-modal);
+      border-color: var(--border-main);
+      box-shadow: var(--modal-shadow);
+}
+
+.ma-order-guide .surface-sub {
+      background-color: var(--bg-sub);
+      border-color: var(--border-main);
+}
+
+.ma-order-guide .surface-chart {
+      background-color: var(--bg-chart);
+      border-color: var(--border-main);
+}
+
+.ma-order-guide .surface-muted {
+      background-color: var(--bg-muted);
+}
+
+.ma-order-guide .surface-footer {
+      background-color: var(--bg-footer);
+      border-color: var(--border-main);
+}
+
+.ma-order-guide .border-theme { border-color: var(--border-main);
+}
+
+.ma-order-guide .border-theme-soft { border-color: var(--border-soft);
+}
+
+.ma-order-guide .text-main { color: var(--text-main);
+}
+
+.ma-order-guide .text-sub { color: var(--text-sub);
+}
+
+.ma-order-guide .text-muted { color: var(--text-muted);
+}
+
+.ma-order-guide .tint-up {
+      background-color: var(--up-tint-bg);
+      border-color: var(--up-tint-border);
+      color: var(--up-tint-text);
+}
+
+.ma-order-guide .tint-down {
+      background-color: var(--down-tint-bg);
+      border-color: var(--down-tint-border);
+      color: var(--down-tint-text);
+}
+
+.ma-order-guide .tint-warn {
+      background-color: var(--warn-tint-bg);
+      border-color: var(--warn-tint-border);
+      color: var(--warn-tint-text);
+}
+
+.ma-order-guide .tint-ok {
+      background-color: var(--ok-tint-bg);
+      border-color: var(--ok-tint-border);
+      color: var(--ok-tint-text);
+}
+
+.ma-order-guide .tint-neutral {
+      background-color: var(--neutral-tint-bg);
+      border-color: var(--neutral-tint-border);
+      color: var(--neutral-tint-text);
+}
+
+.ma-order-guide .text-up-accent { color: var(--up-tint-text);
+}
+
+.ma-order-guide .text-down-accent { color: var(--down-tint-text);
+}
+
+.ma-order-guide .text-warn-accent { color: var(--warn-tint-text);
+}
+
+.ma-order-guide .text-ok-accent { color: var(--ok-tint-text);
+}
+
+.ma-order-guide .btn-primary {
+      background-color: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+}
+
+.ma-order-guide .btn-primary:hover { background-color: var(--btn-primary-hover);
+}
+
+.ma-order-guide .btn-secondary {
+      background-color: var(--btn-sec-bg);
+      border-color: var(--btn-sec-border);
+      color: var(--btn-sec-text);
+}
+
+.ma-order-guide .btn-secondary:hover { background-color: var(--btn-sec-hover);
+}
+
+.ma-order-guide .tab-pill-active {
+      background-color: var(--tab-active-bg);
+      box-shadow: var(--tab-active-shadow);
+}
+
+.ma-order-guide .nav-pill-idle {
+      background-color: var(--bg-pill-idle);
+      color: var(--text-sub);
+}
+
+.ma-order-guide .nav-pill-idle:hover { background-color: var(--bg-pill-hover);
+}
+
+.ma-order-guide .checkcard-box {
+      background-color: var(--checkcard-bg);
+      border-color: var(--checkcard-border);
+      color: var(--checkcard-text);
+}
+
+.ma-order-guide .toast-style {
+      background-color: var(--toast-bg);
+      color: var(--toast-text);
+}
+
+.ma-order-guide .no-scrollbar::-webkit-scrollbar { display: none;
+}
+
+.ma-order-guide .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none;
+}
+
+.ma-order-guide button { -webkit-tap-highlight-color: transparent;
+}
+
+@keyframes ma_order_guide_fadeSlideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+.ma-order-guide .page-enter { animation: ma_order_guide_fadeSlideIn 0.24s ease-out forwards;
+}
+
+.ma-order-guide .chart-canvas { display: block; width: 100%; height: 100%;
+}
