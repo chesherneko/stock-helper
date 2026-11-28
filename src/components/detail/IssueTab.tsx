@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { BookOpen, ExternalLink, FileText } from "lucide-react";
-import type { NewsLink, NewsStats, RiskLevel, SentimentBadge, StockIssueResponse, StockSearchItem } from "@/types";
+import type { NewsLink, RiskLevel, SentimentBadge, StockIssueResponse, StockSearchItem } from "@/types";
 import { api } from "@/lib/client/api";
 import { timeAgo, useStockResource } from "@/lib/client/useStockResource";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -23,37 +23,6 @@ const RISK: Record<RiskLevel, { tone: BadgeTone; icon: string; label: string; ri
 };
 
 /** "기사 23건 중 5건 반영 · 의견 2 · 제외 16" */
-function StatsLine({ stats, ai }: { stats: NewsStats; ai: boolean }) {
-  const excluded =
-    stats.dropped_unrelated + stats.dropped_promo + stats.dropped_roundup + stats.dropped_duplicate + stats.dropped_indirect;
-  const parts = [
-    stats.dropped_duplicate ? `중복 ${stats.dropped_duplicate}` : null,
-    stats.dropped_unrelated ? `무관 ${stats.dropped_unrelated}` : null,
-    stats.dropped_promo ? `광고·낚시 ${stats.dropped_promo}` : null,
-    stats.dropped_roundup ? `시황 나열 ${stats.dropped_roundup}` : null,
-    stats.dropped_indirect ? `업종 기사 ${stats.dropped_indirect}` : null,
-  ].filter(Boolean);
-  return (
-    <p className="mb-3 rounded-xl bg-surface-2 px-3 py-2 text-sm leading-relaxed text-muted">
-      {ai ? (
-        <>
-          기사 {stats.total}건 중 <b className="text-ink">사실 보도 {stats.facts}건</b>으로 판단
-          {stats.major_facts !== undefined && stats.facts > 0 ? ` (주가에 영향 큰 일 ${stats.major_facts}건)` : ""}
-          {stats.opinions ? ` · 의견·전망 ${stats.opinions}건은 참고만` : ""}
-        </>
-      ) : (
-        <>기사 {stats.total}건 중 {stats.total - excluded}건 남김 (AI 판정 없이 코드로만 거름)</>
-      )}
-      {excluded > 0 && (
-        <>
-          <br />
-          걸러낸 기사 {excluded}건{parts.length ? ` (${parts.join(", ")})` : ""}
-        </>
-      )}
-    </p>
-  );
-}
-
 const fetchIssue = (code: string, force: boolean, signal: AbortSignal) => api.getIssue(code, force, signal);
 
 export function IssueTab({ stock }: { stock: StockSearchItem }) {
@@ -91,9 +60,7 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
           </Badge>
           <SourceTag ai={data.ai_generated} />
         </div>
-        <p className="mb-2 text-xl font-bold leading-snug tracking-tight">{data.one_line_summary}</p>
-        {data.badge_reason && <p className="mb-4 text-sm leading-relaxed text-muted">배지 근거: {data.badge_reason}</p>}
-        {!data.badge_reason && <div className="mb-2" />}
+        <p className="mb-4 text-xl font-bold leading-snug tracking-tight">{data.one_line_summary}</p>
         <RefreshRow generatedAt={data.generated_at} cached={data.cached} refreshing={refreshing} onRefresh={refresh} />
       </section>
 
@@ -102,7 +69,6 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
       {/* 2) 3줄 상세 원인 */}
       <section>
         <SectionTitle>왜 움직였을까?</SectionTitle>
-        {data.news_stats && data.news_stats.total > 0 && <StatsLine stats={data.news_stats} ai={data.ai_generated} />}
         {data.reason_items && data.reason_items.length > 0 ? (
           <ol className="space-y-3">
             {data.reason_items.map((r, i) => (

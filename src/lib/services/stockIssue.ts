@@ -257,6 +257,18 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     generated_at: new Date().toISOString(),
   };
 
+  // 집계 현황은 화면에 보이지 않고 서버 로그로만 남김 (판정 기준 조정용)
+  console.info(
+    "[issue]",
+    JSON.stringify({
+      code: stock.stock_code,
+      badge: sentiment_badge,
+      badge_reason,
+      stats: news_stats,
+      sources: issue.sources,
+    }),
+  );
+
   const statuses = [newsStatus, dartStatus, aiStatus];
   // 일시 오류(503 등)가 섞인 결과는 저장하지 않음 → 새로고침하면 바로 다시 시도
   if (statuses.includes("error")) return { ...issue, cached: false, expires_at: null };
