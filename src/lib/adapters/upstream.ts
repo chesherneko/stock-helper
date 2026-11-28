@@ -9,8 +9,9 @@ export class UpstreamError extends Error {
     public readonly source: "dart" | "google" | "gemini",
     public readonly kind: "missing_key" | "error",
     message: string,
+    options?: { cause?: unknown },
   ) {
-    super(message);
+    super(message, options);
     this.name = "UpstreamError";
   }
 }
@@ -38,6 +39,7 @@ export async function fetchWithTimeout(
       timeout
         ? `${SOURCE_LABEL[source]} 응답이 늦어 이번에는 건너뛰었어요. 잠시 후 새로고침해 주세요.`
         : `${SOURCE_LABEL[source]}에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.`,
+      { cause: err },
     );
   }
 }

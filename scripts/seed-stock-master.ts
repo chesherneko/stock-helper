@@ -57,6 +57,43 @@ const fetchWithTimeout: typeof fetch = (input, init) => {
   return fetch(input, { ...init, signal });
 };
 
+/** 네트워크 오류의 실제 원인(ECONNRESET, ENOTFOUND, 인증서 오류 등)을 한 줄로 */
+function describeCause(err: unknown): string {
+  const parts: string[] = [];
+  let cur: unknown = err instanceof Error ? err.cause : undefined;
+  for (let depth = 0; cur && depth < 4; depth++) {
+    if (cur instanceof Error) {
+      const code = (cur as Error & { code?: string }).code;
+      parts.push(code ? `${code} ${cur.message}` : `${cur.name}: ${cur.message}`);
+      cur = cur.cause;
+    } else {
+      parts.push(String(cur));
+      break;
+    }
+  }
+  return parts.join(" ← ");
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** corpCode.xml 은 수 MB 라 가끔 끊김: 15초 타임아웃으로 최대 3번 시도 */
+async function downloadCorpCodesWithRetry(apiKey: string): Promise<CorpCodeEntry[]> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await downloadListedCorpCodes(apiKey, TIMEOUT_MS);
+    } catch (err) {
+      const cause = describeCause(err);
+      const msg = err instanceof Error ? (err.name === "TimeoutError" ? "15초 안에 다 받지 못함" : err.message) : String(err);
+      // 키 오류는 재시도해도 같음
+      if (attempt >= 3 || /인증키|crtfc|missing/i.test(msg)) {
+        throw Object.assign(new Error(`corpCode.xml 다운로드 실패: ${msg}${cause ? ` [원인: ${cause}]` : ""}`), { cause: err });
+      }
+      console.warn(`   ⚠️  corpCode.xml ${attempt}번째 시도 실패 (${msg}${cause ? ` / ${cause}` : ""}) → ${attempt * 2}초 뒤 다시 시도`);
+      await sleep(attempt * 2000);
+    }
+  }
+}
+
 const elapsed = (t0: number) => `${((Date.now() - t0) / 1000).toFixed(1)}초`;
 
 async function loadKind(): Promise<Map<string, KindListing> | null> {
@@ -102,7 +139,7 @@ async function main() {
     return existing;
   };
   const [corpList, kind, existing] = await Promise.all([
-    downloadListedCorpCodes(dartKey, TIMEOUT_MS) as Promise<CorpCodeEntry[]>,
+    downloadCorpCodesWithRetry(dartKey),
     loadKind(),
     loadExisting(),
   ]);
@@ -172,5 +209,7 @@ async function main() {
 main().catch((err) => {
   const msg = err instanceof Error ? (err.name === "TimeoutError" ? "외부 요청이 15초 안에 끝나지 않았어요." : err.message) : err;
   console.error("❌ seed:dart 실패:", msg);
+  if (process.env.SEED_DEBUG) console.error(err);
+  else console.error("   (자세한 오류를 보려면 SEED_DEBUG=1 을 붙여 다시 실행하세요)");
   process.exit(1);
 });
