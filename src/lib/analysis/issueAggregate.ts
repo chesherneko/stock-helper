@@ -4,9 +4,11 @@ import type { NewsCluster, NewsFilterResult } from "./newsFilter";
 
 /**
  * AI 기사별 판정 + DART 공시 → 코드 집계.
- * - 배지는 AI 가 정하지 않고, "이 종목 직접 + 사실 보도 + 주가에 영향 큰 일" 기사와 민감 공시만으로 점수를 매겨 정합니다.
- *   소소한 일(MINOR)은 사실이어도 배지 점수에 넣지 않습니다. 기사 한 건이 배지를 정하지 않도록 합니다.
- * - 호재와 악재가 비슷하게 섞이면 중립으로 둡니다.
+ * - 배지는 AI 가 정하지 않고 코드가 점수로 정합니다. 요약이 전체 기사를 다루므로 배지도 전체를 봅니다.
+ *   · 사실 보도(영향 큰 일): 매체 수 가중 1배 / 의견·전망(영향 큰 일): 0.5배 / 소소한 일: 0
+ *   · 민감 공시: 호재 +2, 위험 공시는 바로 악재주의
+ * - 한쪽이 반대쪽의 3배 이상이면 그 방향, 양쪽이 모두 의미 있게 있으면 "호재·우려 공존",
+ *   어느 쪽도 기준에 못 미치면 중립.
  * - 이유 줄은 근거 번호가 유효한 것만 남깁니다 (근거 없는 줄, 걸러진 기사만 가리키는 줄은 버림).
  */
 
@@ -15,8 +17,12 @@ const MAX_PRESS_WEIGHT = 3;
 const DART_POSITIVE = 2;
 const DART_DANGER = 3;
 export const BADGE_THRESHOLD = 2;
-/** 한쪽이 반대쪽의 2배 이상일 때만 방향 배지 */
-const DOMINANCE = 2;
+/** 한쪽이 반대쪽의 3배 이상일 때만 방향 배지 */
+const DOMINANCE = 3;
+/** 의견·전망은 사실의 절반만 반영 */
+const OPINION_WEIGHT = 0.5;
+/** 반대쪽이 이만큼 이상이면 "공존"으로 볼 만큼 의미 있다고 판단 (의견 기사 2건 또는 사실 보도 1건) */
+const MIXED_MIN = 1;
 
 export interface Aggregated {
   sentiment_badge: SentimentBadge;
@@ -53,6 +59,8 @@ export function aggregateIssue(
   let negWeight = 0;
   let posMajor = 0;
   let negMajor = 0;
+  let posOpinion = 0;
+  let negOpinion = 0;
 
   sentClusters.forEach((c, i) => {
     const idx = i + 1;
@@ -75,7 +83,18 @@ export function aggregateIssue(
         negWeight += w;
         negMajor++;
       }
-    } else opinions.push(idx);
+    } else {
+      opinions.push(idx);
+      if (a.materiality !== "MAJOR") return;
+      const w = Math.min(c.size, MAX_PRESS_WEIGHT) * OPINION_WEIGHT;
+      if (a.impact === "POSITIVE") {
+        posWeight += w;
+        posOpinion++;
+      } else if (a.impact === "NEGATIVE") {
+        negWeight += w;
+        negOpinion++;
+      }
+    }
   });
 
   // 민감 공시는 코드 규칙(disclosureKeywords)의 위험도로 반영
@@ -86,8 +105,10 @@ export function aggregateIssue(
   negWeight += negDart * DART_DANGER;
   const score = posWeight - negWeight;
 
-  const describe = (articles: number, disclosures: number) =>
-    [articles ? `사실 보도 ${articles}건` : null, disclosures ? `공시 ${disclosures}건` : null].filter(Boolean).join(", ");
+  const describe = (facts: number, opinions: number, disclosures: number) =>
+    [facts ? `사실 보도 ${facts}건` : null, disclosures ? `공시 ${disclosures}건` : null, opinions ? `전망 ${opinions}건` : null]
+      .filter(Boolean)
+      .join(", ");
 
   let sentiment_badge: SentimentBadge;
   let badge_reason: string;
@@ -96,20 +117,21 @@ export function aggregateIssue(
     badge_reason = `주의가 필요한 공시(${sensitive.find((a) => a.risk_level === "DANGER")?.keyword ?? "민감 공시"})가 있어요`;
   } else if (posWeight >= BADGE_THRESHOLD && posWeight >= negWeight * DOMINANCE) {
     sentiment_badge = "POSITIVE";
-    badge_reason = `주가에 영향 큰 호재 ${describe(posMajor, posDart)}${negWeight ? ", 악재보다 뚜렷해요" : ""}`;
+    badge_reason = `호재 쪽이 뚜렷해요 (${describe(posMajor, posOpinion, posDart)})`;
   } else if (negWeight >= BADGE_THRESHOLD && negWeight >= posWeight * DOMINANCE) {
     sentiment_badge = "DANGER";
-    badge_reason = `주가에 영향 큰 악재 ${describe(negMajor, 0)}${posWeight ? ", 호재보다 뚜렷해요" : ""}`;
+    badge_reason = `악재 쪽이 뚜렷해요 (${describe(negMajor, negOpinion, 0)})`;
+  } else if (Math.max(posWeight, negWeight) >= BADGE_THRESHOLD && Math.min(posWeight, negWeight) >= MIXED_MIN) {
+    sentiment_badge = "MIXED";
+    badge_reason = `호재(${describe(posMajor, posOpinion, posDart)})와 악재(${describe(negMajor, negOpinion, 0)})가 함께 있어요`;
   } else {
     sentiment_badge = "NEUTRAL";
     badge_reason =
-      posWeight && negWeight
-        ? "호재와 악재가 섞여 있어 한쪽으로 판단하지 않았어요"
-        : posWeight || negWeight
-          ? "영향 큰 소식이 한 매체 보도뿐이라 판단을 보류했어요"
-          : facts.length
-            ? "주가를 크게 움직일 만한 사실 보도는 없었어요"
-            : "확인된 사실 보도가 없어요";
+      posWeight || negWeight
+        ? "영향 큰 소식이 적어 한쪽으로 판단하지 않았어요"
+        : facts.length
+          ? "주가를 크게 움직일 만한 소식은 없었어요"
+          : "확인된 사실 보도가 없어요";
   }
 
   // 이유 줄: 유효한 근거만 남기고, 사실 근거 여부 표시

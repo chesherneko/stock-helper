@@ -14,6 +14,7 @@ const SENTIMENT: Record<SentimentBadge, { tone: BadgeTone; icon: string; label: 
   POSITIVE: { tone: "good", icon: "🟢", label: "호재" },
   DANGER: { tone: "danger", icon: "🔴", label: "악재주의" },
   NEUTRAL: { tone: "neutral", icon: "🟡", label: "단순수급" },
+  MIXED: { tone: "info", icon: "🟠", label: "호재·우려 공존" },
 };
 
 const RISK: Record<RiskLevel, { tone: BadgeTone; icon: string; label: string; ring: string }> = {

@@ -1,5 +1,6 @@
 /** [Phase 2] 이슈·뉴스 탭 — stock_issue_cache.payload */
-export type SentimentBadge = "POSITIVE" | "DANGER" | "NEUTRAL";
+/** MIXED = 확인된 사실과 반대 방향의 전망이 함께 있어 한쪽으로 단정하기 어려움 */
+export type SentimentBadge = "POSITIVE" | "DANGER" | "NEUTRAL" | "MIXED";
 /** 공시 위험도: 호재성 / 위험 / 중립 */
 export type RiskLevel = "POSITIVE" | "DANGER" | "NEUTRAL";
 
