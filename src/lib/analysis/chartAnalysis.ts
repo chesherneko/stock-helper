@@ -1,4 +1,4 @@
-import type { ChartLine, ChartMarker, ChartPreset, MaAlignment, OhlcvBar, PriceLevel, VolumeProfile } from "@/types";
+import type { ChartLine, ChartMarker, ChartPreset, MaAlignment, OhlcvBar, PriceLevel, SummaryPoint, VolumeProfile } from "@/types";
 import { BB_COLORS, MA_COLORS } from "./chartColors";
 import { MA_PERIODS, bandBreaks, bandMarkers, bollinger, crossMarkers, findCrosses, maAlignment, sma, CROSS_LOOKBACK } from "./chartIndicators";
 import { supportResistanceLevels, volumeProfile } from "./supportResistance";
@@ -20,6 +20,8 @@ export interface PresetResult {
   levels: PriceLevel[];
   volume_profile: VolumeProfile | null;
   comment: string;
+  /** 해설 배너에 한 줄씩 보여줄 항목 (모두 코드 계산) */
+  points: SummaryPoint[];
   last_close: number;
   change_pct: number;
 }
@@ -78,10 +80,20 @@ export function analyzePreset(allBars: OhlcvBar[], preset: ChartPreset): PresetR
     levels: [],
     volume_profile: null,
     comment: `${head} (전일 대비 ${signedPct(changePct, 2)})`,
+    points: [],
     last_close: lastClose,
     change_pct: changePct,
   };
   if (!last) return { ...base, comment: "표시할 일봉이 없어요." };
+
+  /** 항목들로 1줄 해설(접근성·AI 사실 문장용)도 함께 만듦 */
+  const withPoints = (r: Partial<PresetResult>, points: SummaryPoint[]): PresetResult => ({
+    ...base,
+    ...r,
+    points,
+    comment: points.length ? `${head} — ${points.map((p) => `${p.label} ${p.value}`).join(" / ")}` : base.comment,
+  });
+  const dir = (v: number): SummaryPoint["tone"] => (v > 0 ? "up" : v < 0 ? "down" : "neutral");
 
   switch (preset) {
     case "ma": {
@@ -93,31 +105,41 @@ export function analyzePreset(allBars: OhlcvBar[], preset: ChartPreset): PresetR
       const { alignment, used } = maAlignment(latest);
       const crosses = findCrosses(allBars, series[0].points, series[1].points, CROSS_LOOKBACK);
       const usedPeriods = MA_PERIODS.filter((_, i) => latest[i] !== undefined);
-      const alignText =
-        alignment === "MIXED"
-          ? ALIGN_LABEL.MIXED
-          : `${ALIGN_LABEL[alignment]}(${usedPeriods.join(alignment === "BULL" ? ">" : "<")}일선)`;
-      const ma20 = latest[1];
-      const parts = [alignText];
+      const lines: ChartLine[] = series.map((s) => ({
+        id: `ma${s.period}`,
+        name: `${s.period}일선`,
+        color: MA_COLORS[s.period],
+        width: s.period === 5 || s.period === 20 ? 2 : 1,
+        style: 0,
+        points: inView(s.points),
+      }));
+      if (used < 3) {
+        return withPoints({ lines }, [{ label: "이동평균", value: "계산할 일봉이 부족해요", tone: "neutral" }]);
+      }
+      const points: SummaryPoint[] = [
+        {
+          label: "배열",
+          value:
+            alignment === "MIXED"
+              ? ALIGN_LABEL.MIXED
+              : `${ALIGN_LABEL[alignment]} (${usedPeriods.join(alignment === "BULL" ? " > " : " < ")}일선)`,
+          tone: alignment === "BULL" ? "up" : alignment === "BEAR" ? "down" : "neutral",
+        },
+      ];
       const lastCross = crosses[crosses.length - 1];
       if (lastCross) {
-        parts.push(`${lastCross.kind === "GOLDEN" ? "골든크로스" : "데드크로스"}(5·20일) ${md(lastCross.time)}, ${ago(lastCross.bars_ago)}`);
-      } else if (ma20 !== undefined) {
-        parts.push(`20일선 ${won(ma20)} ${lastClose >= ma20 ? "위" : "아래"} (${signedPct(pctFrom(ma20, lastClose))})`);
+        points.push({
+          label: "최근 신호",
+          value: `${lastCross.kind === "GOLDEN" ? "골든크로스" : "데드크로스"} · ${md(lastCross.time)} (${ago(lastCross.bars_ago)})`,
+          tone: lastCross.kind === "GOLDEN" ? "up" : "down",
+        });
       }
-      return {
-        ...base,
-        lines: series.map((s) => ({
-          id: `ma${s.period}`,
-          name: `${s.period}일선`,
-          color: MA_COLORS[s.period],
-          width: s.period === 5 || s.period === 20 ? 2 : 1,
-          style: 0,
-          points: inView(s.points),
-        })),
-        markers: crossMarkers(crosses),
-        comment: used < 3 ? `${head} — 이동평균을 계산할 일봉이 부족해요` : `${head} — ${parts.join(" / ")}`,
-      };
+      const ma20 = latest[1];
+      if (ma20 !== undefined) {
+        const gap = pctFrom(ma20, lastClose);
+        points.push({ label: "20일선", value: `${won(ma20)} · 현재가가 ${Math.abs(gap).toFixed(1)}% ${gap >= 0 ? "위" : "아래"}`, tone: dir(gap) });
+      }
+      return withPoints({ lines, markers: crossMarkers(crosses) }, points);
     }
 
     case "bb": {
@@ -126,27 +148,30 @@ export function analyzePreset(allBars: OhlcvBar[], preset: ChartPreset): PresetR
       const u = bands.upper[bands.upper.length - 1];
       const m = bands.middle[bands.middle.length - 1];
       const l = bands.lower[bands.lower.length - 1];
-      let comment = `${head} — 볼린저 밴드를 계산할 일봉이 부족해요`;
-      if (u && m && l && u.time === last.time) {
-        const width = m.value > 0 ? ((u.value - l.value) / m.value) * 100 : 0;
-        const pos =
-          lastClose > u.value
-            ? `상단(${won(u.value)}) 돌파 — 단기 과열 구간`
-            : lastClose < l.value
-              ? `하단(${won(l.value)}) 이탈 — 단기 과매도 구간`
-              : `상단 ${won(u.value)}(${signedPct(pctFrom(lastClose, u.value))}) / 하단 ${won(l.value)}(${signedPct(pctFrom(lastClose, l.value))})`;
-        comment = `${head} — ${pos} · 밴드폭 ${width.toFixed(1)}%`;
-      }
-      return {
-        ...base,
+      const r: Partial<PresetResult> = {
         lines: [
           { id: "bb_upper", name: "상단 밴드", color: BB_COLORS.band, width: 1, style: 0, points: inView(bands.upper) },
           { id: "bb_middle", name: "중심선(20일)", color: BB_COLORS.middle, width: 1, style: 2, points: inView(bands.middle) },
           { id: "bb_lower", name: "하단 밴드", color: BB_COLORS.band, width: 1, style: 0, points: inView(bands.lower) },
         ],
         markers: bandMarkers(events),
-        comment,
       };
+      if (!(u && m && l && u.time === last.time)) {
+        return withPoints(r, [{ label: "볼린저 밴드", value: "계산할 일봉이 부족해요", tone: "neutral" }]);
+      }
+      const width = m.value > 0 ? ((u.value - l.value) / m.value) * 100 : 0;
+      const pos =
+        lastClose > u.value
+          ? { value: "상단 돌파 · 단기 과열 구간", tone: "up" as const }
+          : lastClose < l.value
+            ? { value: "하단 이탈 · 단기 과매도 구간", tone: "down" as const }
+            : { value: lastClose >= m.value ? "밴드 안 · 중심선 위쪽" : "밴드 안 · 중심선 아래쪽", tone: "neutral" as const };
+      return withPoints(r, [
+        { label: "위치", ...pos },
+        { label: "상단", value: `${won(u.value)} (${signedPct(pctFrom(lastClose, u.value))})`, tone: "neutral" },
+        { label: "하단", value: `${won(l.value)} (${signedPct(pctFrom(lastClose, l.value))})`, tone: "neutral" },
+        { label: "밴드폭", value: `${width.toFixed(1)}% (좁을수록 큰 움직임 전 단계)`, tone: "neutral" },
+      ]);
     }
 
     case "sr": {
@@ -154,35 +179,78 @@ export function analyzePreset(allBars: OhlcvBar[], preset: ChartPreset): PresetR
       const profile = volumeProfile(bars);
       const r1 = levels.find((x) => x.label === "1차 저항");
       const s1 = levels.find((x) => x.label === "1차 지지");
-      const near = (lv: PriceLevel) => Math.abs(lv.distance_pct) <= NEAR_PCT;
-      const parts: string[] = [];
+      const near = (lv: PriceLevel) => (Math.abs(lv.distance_pct) <= NEAR_PCT ? " · 근접" : "");
       const hi = Math.max(...bars.map((b) => b.high));
       const lo = Math.min(...bars.map((b) => b.low));
-      if (r1) parts.push(`1차 저항선(${won(r1.price)}, ${signedPct(r1.distance_pct)})${near(r1) ? " 근접" : ""}`);
-      else parts.push(`뚜렷한 저항선 없음(6개월 최고가 ${won(hi)}, ${signedPct(pctFrom(lastClose, hi))})`);
-      if (s1) parts.push(`1차 지지선 ${won(s1.price)}(${signedPct(s1.distance_pct)})${near(s1) ? " 근접" : ""}`);
-      else parts.push(`뚜렷한 지지선 없음(6개월 최저가 ${won(lo)}, ${signedPct(pctFrom(lastClose, lo))})`);
-      // 1줄을 넘기지 않도록 매물대는 수평선이 하나도 없을 때만 해설에 넣음 (범례에는 항상 표시)
-      if (profile && !r1 && !s1) {
+      const points: SummaryPoint[] = [
+        r1
+          ? { label: "1차 저항", value: `${won(r1.price)} (${signedPct(r1.distance_pct)})${near(r1)}`, tone: "up" }
+          : { label: "저항선", value: `뚜렷한 선 없음 · 6개월 최고가 ${won(hi)} (${signedPct(pctFrom(lastClose, hi))})`, tone: "neutral" },
+        s1
+          ? { label: "1차 지지", value: `${won(s1.price)} (${signedPct(s1.distance_pct)})${near(s1)}`, tone: "down" }
+          : { label: "지지선", value: `뚜렷한 선 없음 · 6개월 최저가 ${won(lo)} (${signedPct(pctFrom(lastClose, lo))})`, tone: "neutral" },
+      ];
+      if (profile) {
         const poc = profile.buckets[profile.max_index];
-        parts.push(`최대 매물대 ${won(poc.price_from)}~${won(poc.price_to)}`);
+        points.push({ label: "최대 매물대", value: `${won(poc.price_from)} ~ ${won(poc.price_to)}`, tone: "neutral" });
       }
-      return { ...base, levels, volume_profile: profile, comment: `${head} — ${parts.join(" / ")}` };
+      return withPoints({ levels, volume_profile: profile }, points);
     }
 
     case "candle": {
       const hits = detectCandlePatterns(allBars, start);
       const recent = hits.filter((h) => h.bars_ago < CROSS_LOOKBACK);
       const latestHit = recent[recent.length - 1];
-      const comment = latestHit
-        ? `${head} — 최근 패턴: ${md(latestHit.time)} ${PATTERN_LABEL[latestHit.pattern]}(${ago(latestHit.bars_ago)})` +
-          (recent.length > 1 ? ` · 최근 30거래일 ${recent.length}회` : "")
-        : `${head} — 최근 30거래일 안에 핵심 캔들 패턴이 없어요`;
-      return { ...base, markers: patternMarkers(hits), comment };
+      const points: SummaryPoint[] = latestHit
+        ? [
+            {
+              label: "최근 패턴",
+              value: `${PATTERN_LABEL[latestHit.pattern]} · ${md(latestHit.time)} (${ago(latestHit.bars_ago)})`,
+              tone: latestHit.pattern === "BEARISH_ENGULFING" ? "down" : "up",
+            },
+            { label: "최근 30거래일", value: `${recent.length}회 나타남`, tone: "neutral" },
+          ]
+        : [{ label: "최근 30거래일", value: "핵심 캔들 패턴 없음", tone: "neutral" }];
+      return withPoints({ markers: patternMarkers(hits) }, points);
     }
 
     case "none":
     default:
       return base;
   }
+}
+
+const FACT_PRESETS: { preset: ChartPreset; name: string }[] = [
+  { preset: "ma", name: "이동평균선" },
+  { preset: "sr", name: "지지·저항" },
+  { preset: "bb", name: "볼린저 밴드" },
+  { preset: "candle", name: "캔들 패턴" },
+];
+
+/**
+ * AI 쉬운 해설에 넘길 "사실" 문장. 모든 숫자는 여기서 코드로 계산하고,
+ * AI 는 이 문장들을 쉬운 말로 풀어 쓰기만 합니다.
+ */
+export function chartFacts(allBars: OhlcvBar[]): string[] {
+  const start = displayStartIndex(allBars);
+  const bars = allBars.slice(start);
+  const last = bars[bars.length - 1];
+  if (!last || bars.length < 2) return [];
+  const first = bars[0];
+  const base = analyzePreset(allBars, "none");
+  const hi = Math.max(...bars.map((b) => b.high));
+  const lo = Math.min(...bars.map((b) => b.low));
+  const avg = (arr: OhlcvBar[]) => arr.reduce((s, b) => s + b.volume, 0) / Math.max(1, arr.length);
+  const vol5 = avg(allBars.slice(-5));
+  const vol20 = avg(allBars.slice(-25, -5));
+  const facts = [
+    `기준일 ${md(last.time)}, 현재가 ${won(last.close)}, 전일 대비 ${signedPct(base.change_pct, 2)}`,
+    `최근 6개월 등락 ${signedPct(pctFrom(first.close, last.close))} (${md(first.time)} ${won(first.close)} → ${won(last.close)})`,
+    `6개월 최고가 ${won(hi)} (현재가 대비 ${signedPct(pctFrom(last.close, hi))}), 최저가 ${won(lo)} (${signedPct(pctFrom(last.close, lo))})`,
+  ];
+  if (vol20 > 0) facts.push(`최근 5일 평균 거래량은 그 전 20일 평균의 ${Math.round((vol5 / vol20) * 100)}%`);
+  for (const { preset, name } of FACT_PRESETS) {
+    for (const p of analyzePreset(allBars, preset).points) facts.push(`[${name}] ${p.label}: ${p.value}`);
+  }
+  return facts;
 }

@@ -66,6 +66,13 @@ export interface VolumeProfile {
   max_index: number;
 }
 
+/** 해설 배너 한 줄 (tone: up 빨강 / down 파랑 / neutral 기본색) */
+export interface SummaryPoint {
+  label: string;
+  value: string;
+  tone: "up" | "down" | "neutral";
+}
+
 export type MaAlignment = "BULL" | "BEAR" | "MIXED";
 
 export interface ChartAnalysisResponse {
@@ -80,6 +87,8 @@ export interface ChartAnalysisResponse {
   volume_profile: VolumeProfile | null;
   /** 상단 1줄 자동 해설 (코드로 생성) */
   comment: string;
+  /** 해설을 항목별로 나눈 것 (배너에 한 줄씩) */
+  points: SummaryPoint[];
   last_close: number;
   change_pct: number;
   source: "naver" | "yahoo";
@@ -89,4 +98,16 @@ export interface ChartAnalysisResponse {
   /** 외부 시세 장애로 이전에 받아 둔 결과를 보여주는 중 */
   stale: boolean;
   notices: string[];
+}
+
+/** [차트 분석] AI 쉬운 해설 (코드가 계산한 사실만 Gemini 가 풀어 씀) */
+export interface ChartAiResponse {
+  ok: boolean;
+  lines: string[];
+  /** 실패·키 없음 안내 */
+  notice: string | null;
+  /** AI 에 넘긴 사실 문장 (근거 보기) */
+  facts: string[];
+  generated_at: string;
+  cached: boolean;
 }

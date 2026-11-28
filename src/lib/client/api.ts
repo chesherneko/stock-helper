@@ -1,5 +1,6 @@
 import type {
   ApiErrorBody,
+  ChartAiResponse,
   ChartAnalysisResponse,
   ChartPreset,
   FinancialResponse,
@@ -79,4 +80,6 @@ export const api = {
     request<HeatmapResponse>(`/api/heatmap?market=${market}${force ? "&force=true" : ""}`, { signal }),
   getChart: (code: string, preset: ChartPreset, signal?: AbortSignal) =>
     request<ChartAnalysisResponse>(`/api/stocks/${encodeURIComponent(code)}/chart?preset=${preset}`, { signal }),
+  getChartAi: (code: string, signal?: AbortSignal) =>
+    request<ChartAiResponse>(`/api/stocks/${encodeURIComponent(code)}/chart/ai`, { signal }),
 };

@@ -520,6 +520,43 @@ export async function explainFinancials(input: { stockName: string; facts: strin
 }
 
 // ─────────────────────────────────────────────────────────────
+// [차트 분석] AI 쉬운 해설 — 코드가 계산한 사실 문장만 풀어 씀 (사용자가 버튼을 눌렀을 때만)
+// ─────────────────────────────────────────────────────────────
+
+const CHART_SCHEMA: Schema = {
+  type: "OBJECT",
+  properties: {
+    lines: {
+      type: "ARRAY",
+      minItems: 3,
+      maxItems: 3,
+      description: "1줄: 지금 흐름, 2줄: 눈여겨볼 가격, 3줄: 최근 신호와 주의점. 각 줄 90자 이내",
+      items: { type: "STRING" },
+    },
+  },
+  required: ["lines"],
+};
+
+const CHART_SYSTEM = [
+  "너는 주식 차트를 어르신께 쉽게 풀어 설명하는 도우미다.",
+  "입력으로 받은 '사실' 문장에 있는 숫자·날짜·판정만 사용한다. 새로운 숫자, 목표가, 확률을 만들지 않는다.",
+  "주가를 예측하거나 매수·매도를 권하지 않는다. '오를 것', '사세요' 같은 말 대신 '이 가격대를 지켜보면 좋아요'처럼 관찰 포인트로 말한다.",
+  "골든크로스·정배열·매물대 같은 용어는 괄호 없이 쉬운 말로 풀어 쓴다.",
+  "쉬운 존댓말(~해요)로 정확히 3줄. 1줄째 지금 흐름, 2줄째 눈여겨볼 가격, 3줄째 최근 신호와 주의점.",
+].join("\n");
+
+export async function explainChart(input: { stockName: string; facts: string[] }): Promise<string[]> {
+  const prompt = `종목: ${input.stockName}\n\n## 사실 (코드로 계산한 값)\n${input.facts.map((f) => `- ${f}`).join("\n")}\n\n위 사실만으로 3줄 해설을 JSON 으로 써 주세요.`;
+  return generateJson(CHART_SYSTEM, prompt, CHART_SCHEMA, (raw) => {
+    if (!isObj(raw) || !Array.isArray(raw.lines)) throw new SchemaError("lines");
+    const lines = raw.lines.map((l) => str(l, 120)).filter((l): l is string => l !== null).slice(0, 3);
+    if (lines.length !== 3) throw new SchemaError("lines 3줄 아님");
+    if (!numbersAreGrounded(lines, input.facts)) throw new SchemaError("사실에 없는 숫자");
+    return lines;
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
 // ③ 읽기 모드 기사 1건 요약 (사용자가 기사를 열었을 때만, 그 순간의 본문으로)
 // ─────────────────────────────────────────────────────────────
 

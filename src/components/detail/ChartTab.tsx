@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, LineChart, RotateCcw } from "lucide-react";
+import { ChevronDown, RotateCcw, Sparkles } from "lucide-react";
 import type {
   CandlestickData,
   HistogramData,
@@ -12,13 +12,14 @@ import type {
   SeriesMarker,
   Time,
 } from "lightweight-charts";
-import type { ChartAnalysisResponse, ChartPreset, OhlcvBar, StockSearchItem } from "@/types";
+import type { ChartAiResponse, ChartAnalysisResponse, ChartPreset, OhlcvBar, StockSearchItem, SummaryPoint } from "@/types";
 import { CHART_PRESETS } from "@/types";
 import { api } from "@/lib/client/api";
 import { useChartTheme, type ChartTheme } from "@/lib/client/chartTheme";
 import { formatKst } from "@/lib/client/useStockResource";
 import { DOWN_COLOR, FLAT_COLOR, LEVEL_COLORS, UP_COLOR } from "@/lib/analysis/chartColors";
-import { ErrorBox, NoticeList } from "./DetailCommon";
+import { ChangeRate } from "@/components/ui/ChangeRate";
+import { ErrorBox, NoticeList, SourceTag } from "./DetailCommon";
 import { VolumeProfilePrimitive, type VolumeProfileColors } from "./volumeProfilePrimitive";
 
 type LW = typeof import("lightweight-charts");
@@ -139,7 +140,7 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
         height: el.clientHeight,
         ...chartOptions(t, lw),
         rightPriceScale: { borderColor: t.line, scaleMargins: { top: 0.08, bottom: 0.26 } },
-        timeScale: { borderColor: t.line, rightOffset: 3, fixLeftEdge: true, fixRightEdge: true },
+        timeScale: { borderColor: t.line, rightOffset: 2, fixLeftEdge: true },
         crosshair: { mode: lw.CrosshairMode.Normal },
         localization: {
           locale: "ko-KR",
@@ -314,23 +315,8 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
         </button>
       </div>
 
-      {/* 1줄 자동 해설 */}
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-14 items-start gap-2.5 rounded-2xl bg-surface-2 px-4 py-3"
-      >
-        <LineChart className="mt-1 size-5 shrink-0 text-muted" aria-hidden />
-        {current ? (
-          <p className="text-[1.0625rem] font-semibold leading-snug">{current.comment}</p>
-        ) : error ? (
-          <p className="text-base text-muted">해설을 만들 수 없어요.</p>
-        ) : (
-          <div className="flex-1 pt-1.5">
-            <div className="skeleton h-4 w-10/12" />
-          </div>
-        )}
-      </div>
+      {/* 자동 해설: 현재가 + 항목별 한 줄씩 (코드 계산) */}
+      <SummaryCard data={current} failed={!!error && !current} preset={preset} />
 
       {error && !current && <ErrorBox message={error} onRetry={retry} />}
 
@@ -352,6 +338,7 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
       </div>
 
       {current && <ChartLegend data={current} />}
+      {showData && <AiExplain code={stock.stock_code} />}
       {current && <NoticeList notices={current.notices} />}
       {current && (
         <p className="text-sm leading-relaxed text-muted">
@@ -423,5 +410,116 @@ function ChartLegend({ data }: { data: ChartAnalysisResponse }) {
         </p>
       )}
     </div>
+  );
+}
+
+const TONE_CLASS: Record<SummaryPoint["tone"], string> = { up: "text-up", down: "text-down", neutral: "text-ink" };
+
+function SummaryCard({ data, failed, preset }: { data: ChartAnalysisResponse | null; failed: boolean; preset: ChartPreset }) {
+  return (
+    <section role="status" aria-live="polite" aria-label="차트 자동 해설" className="rounded-2xl bg-surface-2 p-4">
+      {data ? (
+        <>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="text-[0.9375rem] text-muted">현재가</span>
+            <span className="text-2xl font-bold tracking-tight tabular-nums">{data.last_close.toLocaleString("ko-KR")}원</span>
+            <ChangeRate rate={data.change_pct} className="text-base" />
+            <span className="text-sm text-muted">전일 대비</span>
+          </div>
+          {data.points.length > 0 ? (
+            <dl className="mt-3 divide-y divide-line border-t border-line">
+              {data.points.map((p) => (
+                <div key={p.label} className="flex items-start justify-between gap-4 py-2.5">
+                  <dt className="shrink-0 pt-px text-[0.9375rem] text-muted">{p.label}</dt>
+                  <dd className={`text-right text-[1.0625rem] font-semibold leading-snug break-keep ${TONE_CLASS[p.tone]}`}>{p.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            preset === "none" && <p className="mt-2 text-[0.9375rem] text-muted">위에서 분석 기법을 고르면 여기에 해설이 나와요.</p>
+          )}
+        </>
+      ) : failed ? (
+        <p className="text-base text-muted">해설을 만들 수 없어요.</p>
+      ) : (
+        <div className="space-y-2.5" aria-busy="true">
+          <div className="skeleton h-7 w-48" />
+          <div className="skeleton h-4 w-10/12" />
+          <div className="skeleton h-4 w-8/12" />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** AI 쉬운 해설: 버튼을 눌렀을 때만 요청 (Gemini 사용량 절약) */
+function AiExplain({ code }: { code: string }) {
+  const [res, setRes] = useState<ChartAiResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setRes(await api.getChartAi(code));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "AI 해설을 불러오지 못했어요.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!res || !res.ok) {
+    return (
+      <section className="flex flex-col gap-3 rounded-2xl border border-line p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-lg font-bold">AI 쉬운 해설</h3>
+            <p className="text-[0.9375rem] text-muted">위 계산 결과 4가지를 묶어 쉬운 말 3줄로 풀어 드려요.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void run()}
+            disabled={loading}
+            className="flex min-h-12 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 font-semibold text-on-primary hover:opacity-90 disabled:opacity-60"
+          >
+            <Sparkles className={`size-4 ${loading ? "animate-pulse" : ""}`} aria-hidden />
+            {loading ? "해설 만드는 중…" : "AI로 풀어보기"}
+          </button>
+        </div>
+        {(error || res?.notice) && <NoticeList notices={[error ?? res?.notice ?? ""]} />}
+      </section>
+    );
+  }
+
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-line p-4">
+      <div className="flex items-center gap-2">
+        <h3 className="text-lg font-bold">AI 쉬운 해설</h3>
+        <SourceTag ai />
+      </div>
+      <ol className="space-y-2.5">
+        {res.lines.map((l, i) => (
+          <li key={i} className="flex gap-3 text-base leading-relaxed">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-sm font-bold tabular-nums">
+              {i + 1}
+            </span>
+            <span className="pt-0.5 break-keep">{l}</span>
+          </li>
+        ))}
+      </ol>
+      <details className="text-sm text-muted">
+        <summary className="cursor-pointer select-none py-1 hover:text-ink">AI에게 준 계산 결과 {res.facts.length}개 보기</summary>
+        <ul className="mt-1 space-y-1 border-l-2 border-line pl-3">
+          {res.facts.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+      </details>
+      <p className="text-sm text-muted">
+        숫자는 모두 코드가 계산한 값이고, AI는 그 값을 쉬운 말로 옮기기만 해요. 예측이나 매매 추천이 아니에요.
+      </p>
+    </section>
   );
 }
