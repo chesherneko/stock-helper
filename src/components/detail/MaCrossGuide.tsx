@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import "./guides/maCrossGuide.css";
 
 /**
  * 골든·데드크로스 6단계 그림 가이드.

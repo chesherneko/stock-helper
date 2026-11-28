@@ -127,36 +127,3 @@ body {
   }
 }
 
-/* 골든·데드크로스 6단계 가이드(제미나이 원본 이식) 전용 */
-.ma-guide {
-  word-break: keep-all;
-  color: #111827;
-}
-.ma-guide button {
-  -webkit-tap-highlight-color: transparent;
-}
-.ma-guide .no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.ma-guide .no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-@keyframes maGuideFadeSlideIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-.ma-guide .page-enter {
-  animation: maGuideFadeSlideIn 0.24s ease-out forwards;
-}
-.ma-guide .chart-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}

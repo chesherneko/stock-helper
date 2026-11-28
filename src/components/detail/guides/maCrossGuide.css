@@ -1,0 +1,263 @@
+/* 골든·데드크로스 6단계 가이드(제미나이 원본) 전용 스타일. 앱의 html.dark 에 맞춰 바뀐다. */
+.ma-guide {
+      --bg-page: #F3F4F6;
+      --bg-modal: #FFFFFF;
+      --bg-chart: #FFFFFF;
+      --bg-sub: #F8FAFC;
+      --bg-muted: #F3F4F6;
+      --bg-footer: #F9FAFB;
+      --bg-pill-idle: #F3F4F6;
+      --bg-pill-hover: #E5E7EB;
+
+      --border-main: #E5E7EB;
+      --border-soft: #F1F5F9;
+      --modal-shadow: 0 14px 42px rgba(15, 23, 42, 0.10);
+
+      --text-main: #111827;
+      --text-sub: #4B5563;
+      --text-muted: #6B7280;
+
+      --btn-primary-bg: #111827;
+      --btn-primary-hover: #1F2937;
+      --btn-primary-text: #FFFFFF;
+
+      --btn-sec-bg: #FFFFFF;
+      --btn-sec-hover: #F9FAFB;
+      --btn-sec-border: #D1D5DB;
+      --btn-sec-text: #1F2937;
+
+      --tab-active-bg: #FFFFFF;
+      --tab-active-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+
+      
+      --up-tint-bg: #FEF2F2;
+      --up-tint-border: #FECACA;
+      --up-tint-text: #D32F2F;
+
+      --down-tint-bg: #EFF6FF;
+      --down-tint-border: #BFDBFE;
+      --down-tint-text: #1E88E5;
+
+      --warn-tint-bg: #FFFBEB;
+      --warn-tint-border: #FDE68A;
+      --warn-tint-text: #B45309;
+
+      --ok-tint-bg: #ECFDF5;
+      --ok-tint-border: #A7F3D0;
+      --ok-tint-text: #059669;
+
+      --checkcard-bg: #111827;
+      --checkcard-border: #1F2937;
+      --checkcard-text: #F3F4F6;
+      --checkcard-num-bg: rgba(255, 255, 255, 0.15);
+
+      --toast-bg: rgba(17, 24, 39, 0.95);
+      --toast-text: #FFFFFF;
+}
+
+html.dark .ma-guide {
+      --bg-page: #0B1120;
+      --bg-modal: #131C2E;
+      --bg-chart: #0F172A;
+      --bg-sub: #1E293B;
+      --bg-muted: #1A2438;
+      --bg-footer: #0F172A;
+      --bg-pill-idle: #1E293B;
+      --bg-pill-hover: #283548;
+
+      --border-main: #2D3B52;
+      --border-soft: #1E293B;
+      --modal-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+
+      --text-main: #F8FAFC;
+      --text-sub: #CBD5E1;
+      --text-muted: #94A3B8;
+
+      --btn-primary-bg: #F8FAFC;
+      --btn-primary-hover: #E2E8F0;
+      --btn-primary-text: #0F172A;
+
+      --btn-sec-bg: #1E293B;
+      --btn-sec-hover: #263349;
+      --btn-sec-border: #334155;
+      --btn-sec-text: #F8FAFC;
+
+      --tab-active-bg: #0F172A;
+      --tab-active-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+
+      
+      --up-tint-bg: rgba(229, 57, 53, 0.18);
+      --up-tint-border: rgba(229, 57, 53, 0.45);
+      --up-tint-text: #FCA5A5;
+
+      --down-tint-bg: rgba(30, 136, 229, 0.20);
+      --down-tint-border: rgba(30, 136, 229, 0.45);
+      --down-tint-text: #93C5FD;
+
+      --warn-tint-bg: rgba(245, 158, 11, 0.18);
+      --warn-tint-border: rgba(245, 158, 11, 0.45);
+      --warn-tint-text: #FCD34D;
+
+      --ok-tint-bg: rgba(16, 185, 129, 0.18);
+      --ok-tint-border: rgba(16, 185, 129, 0.45);
+      --ok-tint-text: #6EE7B7;
+
+      --checkcard-bg: #1E293B;
+      --checkcard-border: #334155;
+      --checkcard-text: #F1F5F9;
+      --checkcard-num-bg: rgba(248, 250, 252, 0.14);
+
+      --toast-bg: rgba(248, 250, 252, 0.96);
+      --toast-text: #0F172A;
+}
+
+.ma-guide {
+  color: var(--text-main);
+  word-break: keep-all;
+}
+
+.ma-guide .theme-surface {
+      transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.ma-guide .modal-shell {
+      background-color: var(--bg-modal);
+      border-color: var(--border-main);
+      box-shadow: var(--modal-shadow);
+}
+
+.ma-guide .surface-sub {
+      background-color: var(--bg-sub);
+      border-color: var(--border-main);
+}
+
+.ma-guide .surface-chart {
+      background-color: var(--bg-chart);
+      border-color: var(--border-main);
+}
+
+.ma-guide .surface-muted {
+      background-color: var(--bg-muted);
+}
+
+.ma-guide .surface-footer {
+      background-color: var(--bg-footer);
+      border-color: var(--border-main);
+}
+
+.ma-guide .border-theme {
+      border-color: var(--border-main);
+}
+
+.ma-guide .border-theme-soft {
+      border-color: var(--border-soft);
+}
+
+.ma-guide .text-main { color: var(--text-main);
+}
+
+.ma-guide .text-sub { color: var(--text-sub);
+}
+
+.ma-guide .text-muted { color: var(--text-muted);
+}
+
+.ma-guide .tint-up {
+      background-color: var(--up-tint-bg);
+      border-color: var(--up-tint-border);
+      color: var(--up-tint-text);
+}
+
+.ma-guide .tint-down {
+      background-color: var(--down-tint-bg);
+      border-color: var(--down-tint-border);
+      color: var(--down-tint-text);
+}
+
+.ma-guide .tint-warn {
+      background-color: var(--warn-tint-bg);
+      border-color: var(--warn-tint-border);
+      color: var(--warn-tint-text);
+}
+
+.ma-guide .tint-ok {
+      background-color: var(--ok-tint-bg);
+      border-color: var(--ok-tint-border);
+      color: var(--ok-tint-text);
+}
+
+.ma-guide .text-up-accent { color: var(--up-tint-text);
+}
+
+.ma-guide .text-down-accent { color: var(--down-tint-text);
+}
+
+.ma-guide .text-warn-accent { color: var(--warn-tint-text);
+}
+
+.ma-guide .text-ok-accent { color: var(--ok-tint-text);
+}
+
+.ma-guide .btn-primary {
+      background-color: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+}
+
+.ma-guide .btn-primary:hover {
+      background-color: var(--btn-primary-hover);
+}
+
+.ma-guide .btn-secondary {
+      background-color: var(--btn-sec-bg);
+      border-color: var(--btn-sec-border);
+      color: var(--btn-sec-text);
+}
+
+.ma-guide .btn-secondary:hover {
+      background-color: var(--btn-sec-hover);
+}
+
+.ma-guide .tab-pill-active {
+      background-color: var(--tab-active-bg);
+      box-shadow: var(--tab-active-shadow);
+}
+
+.ma-guide .nav-pill-idle {
+      background-color: var(--bg-pill-idle);
+      color: var(--text-sub);
+}
+
+.ma-guide .nav-pill-idle:hover {
+      background-color: var(--bg-pill-hover);
+}
+
+.ma-guide .checkcard-box {
+      background-color: var(--checkcard-bg);
+      border-color: var(--checkcard-border);
+      color: var(--checkcard-text);
+}
+
+.ma-guide .toast-style {
+      background-color: var(--toast-bg);
+      color: var(--toast-text);
+}
+
+.ma-guide .no-scrollbar::-webkit-scrollbar { display: none;
+}
+
+.ma-guide .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none;
+}
+
+.ma-guide button { -webkit-tap-highlight-color: transparent;
+}
+
+@keyframes maGuideFadeSlideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+.ma-guide .page-enter { animation: maGuideFadeSlideIn 0.24s ease-out forwards;
+}
+
+.ma-guide .chart-canvas { display: block; width: 100%; height: 100%;
+}
