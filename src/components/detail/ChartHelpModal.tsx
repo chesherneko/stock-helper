@@ -78,12 +78,6 @@ function CandlePatternsFigure() {
   );
 }
 
-/** 이동평균선 탭에서 여는 6단계 그림 가이드 */
-const MA_GUIDES: { key: HelpGuideKey; title: string; sub: string }[] = [
-  { key: "ma-cross", title: "골든크로스 · 데드크로스 6단계로 보기", sub: "움직이는 그림과 퀴즈로 차근차근 알려드려요" },
-  { key: "ma-order", title: "정배열 · 역배열 6단계로 보기", sub: "선의 순서로 흐름 읽는 법, 눌림목과 함정까지" },
-];
-
 // ─────────────────────────────────────────────────────────────
 // 내용
 // ─────────────────────────────────────────────────────────────
@@ -118,46 +112,8 @@ const B = ({ children, c }: { children: ReactNode; c?: "up" | "down" }) => (
   <strong className={`font-bold ${c === "up" ? "text-up" : c === "down" ? "text-down" : ""}`}>{children}</strong>
 );
 
-const CONTENT: Record<HelpKey, ReactNode> = {
-  ma: (
-    <>
-      <Lead>며칠 동안의 평균 가격을 이어 그린 선이에요.</Lead>
-      <Points
-        items={[
-          <>
-            <B>5일선</B>은 최근 1주, <B>20일선</B>은 약 한 달, <B>60일선</B>은 석 달, <B>120일선</B>은 여섯 달 평균이에요.
-          </>,
-          "주가가 선 위에 있으면 평균보다 비싸게, 아래면 싸게 거래되는 중이에요.",
-        ]}
-      />
-      <MaCrossFigure />
-      <Points
-        items={[
-          <>
-            짧은 선이 긴 선을 <B c="up">아래에서 위로</B> 뚫으면 <B c="up">골든크로스</B>예요. 오르는 힘이 생겼다는 신호로 봐요.
-          </>,
-          <>
-            <B c="down">위에서 아래로</B> 뚫으면 <B c="down">데드크로스</B>예요. 힘이 약해졌다는 신호로 봐요.
-          </>,
-        ]}
-      />
-      <MaOrderFigure />
-      <Points
-        items={[
-          <>
-            <B c="up">정배열</B>: 위에서부터 5·20·60·120일선 순서. 꾸준히 오르는 중이에요.
-          </>,
-          <>
-            <B c="down">역배열</B>: 순서가 반대. 꾸준히 내리는 중이에요.
-          </>,
-          <>
-            <B>혼조</B>: 선이 섞여 있어요. 방향이 아직 정해지지 않았어요.
-          </>,
-        ]}
-      />
-      <Caution>평균선은 지난 가격으로 만들어서 늘 조금 늦게 따라와요. 신호가 나와도 이미 많이 움직인 뒤일 수 있어요.</Caution>
-    </>
-  ),
+const CONTENT: Record<Exclude<HelpKey, "ma">, ReactNode> & { ma: null } = {
+  ma: null, // MaContent 에서 따로 그림 (가이드 버튼이 섹션 안에 들어가야 해서)
   sr: (
     <>
       <Lead>주가가 자꾸 멈추거나 되돌아온 가격에 가로선을 그은 거예요.</Lead>
@@ -218,6 +174,95 @@ const CONTENT: Record<HelpKey, ReactNode> = {
     </>
   ),
 };
+
+// ─────────────────────────────────────────────────────────────
+// 이동평균선 탭: 같은 평균선으로 보는 두 가지(크로스 = 순간, 배열 = 상태)를 나눠 보여 준다
+// ─────────────────────────────────────────────────────────────
+
+function Section({ no, title, sub, children }: { no: number; title: string; sub: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface-2/40 p-4">
+      <div className="flex items-start gap-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-base font-bold text-on-primary">
+          {no}
+        </span>
+        <div>
+          <h3 className="text-lg font-bold leading-snug break-keep">{title}</h3>
+          <p className="text-[0.9375rem] text-muted break-keep">{sub}</p>
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function GuideButton({ title, sub, onClick }: { title: string; sub: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-14 items-center gap-3 rounded-2xl border-2 border-up/40 bg-up/5 px-4 py-3 text-left hover:bg-up/10"
+    >
+      <PlayCircle className="size-7 shrink-0 text-up" aria-hidden />
+      <span className="flex-1">
+        <span className="block text-base font-bold">{title}</span>
+        <span className="block text-sm text-muted break-keep">{sub}</span>
+      </span>
+      <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
+    </button>
+  );
+}
+
+function MaContent({ onGuide }: { onGuide: (key: HelpGuideKey) => void }) {
+  return (
+    <>
+      <Lead>며칠 동안의 평균 가격을 이어 그린 선이에요.</Lead>
+      <Points
+        items={[
+          <>
+            <B>5일선</B>은 최근 1주, <B>20일선</B>은 약 한 달, <B>60일선</B>은 석 달, <B>120일선</B>은 여섯 달 평균이에요.
+          </>,
+          "주가가 선 위에 있으면 평균보다 비싸게, 아래면 싸게 거래되는 중이에요.",
+          <>
+            이 선들로 두 가지를 봐요. <B>① 두 선이 엇갈리는 순간</B>과 <B>② 선들이 놓인 순서</B>예요.
+          </>,
+        ]}
+      />
+      <Section no={1} title="골든크로스 · 데드크로스" sub="두 선이 엇갈리는 '그날'을 봐요. 흐름이 바뀌는 신호예요.">
+        <MaCrossFigure />
+        <Points
+          items={[
+            <>
+              짧은 선이 긴 선을 <B c="up">아래에서 위로</B> 뚫으면 <B c="up">골든크로스</B>예요. 오르는 힘이 생겼다는 신호로 봐요.
+            </>,
+            <>
+              <B c="down">위에서 아래로</B> 뚫으면 <B c="down">데드크로스</B>예요. 힘이 약해졌다는 신호로 봐요.
+            </>,
+          ]}
+        />
+        <GuideButton title="6단계로 자세히 보기" sub="움직이는 그림과 퀴즈로 차근차근 알려드려요" onClick={() => onGuide("ma-cross")} />
+      </Section>
+      <Section no={2} title="정배열 · 역배열" sub="선 4개가 놓인 '지금 상태'를 봐요. 흐름이 얼마나 탄탄한지 알려줘요.">
+        <MaOrderFigure />
+        <Points
+          items={[
+            <>
+              <B c="up">정배열</B>: 위에서부터 5·20·60·120일선 순서. 꾸준히 오르는 중이에요.
+            </>,
+            <>
+              <B c="down">역배열</B>: 순서가 반대. 꾸준히 내리는 중이에요.
+            </>,
+            <>
+              <B>혼조</B>: 선이 섞여 있어요. 방향이 아직 정해지지 않았어요.
+            </>,
+          ]}
+        />
+        <GuideButton title="6단계로 자세히 보기" sub="선의 순서로 흐름 읽는 법, 눌림목과 함정까지" onClick={() => onGuide("ma-order")} />
+      </Section>
+      <Caution>평균선은 지난 가격으로 만들어서 늘 조금 늦게 따라와요. 신호가 나와도 이미 많이 움직인 뒤일 수 있어요.</Caution>
+    </>
+  );
+}
 
 // ─────────────────────────────────────────────────────────────
 // 팝업
@@ -286,7 +331,7 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-surface text-ink shadow-pop outline-none sm:rounded-3xl"
       >
-        <div className="flex items-center gap-3 border-b border-line px-5 pb-3 pt-4">
+        <div className="flex shrink-0 items-center gap-3 border-b border-line px-5 pb-3 pt-4">
           <h2 id="chart-help-title" className="flex-1 text-xl font-bold">
             차트 기법 쉽게 보기
           </h2>
@@ -299,7 +344,7 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
             <X className="size-6" aria-hidden />
           </button>
         </div>
-        <div role="tablist" aria-label="기법" className="flex gap-1.5 overflow-x-auto border-b border-line px-4 py-2.5">
+        <div role="tablist" aria-label="기법" className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-line px-4 py-2.5">
           {CHART_PRESETS.map((p) => {
             const on = p.value === tab;
             return (
@@ -318,30 +363,11 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
             );
           })}
         </div>
-        <div ref={bodyRef} role="tabpanel" className="flex flex-col gap-4 overflow-y-auto px-5 py-5 [&>*]:shrink-0">
-          {tab === "ma" && (
-            <div className="flex flex-col gap-2">
-              {MA_GUIDES.map((g) => (
-                <button
-                  key={g.key}
-                  type="button"
-                  onClick={() => setGuide(g.key)}
-                  className="flex min-h-14 items-center gap-3 rounded-2xl border-2 border-up/40 bg-up/5 px-4 py-3 text-left hover:bg-up/10"
-                >
-                  <PlayCircle className="size-7 shrink-0 text-up" aria-hidden />
-                  <span className="flex-1">
-                    <span className="block text-base font-bold">{g.title}</span>
-                    <span className="block text-sm text-muted">{g.sub}</span>
-                  </span>
-                  <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
-                </button>
-              ))}
-            </div>
-          )}
-          {CONTENT[tab]}
+        <div ref={bodyRef} role="tabpanel" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-5 [&>*]:shrink-0">
+          {tab === "ma" ? <MaContent onGuide={setGuide} /> : CONTENT[tab]}
           <p className="text-sm text-muted">그림은 설명을 위한 예시이며 실제 시세가 아니에요. 모든 신호는 참고용이에요.</p>
         </div>
-        <div className="border-t border-line p-3">
+        <div className="shrink-0 border-t border-line p-3">
           <button
             type="button"
             onClick={onClose}
