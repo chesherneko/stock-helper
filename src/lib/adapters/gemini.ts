@@ -257,10 +257,20 @@ export interface IssueSummaryInput {
 export type NewsRelevance = "DIRECT" | "INDIRECT" | "UNRELATED";
 export type NewsKind = "FACT" | "OPINION" | "PROMO";
 export type NewsImpact = "POSITIVE" | "NEGATIVE" | "NEUTRAL";
+export type NewsMateriality = "MAJOR" | "MINOR";
 
 export interface IssueSummaryOutput {
-  news_assessments: { index: number; relevance: NewsRelevance; kind: NewsKind; impact: NewsImpact }[];
+  news_assessments: {
+    index: number;
+    relevance: NewsRelevance;
+    kind: NewsKind;
+    impact: NewsImpact;
+    materiality: NewsMateriality;
+  }[];
   one_line_summary: string;
+  /** 한 줄 요약의 근거 뉴스 번호 */
+  summary_news_refs: number[];
+  summary_dart_refs: number[];
   reasons: { text: string; news_refs: number[]; dart_refs: number[] }[];
   dart_alerts: { index: number; easy_explanation: string; risk_level: RiskLevel }[];
 }
@@ -268,6 +278,7 @@ export interface IssueSummaryOutput {
 const RELEVANCES: NewsRelevance[] = ["DIRECT", "INDIRECT", "UNRELATED"];
 const KINDS: NewsKind[] = ["FACT", "OPINION", "PROMO"];
 const IMPACTS: NewsImpact[] = ["POSITIVE", "NEGATIVE", "NEUTRAL"];
+const MATERIALITIES: NewsMateriality[] = ["MAJOR", "MINOR"];
 
 const ISSUE_SCHEMA: Schema = {
   type: "OBJECT",
@@ -290,12 +301,23 @@ const ISSUE_SCHEMA: Schema = {
             description: "FACT=확인된 사실 보도(실적·계약·공시·수급·정책), OPINION=전망·의견·분석·목표가·추측, PROMO=광고·홍보·낚시",
           },
           impact: { type: "STRING", enum: IMPACTS, description: "이 종목 주가에 대한 방향" },
+          materiality: {
+            type: "STRING",
+            enum: MATERIALITIES,
+            description:
+              "MAJOR=회사 규모에 비춰 실적·주가를 움직일 만한 일(실적, 대형 계약·수주, 인수합병, 증자, 소송·제재, 핵심 사업 변화, 대규모 매매). MINOR=그 밖의 소소한 일(일부 사업부 조직 개편, 인사, 행사, 사회공헌, 소규모 제품 출시)",
+          },
         },
-        required: ["index", "relevance", "kind", "impact"],
-        propertyOrdering: ["index", "relevance", "kind", "impact"],
+        required: ["index", "relevance", "kind", "impact", "materiality"],
+        propertyOrdering: ["index", "relevance", "kind", "impact", "materiality"],
       },
     },
-    one_line_summary: { type: "STRING", description: "FACT 기사·공시 기준 핵심 변동 원인, 40자 이내 한 문장" },
+    one_line_summary: {
+      type: "STRING",
+      description: "최근 이 종목 상황 전체를 보여주는 50자 이내 한 문장. 기사 하나만 옮기지 말 것",
+    },
+    summary_news_refs: { type: "ARRAY", items: { type: "INTEGER" }, description: "한 줄 요약의 근거 뉴스 번호들" },
+    summary_dart_refs: { type: "ARRAY", items: { type: "INTEGER" }, description: "한 줄 요약의 근거 공시 번호들" },
     reasons: {
       type: "ARRAY",
       maxItems: 3,
@@ -326,8 +348,8 @@ const ISSUE_SCHEMA: Schema = {
       },
     },
   },
-  required: ["news_assessments", "one_line_summary", "reasons", "dart_alerts"],
-  propertyOrdering: ["news_assessments", "one_line_summary", "reasons", "dart_alerts"],
+  required: ["news_assessments", "one_line_summary", "summary_news_refs", "summary_dart_refs", "reasons", "dart_alerts"],
+  propertyOrdering: ["news_assessments", "one_line_summary", "summary_news_refs", "summary_dart_refs", "reasons", "dart_alerts"],
 };
 
 const ISSUE_SYSTEM = [
@@ -335,11 +357,12 @@ const ISSUE_SYSTEM = [
   "판정 규칙:",
   "- relevance: 기사의 주인공이 이 종목이면 DIRECT. 업종·시장 기사에 이름만 스치면 INDIRECT. 동명이인·무관하면 UNRELATED.",
   "- kind: 이미 일어난 일(실적 발표, 계약 체결, 공시, 외국인·기관 매매, 정부 발표)만 FACT. '~할 듯', '~전망', '~기대', 목표가, 증권사 의견, 물음표 제목, 칼럼은 OPINION. 광고·홍보·낚시는 PROMO.",
-  "- 애매하면 더 낮은 등급(INDIRECT, OPINION)으로 판정한다.",
+  "- materiality: 회사 덩치에 비춰 판단한다. 대기업의 일부 사업부 조직 개편·인사·행사·소규모 신제품은 MINOR. 실적, 대형 계약, 인수합병, 증자, 소송·제재, 주력 사업 변화, 대규모 외국인·기관 매매는 MAJOR.",
+  "- 애매하면 더 낮은 등급(INDIRECT, OPINION, MINOR)으로 판정한다.",
   "요약 규칙:",
   "1) 입력 뉴스 제목과 공시 제목에 적힌 내용만 쓴다. 없는 사실·숫자·주가·목표가를 만들지 않는다.",
-  "2) one_line_summary 와 reasons 는 DIRECT+FACT 기사와 공시를 우선 근거로 쓴다. 사실 근거가 없으면 그렇다고 솔직히 쓴다.",
-  "3) reasons 의 각 줄에는 근거 번호(news_refs 또는 dart_refs)를 반드시 넣는다. 근거 없는 줄은 쓰지 않는다. 같은 내용을 두 줄로 쓰지 않는다.",
+  "2) one_line_summary 는 기사 하나를 옮겨 적지 말고 전체 흐름을 쓴다. 여러 매체가 보도한 MAJOR 사실과 공시를 먼저 담고, 호재와 악재가 섞이면 둘 다 쓴다. MAJOR 사실이 없으면 '큰 소식 없이 ~ 정도가 있었어요'처럼 비중을 솔직하게 쓴다. 근거 번호를 summary_news_refs·summary_dart_refs 에 넣는다.",
+  "3) reasons 는 DIRECT+FACT 기사와 공시를 우선 근거로, 중요한 것(MAJOR, 보도 매체 수 많은 것)부터 쓴다. 각 줄에는 근거 번호(news_refs 또는 dart_refs)를 반드시 넣는다. 근거 없는 줄, 같은 내용의 반복은 쓰지 않는다.",
   "4) 매수·매도 추천이나 주가 예측을 하지 않는다. 쉬운 존댓말(~해요)로 쓴다.",
   "5) dart_alerts 는 입력 공시 번호마다 하나씩, 공시가 없으면 빈 배열.",
 ].join("\n");
@@ -351,7 +374,7 @@ function intList(v: unknown, valid: Set<number>): number[] {
 
 function validateIssue(raw: unknown, input: IssueSummaryInput): IssueSummaryOutput {
   if (!isObj(raw)) throw new SchemaError("객체 아님");
-  const one = str(raw.one_line_summary, 40);
+  const one = str(raw.one_line_summary, 60);
   if (!one) throw new SchemaError("one_line_summary");
 
   const newsIdx = new Set(input.news.map((n) => n.index));
@@ -365,9 +388,11 @@ function validateIssue(raw: unknown, input: IssueSummaryInput): IssueSummaryOutp
     const rel = RELEVANCES.find((r) => r === a.relevance);
     const kind = KINDS.find((k) => k === a.kind);
     const impact = IMPACTS.find((i) => i === a.impact);
+    // 중요도가 빠지면 보수적으로 MINOR
+    const materiality = MATERIALITIES.find((m) => m === a.materiality) ?? "MINOR";
     if (!newsIdx.has(idx) || seenNews.has(idx) || !rel || !kind || !impact) continue;
     seenNews.add(idx);
-    assessments.push({ index: idx, relevance: rel, kind, impact });
+    assessments.push({ index: idx, relevance: rel, kind, impact, materiality });
   }
   // 뉴스가 있는데 판정이 절반도 안 오면 형식 오류로 보고 재요청
   if (input.news.length && assessments.length < Math.ceil(input.news.length / 2)) throw new SchemaError("news_assessments");
@@ -392,7 +417,14 @@ function validateIssue(raw: unknown, input: IssueSummaryInput): IssueSummaryOutp
     seen.add(idx);
     alerts.push({ index: idx, easy_explanation: exp, risk_level: risk });
   }
-  return { news_assessments: assessments, one_line_summary: one, reasons, dart_alerts: alerts };
+  return {
+    news_assessments: assessments,
+    one_line_summary: one,
+    summary_news_refs: intList(raw.summary_news_refs, newsIdx),
+    summary_dart_refs: intList(raw.summary_dart_refs, dartIdx),
+    reasons,
+    dart_alerts: alerts,
+  };
 }
 
 export async function summarizeIssue(input: IssueSummaryInput): Promise<IssueSummaryOutput> {
@@ -407,7 +439,7 @@ export async function summarizeIssue(input: IssueSummaryInput): Promise<IssueSum
   const dartText = input.disclosures.length
     ? input.disclosures.map((d) => `[공시${d.index}] (${d.date}) ${d.title}`).join("\n")
     : "(최근 7일 공시 없음)";
-  const prompt = `종목: ${input.stockName} (${input.stockCode})\n\n## 최근 뉴스 (코드로 광고·무관·중복 기사를 1차로 거른 결과)\n${newsText}\n\n## 최근 7일 DART 공시\n${dartText}\n\n기사를 하나씩 판정한 뒤, 쓸모 있는 근거로만 JSON 을 작성해 주세요.`;
+  const prompt = `종목: ${input.stockName} (${input.stockCode})\n\n## 최근 뉴스 (코드로 광고·무관·중복 기사를 1차로 거른 결과)\n${newsText}\n\n## 최근 7일 DART 공시\n${dartText}\n\n뉴스는 보도 매체가 많은 순서예요. 기사를 하나씩 판정한 뒤, 쓸모 있는 근거로만 JSON 을 작성해 주세요.`;
   return generateJson(ISSUE_SYSTEM, prompt, ISSUE_SCHEMA, (raw) => validateIssue(raw, input));
 }
 

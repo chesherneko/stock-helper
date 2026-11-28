@@ -45,7 +45,8 @@ export interface NewsStats {
   dropped_roundup: number; // 시황 나열 기사
   dropped_duplicate: number; // 같은 내용 중복
   dropped_indirect: number; // 업종 기사에 이름만 등장
-  facts: number; // 사실 보도 (배지 집계에 반영)
+  facts: number; // 사실 보도
+  major_facts?: number; // 사실 보도 중 주가에 영향 큰 일 (배지 집계에 반영)
   opinions: number; // 의견·전망 (참고만)
   positive: number; // 사실 보도 중 호재 (매체 수 가중 전)
   negative: number; // 사실 보도 중 악재
@@ -64,6 +65,8 @@ export interface StockIssue {
   /** 근거가 달린 이유 (화면은 이것을 우선 사용) */
   reason_items?: ReasonItem[];
   news_stats?: NewsStats;
+  /** 배지를 그렇게 정한 이유 (코드 집계) */
+  badge_reason?: string;
   dart_alerts: DartAlert[];
   news_links: NewsLink[]; // 3~5건
   /** true = Gemini 요약, false = 키 누락·오류로 코드가 만든 기본 요약 */

@@ -141,7 +141,11 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     // 1차 필터(코드): 무관·광고·시황 나열 제외, 중복 묶기 → 24~48시간 기사 우선
     filtered = filterNews(newsRes.value, names);
     const recent = new Set(preferRecent(filtered.clusters.map((c) => c.lead)));
-    sentClusters = filtered.clusters.filter((c) => recent.has(c.lead)).slice(0, MAX_NEWS_FOR_AI);
+    // 많은 매체가 보도한 기사부터 (같으면 최신순) → AI 가 비중을 알 수 있게
+    sentClusters = filtered.clusters
+      .filter((c) => recent.has(c.lead))
+      .sort((a, b) => b.size - a.size || b.lead.published_at.localeCompare(a.lead.published_at))
+      .slice(0, MAX_NEWS_FOR_AI);
     newsStatus = newsRes.value.length ? "ok" : "empty";
   } else {
     newsStatus = statusOf(newsRes.reason);
@@ -199,13 +203,15 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
   // 3단계(코드): 집계로 배지 결정, 근거 없는 이유 제거
   let sentiment_badge: SentimentBadge;
   let one_line_summary: string;
+  let badge_reason: string | undefined;
   let reason_items: ReasonItem[];
   let links: NewsLink[];
   let news_stats: NewsStats;
   if (ai) {
     const agg = aggregateIssue(filtered, sentClusters, dart_alerts, dartByIndex, ai);
     sentiment_badge = agg.sentiment_badge;
-    one_line_summary = ai.one_line_summary;
+    one_line_summary = agg.one_line_summary;
+    badge_reason = agg.badge_reason;
     reason_items = agg.reason_items;
     links = agg.news_links;
     news_stats = agg.stats;
@@ -236,6 +242,7 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     stock_code: stock.stock_code,
     stock_name: stock.stock_name,
     sentiment_badge,
+    badge_reason,
     one_line_summary,
     three_line_reasons: reason_items.length
       ? reason_items.map((r) => r.text)

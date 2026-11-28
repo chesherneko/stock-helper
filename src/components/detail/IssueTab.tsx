@@ -38,6 +38,7 @@ function StatsLine({ stats, ai }: { stats: NewsStats; ai: boolean }) {
       {ai ? (
         <>
           기사 {stats.total}건 중 <b className="text-ink">사실 보도 {stats.facts}건</b>으로 판단
+          {stats.major_facts !== undefined && stats.facts > 0 ? ` (주가에 영향 큰 일 ${stats.major_facts}건)` : ""}
           {stats.opinions ? ` · 의견·전망 ${stats.opinions}건은 참고만` : ""}
         </>
       ) : (
@@ -90,7 +91,9 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
           </Badge>
           <SourceTag ai={data.ai_generated} />
         </div>
-        <p className="mb-4 text-xl font-bold leading-snug tracking-tight">{data.one_line_summary}</p>
+        <p className="mb-2 text-xl font-bold leading-snug tracking-tight">{data.one_line_summary}</p>
+        {data.badge_reason && <p className="mb-4 text-sm leading-relaxed text-muted">배지 근거: {data.badge_reason}</p>}
+        {!data.badge_reason && <div className="mb-2" />}
         <RefreshRow generatedAt={data.generated_at} cached={data.cached} refreshing={refreshing} onRefresh={refresh} />
       </section>
 
