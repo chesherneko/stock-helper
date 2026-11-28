@@ -54,7 +54,7 @@ npm run dev                  # http://localhost:3000
 | 변수 | 어디서 | 없으면 |
 | --- | --- | --- |
 | `OPENDART_API_KEY` | [Open DART 인증키 신청](https://opendart.fss.or.kr/uss/umt/EgovMberInsertView.do) | 공시·재무 없이 안내 문구만 |
-| `GEMINI_API_KEY` (+ 선택 `GEMINI_MODEL`, 기본 `gemini-2.5-flash`) | [Google AI Studio](https://aistudio.google.com/apikey) | AI 대신 코드가 만든 기본 정리 |
+| `GEMINI_API_KEY` (+ 선택 `GEMINI_MODEL` 기본 `gemini-3.5-flash`, `GEMINI_FALLBACK_MODEL` 기본 `gemini-3.5-flash-lite`) | [Google AI Studio](https://aistudio.google.com/apikey) | AI 대신 코드가 만든 기본 정리 |
 
 뉴스는 구글 뉴스 RSS(`hl=ko&gl=KR`)를 써서 키가 필요 없어요. 키가 없거나 외부 API가 잠시 실패해도 서버는 500을 내지 않고, 화면에 한국어 안내와 함께 가능한 부분 결과를 보여줍니다.
 
@@ -77,6 +77,7 @@ npm run seed:dart -- --dry-run       # DB에 쓰지 않고 건수만 확인
 ### 환각 방지 구조
 - 부채비율·매출 증감·연속 적자·자본잠식·신호등(GREEN/YELLOW/RED)은 모두 `src/lib/analysis/financialSignal.ts` 코드로 계산합니다.
 - 민감 공시(유상증자, CB, BW, 단일판매·공급계약, 조회공시, 최대주주 변경, 거래정지)의 위험도는 `disclosureKeywords.ts` 규칙이 정합니다.
+- Gemini가 503·429면 2번 재시도(1초, 2.5초) 후 대체 모델로 한 번 더 시도하고, 모델이 404(종료)면 쓸 수 있는 Flash 모델을 자동으로 찾아요. 일시 오류 결과는 캐시하지 않아 새로고침하면 다시 시도해요.
 - Gemini는 `responseMimeType: "application/json"` + `responseSchema`로 받고, 코드로 다시 검증합니다. 재무 해설에 코드가 준 사실에 없는 숫자가 나오면 버리고 기본 문장을 씁니다.
 
 ## 폴더 구조

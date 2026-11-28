@@ -7,7 +7,7 @@ import { UpstreamError, fetchWithTimeout } from "./upstream";
 /**
  * [Phase 2] Gemini 어댑터 (Structured JSON Output + 코드 스키마 검증).
  * 환각 방지: Gemini 는 텍스트 요약·분류·쉬운 풀이만 담당하고, 모든 수치는 코드로 계산합니다.
- * 모델명은 GEMINI_MODEL (기본 gemini-2.5-flash).
+ * 모델명은 GEMINI_MODEL (기본 gemini-3.5-flash), 대체 모델 GEMINI_FALLBACK_MODEL (기본 gemini-3.5-flash-lite).
  */
 
 const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
