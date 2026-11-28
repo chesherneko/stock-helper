@@ -13,7 +13,17 @@ export function dartApiKey(): string | null {
 }
 
 export function geminiApiKey(): string | null {
-  return clean(process.env.GEMINI_API_KEY);
+  return geminiApiKeys()[0] ?? null;
+}
+
+/**
+ * Gemini 키 목록 (앞에서부터 우선). GEMINI_API_KEY 가 1번(내 키),
+ * 예비 키는 GEMINI_API_KEY_2, GEMINI_API_KEY_3 … 순서로 넣는다. 같은 키가 겹치면 한 번만 쓴다.
+ */
+export function geminiApiKeys(): string[] {
+  const keys = [clean(process.env.GEMINI_API_KEY)];
+  for (let i = 2; i <= 5; i++) keys.push(clean(process.env[`GEMINI_API_KEY_${i}`]));
+  return [...new Set(keys.filter((k): k is string => k !== null))];
 }
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";

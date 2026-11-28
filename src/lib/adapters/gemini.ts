@@ -1,7 +1,8 @@
 import "server-only";
 import type { MorningBriefing, RiskLevel } from "@/types";
 import { NotImplementedError } from "./notImplemented";
-import { geminiApiKey, geminiFallbackModel, geminiModel } from "./env";
+import { geminiFallbackModel, geminiModel } from "./env";
+import { earliestGeminiKeyReturn, isDailyQuota, kstHourLabel, nextPacificMidnight, pickGeminiKey, restGeminiKey } from "./geminiKeys";
 import { UpstreamError, fetchWithTimeout } from "./upstream";
 
 /**
@@ -35,6 +36,12 @@ class TransientError extends Error {
     super(message);
   }
 }
+
+/** 이 키가 한도에 걸려 다음 키로 바로 넘어갈 수 있을 때 (기다리지 않고 즉시 다시 시도) */
+class KeySwitchError extends Error {}
+
+/** 모든 키가 하루 한도를 다 써서 기다려도 소용없을 때 (재시도하지 않음) */
+class AllKeysRestingError extends TransientError {}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -82,7 +89,8 @@ async function callGeminiOnce(system: string, prompt: string, schema: Schema): P
     if (!(err instanceof ModelNotFoundError)) throw err;
   }
   // 목록에 있어도 새 사용자에게 막힌 모델이 있을 수 있어 상위 후보 3개까지 차례로 시도
-  const candidates = (await listCandidateModels(geminiApiKey()!, model)).slice(0, 3);
+  const picked = pickGeminiKey(model);
+  const candidates = picked.key ? (await listCandidateModels(picked.key, model)).slice(0, 3) : [];
   for (const cand of candidates) {
     try {
       const out = await callGeminiModel(cand, system, prompt, schema);
@@ -97,10 +105,19 @@ async function callGeminiOnce(system: string, prompt: string, schema: Schema): P
 }
 
 async function callGeminiModel(model: string, system: string, prompt: string, schema: Schema): Promise<unknown> {
-  const key = geminiApiKey();
-  if (!key) {
+  const picked = pickGeminiKey(model);
+  if (picked.total === 0) {
     throw new UpstreamError("gemini", "missing_key", "Gemini 키(GEMINI_API_KEY)가 설정되지 않아 AI 요약 대신 기본 정리를 보여드려요.");
   }
+  if (!picked.key) {
+    // 모든 키가 쉬는 중: 부딪혀 보지 않고 바로 알려서 호출 수를 아낀다
+    const back = earliestGeminiKeyReturn(model);
+    if (back && back - Date.now() > 5 * 60_000) {
+      throw new AllKeysRestingError(429, `오늘 Gemini 무료 사용 한도를 모두 썼어요. 한국 시간 ${kstHourLabel(back)}에 다시 풀려요.`);
+    }
+    throw new TransientError(429, "Gemini 무료 사용 한도를 잠시 넘었어요. 몇 분 뒤 새로고침하면 AI 요약이 나와요.");
+  }
+  const { key, index } = picked;
   let res: Response;
   try {
     res = await fetchWithTimeout(
@@ -128,6 +145,27 @@ async function callGeminiModel(model: string, system: string, prompt: string, sc
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
+    if (res.status === 429) {
+      const daily = isDailyQuota(body);
+      // 하루 한도면 초기화까지 쉬게 한다. 분당 한도는 예비 키가 있을 때만 1분 쉬게 해서 바로 넘어간다
+      // (키가 하나뿐이면 기존처럼 잠깐 기다렸다 같은 키로 다시 시도)
+      if (daily) restGeminiKey(index, model, nextPacificMidnight());
+      else if (picked.total > 1) restGeminiKey(index, model, Date.now() + 60_000);
+      if (picked.total > 1 && pickGeminiKey(model).key) {
+        console.warn(`[gemini] ${index + 1}번 키가 ${model} ${daily ? "하루" : "분당"} 한도에 걸려 다음 키로 넘어가요.`);
+        throw new KeySwitchError();
+      }
+    }
+    if ((res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(body)) || res.status === 403) {
+      // 예비 키가 잘못됐거나 권한이 없으면 그 키만 오늘 하루 빼고 다른 키로
+      if (picked.total > 1) {
+        restGeminiKey(index, model, nextPacificMidnight());
+        if (pickGeminiKey(model).key) {
+          console.warn(`[gemini] ${index + 1}번 키를 쓸 수 없어(${res.status}) 다음 키로 넘어가요.`);
+          throw new KeySwitchError();
+        }
+      }
+    }
     if (res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(body)) {
       throw new UpstreamError("gemini", "missing_key", "Gemini 키가 올바르지 않아 AI 요약 대신 기본 정리를 보여드려요.");
     }
@@ -138,7 +176,12 @@ async function callGeminiModel(model: string, system: string, prompt: string, sc
       throw new ModelNotFoundError(model);
     }
     if (res.status === 429) {
-      throw new TransientError(429, "Gemini 무료 사용 한도를 잠시 넘었어요. 몇 분 뒤 새로고침하면 AI 요약이 나와요.");
+      throw new TransientError(
+        429,
+        isDailyQuota(body)
+          ? `오늘 Gemini 무료 사용 한도를 모두 썼어요. 한국 시간 ${kstHourLabel(nextPacificMidnight())}에 다시 풀려요.`
+          : "Gemini 무료 사용 한도를 잠시 넘었어요. 몇 분 뒤 새로고침하면 AI 요약이 나와요.",
+      );
     }
     if (res.status >= 500) {
       throw new TransientError(res.status, `Gemini 서버가 잠시 붐벼요(${res.status}). 잠시 뒤 새로고침하면 AI 요약이 나와요.`);
@@ -185,6 +228,7 @@ async function generateJson<T>(
   const plan: ("primary" | "fallback")[] = fallback && fallback !== primary ? ["primary", "fallback"] : ["primary"];
   for (const which of plan) {
     let schemaRetried = false;
+    let keySwitches = 0;
     for (let attempt = 0; attempt <= BACKOFF_MS.length; attempt++) {
       if (Date.now() >= deadline) break;
       try {
@@ -193,11 +237,17 @@ async function generateJson<T>(
         return validate(raw);
       } catch (err) {
         lastErr = err;
+        if (err instanceof KeySwitchError && keySwitches < 5) {
+          keySwitches++;
+          attempt--; // 다음 키로 즉시 재시도 (백오프 횟수에 넣지 않음)
+          continue;
+        }
         if (err instanceof SchemaError && !schemaRetried) {
           schemaRetried = true;
           attempt--; // 형식 재시도는 백오프 횟수에 넣지 않음
           continue;
         }
+        if (err instanceof AllKeysRestingError) break;
         if (err instanceof TransientError && attempt < BACKOFF_MS.length) {
           await sleep(Math.min(BACKOFF_MS[attempt], Math.max(0, deadline - Date.now())));
           continue;
@@ -214,6 +264,9 @@ async function generateJson<T>(
 
   if (lastErr instanceof SchemaError) {
     throw new UpstreamError("gemini", "error", "Gemini 응답 형식이 맞지 않아 기본 정리를 보여드려요.");
+  }
+  if (lastErr instanceof KeySwitchError) {
+    throw new UpstreamError("gemini", "error", "Gemini 키를 여러 번 바꿔 봤지만 모두 한도에 걸렸어요. 잠시 뒤 다시 시도해 주세요.");
   }
   if (lastErr instanceof TransientError) {
     throw new UpstreamError("gemini", "error", lastErr.message);

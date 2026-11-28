@@ -55,7 +55,9 @@ npm run dev                  # http://localhost:3000
 | 변수 | 어디서 | 없으면 |
 | --- | --- | --- |
 | `OPENDART_API_KEY` | [Open DART 인증키 신청](https://opendart.fss.or.kr/uss/umt/EgovMberInsertView.do) | 공시·재무 없이 안내 문구만 |
-| `GEMINI_API_KEY` (+ 선택 `GEMINI_MODEL` 기본 `gemini-3.5-flash`, `GEMINI_FALLBACK_MODEL` 기본 `gemini-3.5-flash-lite`) | [Google AI Studio](https://aistudio.google.com/apikey) | AI 대신 코드가 만든 기본 정리 |
+| `GEMINI_API_KEY` (+ 선택 예비 키 `GEMINI_API_KEY_2`~`_5`, `GEMINI_MODEL` 기본 `gemini-3.5-flash`, `GEMINI_FALLBACK_MODEL` 기본 `gemini-3.5-flash-lite`) | [Google AI Studio](https://aistudio.google.com/apikey) | AI 대신 코드가 만든 기본 정리 |
+
+예비 Gemini 키를 넣어 두면, 1번 키가 그 모델의 하루 한도를 다 썼을 때 다음 키로 넘어가고 한도 초기화 시각(미국 태평양 자정, 한국 오후 4~5시) 뒤에는 다시 1번 키부터 씁니다. 모든 키가 소진되면 초기화 전까지는 Gemini를 부르지 않고 안내만 보여요.
 
 뉴스는 구글 뉴스 RSS(`hl=ko&gl=KR`)를 써서 키가 필요 없어요. 키가 없거나 외부 API가 잠시 실패해도 서버는 500을 내지 않고, 화면에 한국어 안내와 함께 가능한 부분 결과를 보여줍니다.
 
