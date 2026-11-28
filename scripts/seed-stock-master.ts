@@ -4,6 +4,7 @@
  *   npm run seed:dart                  # KIND 로 시장 구분 + corpCode 조인 → 현재 상장 코스피·코스닥만 upsert
  *   npm run seed:dart -- --no-market   # KIND 없이 corpCode 만으로 (새 종목은 market 'UNKNOWN')
  *   npm run seed:dart -- --dry-run     # DB 에 쓰지 않고 건수만 확인
+ *   npm run seed:dart -- --corp-file=경로\corpCode.zip   # DART 다운로드가 막힐 때 브라우저로 받은 파일 사용
  *
  * 외부 요청은 corpCode.xml 1번 + KIND 2번(코스피·코스닥)뿐입니다. 기업개황(company.json) 반복 호출은 하지 않습니다.
  * 모든 외부 요청(Supabase 포함)에 15초 타임아웃을 겁니다.
@@ -20,7 +21,9 @@
  */
 import { loadEnvConfig } from "@next/env";
 import { createClient } from "@supabase/supabase-js";
-import { downloadListedCorpCodes, type CorpCodeEntry } from "../src/lib/adapters/dartCommon";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { downloadCorpCodeArchive, parseCorpCodeArchive, type CorpCodeEntry } from "../src/lib/adapters/dartCommon";
 import { fetchKindListings, type KindListing } from "../src/lib/adapters/krxKind";
 
 loadEnvConfig(process.cwd());
@@ -28,6 +31,10 @@ loadEnvConfig(process.cwd());
 const args = new Set(process.argv.slice(2));
 const DRY_RUN = args.has("--dry-run");
 const NO_MARKET = args.has("--no-market");
+/** --corp-file=경로 : 브라우저로 받은 corpCode ZIP(또는 CORPCODE.xml)을 다운로드 대신 사용 */
+const CORP_FILE = process.argv.find((a) => a.startsWith("--corp-file="))?.slice("--corp-file=".length);
+/** 마지막으로 성공한 corpCode ZIP 보관 위치 (다운로드가 막히면 이걸로 진행) */
+const CORP_CACHE = path.join(process.cwd(), ".cache", "corpCode.zip");
 const TIMEOUT_MS = 15_000;
 const UPSERT_CHUNK = 500;
 const PAGE = 1000;
@@ -77,10 +84,10 @@ function describeCause(err: unknown): string {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** corpCode.xml 은 수 MB 라 가끔 끊김: 15초 타임아웃으로 최대 3번 시도 */
-async function downloadCorpCodesWithRetry(apiKey: string): Promise<CorpCodeEntry[]> {
+async function downloadCorpArchiveWithRetry(apiKey: string): Promise<Uint8Array> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await downloadListedCorpCodes(apiKey, TIMEOUT_MS);
+      return await downloadCorpCodeArchive(apiKey, TIMEOUT_MS);
     } catch (err) {
       const cause = describeCause(err);
       const msg = err instanceof Error ? (err.name === "TimeoutError" ? "15초 안에 다 받지 못함" : err.message) : String(err);
@@ -91,6 +98,39 @@ async function downloadCorpCodesWithRetry(apiKey: string): Promise<CorpCodeEntry
       console.warn(`   ⚠️  corpCode.xml ${attempt}번째 시도 실패 (${msg}${cause ? ` / ${cause}` : ""}) → ${attempt * 2}초 뒤 다시 시도`);
       await sleep(attempt * 2000);
     }
+  }
+}
+
+/**
+ * corpCode 목록 얻기: --corp-file 지정 시 그 파일 → 아니면 다운로드(성공하면 .cache 에 보관)
+ * → 다운로드가 끝내 실패하면 .cache 의 마지막 성공본으로 진행
+ */
+async function loadCorpCodes(apiKey: string): Promise<CorpCodeEntry[]> {
+  if (CORP_FILE) {
+    console.log(`📂 --corp-file: ${CORP_FILE} 를 사용합니다 (다운로드 안 함).`);
+    return parseCorpCodeArchive(new Uint8Array(readFileSync(CORP_FILE)));
+  }
+  try {
+    const buf = await downloadCorpArchiveWithRetry(apiKey);
+    try {
+      mkdirSync(path.dirname(CORP_CACHE), { recursive: true });
+      writeFileSync(CORP_CACHE, buf);
+    } catch {
+      /* 캐시 저장 실패는 무시 */
+    }
+    return parseCorpCodeArchive(buf);
+  } catch (err) {
+    let cachedAt: Date | null = null;
+    try {
+      cachedAt = statSync(CORP_CACHE).mtime;
+    } catch {
+      /* 캐시 없음 */
+    }
+    if (!cachedAt) throw err;
+    const days = Math.floor((Date.now() - cachedAt.getTime()) / 86_400_000);
+    console.warn(`   ⚠️  ${err instanceof Error ? err.message : err}`);
+    console.warn(`   ↪️  지난번에 받아 둔 corpCode(${days}일 전)로 진행합니다: ${CORP_CACHE}`);
+    return parseCorpCodeArchive(new Uint8Array(readFileSync(CORP_CACHE)));
   }
 }
 
@@ -139,7 +179,7 @@ async function main() {
     return existing;
   };
   const [corpList, kind, existing] = await Promise.all([
-    downloadCorpCodesWithRetry(dartKey),
+    loadCorpCodes(dartKey),
     loadKind(),
     loadExisting(),
   ]);
@@ -209,6 +249,12 @@ async function main() {
 main().catch((err) => {
   const msg = err instanceof Error ? (err.name === "TimeoutError" ? "외부 요청이 15초 안에 끝나지 않았어요." : err.message) : err;
   console.error("❌ seed:dart 실패:", msg);
+  if (err instanceof Error && /corpCode/.test(err.message)) {
+    console.error(
+      "   👉 브라우저로 https://opendart.fss.or.kr/api/corpCode.xml?crtfc_key=<내 키> 를 열어 ZIP 을 받은 뒤\n" +
+        "      npm run seed:dart -- --corp-file=C:\\경로\\corpCode.zip 으로 실행해 보세요.",
+    );
+  }
   if (process.env.SEED_DEBUG) console.error(err);
   else console.error("   (자세한 오류를 보려면 SEED_DEBUG=1 을 붙여 다시 실행하세요)");
   process.exit(1);

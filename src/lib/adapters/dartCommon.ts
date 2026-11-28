@@ -124,8 +124,8 @@ export function parseCorpCodeXml(xml: string): CorpCodeEntry[] {
   return out;
 }
 
-/** corpCode.xml ZIP 다운로드 → 압축 해제 → 상장사 목록 */
-export async function downloadListedCorpCodes(apiKey: string, timeoutMs = 60_000): Promise<CorpCodeEntry[]> {
+/** corpCode.xml ZIP 원본 그대로 다운로드 (시드 스크립트가 캐시로 저장할 수 있게) */
+export async function downloadCorpCodeArchive(apiKey: string, timeoutMs = 60_000): Promise<Uint8Array> {
   const res = await fetchWithTimeout(
     "dart",
     `${DART_BASE}/corpCode.xml?crtfc_key=${encodeURIComponent(apiKey)}`,
@@ -136,7 +136,6 @@ export async function downloadListedCorpCodes(apiKey: string, timeoutMs = 60_000
     throw new UpstreamError("dart", "error", `Open DART corpCode 다운로드 실패(${res.status})`);
   }
   const buf = new Uint8Array(await res.arrayBuffer());
-
   // 정상 응답은 ZIP("PK" 시그니처). 키 오류 등은 XML/JSON 으로 status 가 옵니다.
   if (!(buf[0] === 0x50 && buf[1] === 0x4b)) {
     const text = new TextDecoder("utf-8").decode(buf);
@@ -148,7 +147,17 @@ export async function downloadListedCorpCodes(apiKey: string, timeoutMs = 60_000
       STATUS_MESSAGE[status] ?? `Open DART corpCode 응답이 ZIP 파일이 아니에요 (status ${status || "?"}).`,
     );
   }
+  return buf;
+}
 
+/** corpCode ZIP 또는 압축을 푼 CORPCODE.xml 바이트 → 상장사 목록 */
+export function parseCorpCodeArchive(buf: Uint8Array): CorpCodeEntry[] {
+  if (!(buf[0] === 0x50 && buf[1] === 0x4b)) {
+    // ZIP 이 아니면 압축을 푼 XML 로 봄
+    const xml = new TextDecoder("utf-8").decode(buf);
+    if (!xml.includes("<list>")) throw new UpstreamError("dart", "error", "corpCode 파일이 ZIP 도 XML 도 아니에요.");
+    return parseCorpCodeXml(xml);
+  }
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(buf);
@@ -158,4 +167,9 @@ export async function downloadListedCorpCodes(apiKey: string, timeoutMs = 60_000
   const xmlName = Object.keys(files).find((n) => n.toLowerCase().endsWith(".xml"));
   if (!xmlName) throw new UpstreamError("dart", "error", "corpCode ZIP 안에 XML 파일이 없어요.");
   return parseCorpCodeXml(new TextDecoder("utf-8").decode(files[xmlName]));
+}
+
+/** corpCode.xml ZIP 다운로드 → 압축 해제 → 상장사 목록 */
+export async function downloadListedCorpCodes(apiKey: string, timeoutMs = 60_000): Promise<CorpCodeEntry[]> {
+  return parseCorpCodeArchive(await downloadCorpCodeArchive(apiKey, timeoutMs));
 }

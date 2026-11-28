@@ -63,7 +63,9 @@ npm run dev                  # http://localhost:3000
 npm run seed:dart                  # corpCode.xml + 거래소 KIND 목록 조인 → 현재 상장 코스피·코스닥만 upsert (보통 5초 이내)
 npm run seed:dart -- --no-market   # KIND 없이 corpCode 만으로 (새 종목은 market 'UNKNOWN')
 npm run seed:dart -- --dry-run     # DB에 쓰지 않고 건수만 확인
+npm run seed:dart -- --corp-file=C:\path\corpCode.zip   # DART 다운로드가 막힐 때 브라우저로 받은 ZIP 사용
 ```
+- corpCode 다운로드에 성공하면 `.cache/corpCode.zip`에 보관하고, 다음에 다운로드가 막히면(ECONNRESET 등) 이 파일로 자동 진행해요.
 - 외부 요청은 corpCode.xml 1번 + KIND 상장법인목록 2번(코스피·코스닥)뿐이고, 모두 15초 타임아웃이 걸려 있어요. 기업개황 API 반복 호출은 하지 않습니다.
 - `custom_sector`는 upsert 컬럼에 넣지 않으므로 `seed.sql`로 지정한 섹터가 `'기타'`로 덮이지 않습니다. 새로 추가되는 종목만 기본값 `'기타'`가 됩니다.
 - `stock_name`은 KIND 회사명(예: SK하이닉스)으로 맞춰집니다.
