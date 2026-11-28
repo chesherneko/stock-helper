@@ -1,7 +1,7 @@
 import "server-only";
 import type { MorningBriefing, RiskLevel, SentimentBadge } from "@/types";
 import { NotImplementedError } from "./notImplemented";
-import { geminiApiKey, geminiModel } from "./env";
+import { geminiApiKey, geminiFallbackModel, geminiModel } from "./env";
 import { UpstreamError, fetchWithTimeout } from "./upstream";
 
 /**
@@ -27,14 +27,85 @@ type Schema =
 
 class SchemaError extends Error {}
 
+class ModelNotFoundError extends Error {}
+
+/** 잠깐 기다리면 풀릴 수 있는 오류 (429 한도, 5xx 과부하, 시간 초과) */
+class TransientError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * 모델 자동 선택: 설정한 모델이 404(종료·미지원)면 ListModels 로 지금 쓸 수 있는
+ * Flash 계열 모델을 골라 하루 동안 기억합니다. (모델은 자주 종료·교체되므로)
+ */
+const g = globalThis as unknown as { __geminiAutoModel?: { at: number; name: string } };
+const AUTO_MODEL_TTL = 24 * 60 * 60 * 1000;
+
+function activeModel(): string {
+  const auto = g.__geminiAutoModel;
+  return auto && Date.now() - auto.at < AUTO_MODEL_TTL ? auto.name : geminiModel();
+}
+
+/** 이름 → 정렬 점수 (높을수록 우선). 정식(stable) Flash > Flash-Lite, 버전이 높을수록 우선 */
+export function scoreModel(name: string): number {
+  const n = name.replace(/^models\//, "");
+  if (!/^gemini-/.test(n) || !/flash/.test(n)) return -1;
+  if (/(preview|exp|image|tts|live|audio|thinking|embedding|native|computer|robotics|latest)/.test(n)) return -1;
+  const ver = Number(n.match(/^gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0);
+  return ver * 10 + (/lite/.test(n) ? 0 : 1);
+}
+
+async function listCandidateModels(key: string, exclude: string): Promise<string[]> {
+  try {
+    const res = await fetchWithTimeout("gemini", `${API_BASE}?pageSize=1000`, { headers: { "x-goog-api-key": key } }, 10_000);
+    if (!res.ok) return [];
+    const json = (await res.json()) as { models?: { name?: string; supportedGenerationMethods?: string[] }[] };
+    return (json.models ?? [])
+      .filter((m) => m.name && m.supportedGenerationMethods?.includes("generateContent"))
+      .map((m) => m.name!.replace(/^models\//, ""))
+      .filter((n) => n !== exclude && scoreModel(n) >= 0)
+      .sort((a, b) => scoreModel(b) - scoreModel(a));
+  } catch {
+    return [];
+  }
+}
+
 async function callGeminiOnce(system: string, prompt: string, schema: Schema): Promise<unknown> {
+  const model = activeModel();
+  try {
+    return await callGeminiModel(model, system, prompt, schema);
+  } catch (err) {
+    if (!(err instanceof ModelNotFoundError)) throw err;
+  }
+  // 목록에 있어도 새 사용자에게 막힌 모델이 있을 수 있어 상위 후보 3개까지 차례로 시도
+  const candidates = (await listCandidateModels(geminiApiKey()!, model)).slice(0, 3);
+  for (const cand of candidates) {
+    try {
+      const out = await callGeminiModel(cand, system, prompt, schema);
+      console.warn(`[gemini] 모델 ${model} 을(를) 쓸 수 없어 ${cand} 으로 자동 전환했어요.`);
+      g.__geminiAutoModel = { at: Date.now(), name: cand };
+      return out;
+    } catch (e) {
+      if (!(e instanceof ModelNotFoundError)) throw e;
+    }
+  }
+  throw new UpstreamError("gemini", "error", `Gemini 모델(${model})을 쓸 수 없어요. GEMINI_MODEL 값을 확인해 주세요.`);
+}
+
+async function callGeminiModel(model: string, system: string, prompt: string, schema: Schema): Promise<unknown> {
   const key = geminiApiKey();
   if (!key) {
     throw new UpstreamError("gemini", "missing_key", "Gemini 키(GEMINI_API_KEY)가 설정되지 않아 AI 요약 대신 기본 정리를 보여드려요.");
   }
-  const res = await fetchWithTimeout(
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(
     "gemini",
-    `${API_BASE}/${geminiModel()}:generateContent`,
+    `${API_BASE}/${model}:generateContent`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
@@ -48,8 +119,12 @@ async function callGeminiOnce(system: string, prompt: string, schema: Schema): P
         },
       }),
     },
-    25_000,
+    20_000,
   );
+  } catch (err) {
+    // 시간 초과·연결 끊김도 재시도 대상
+    throw new TransientError(0, err instanceof Error ? err.message : "Gemini 연결 오류");
+  }
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
@@ -60,12 +135,15 @@ async function callGeminiOnce(system: string, prompt: string, schema: Schema): P
       throw new UpstreamError("gemini", "missing_key", "Gemini 키에 이 모델 사용 권한이 없어 AI 요약 대신 기본 정리를 보여드려요.");
     }
     if (res.status === 404) {
-      throw new UpstreamError("gemini", "error", `Gemini 모델(${geminiModel()})을 찾을 수 없어요. GEMINI_MODEL 값을 확인해 주세요.`);
+      throw new ModelNotFoundError(model);
     }
     if (res.status === 429) {
-      throw new UpstreamError("gemini", "error", "Gemini 무료 사용 한도를 잠시 넘었어요. 몇 분 뒤 새로고침하면 AI 요약이 나와요.");
+      throw new TransientError(429, "Gemini 무료 사용 한도를 잠시 넘었어요. 몇 분 뒤 새로고침하면 AI 요약이 나와요.");
     }
-    throw new UpstreamError("gemini", "error", `Gemini 서버 응답 오류(${res.status})로 AI 요약을 건너뛰었어요.`);
+    if (res.status >= 500) {
+      throw new TransientError(res.status, `Gemini 서버가 잠시 붐벼요(${res.status}). 잠시 뒤 새로고침하면 AI 요약이 나와요.`);
+    }
+    throw new UpstreamError("gemini", "error", `Gemini 응답 오류(${res.status})로 AI 요약을 건너뛰었어요.`);
   }
 
   const json = (await res.json().catch(() => null)) as {
@@ -84,27 +162,64 @@ async function callGeminiOnce(system: string, prompt: string, schema: Schema): P
   }
 }
 
-/** 호출 + 스키마 검증. 형식이 틀리면 1회 재시도, 서버 일시 오류(5xx)도 1회 재시도 */
+const BACKOFF_MS = [1_000, 2_500]; // 429·5xx 재시도 간격 (최대 2회)
+const TOTAL_BUDGET_MS = 45_000; // API Route maxDuration(60초) 안에서 끝내기
+
+/**
+ * 호출 + 스키마 검증.
+ * - 429·5xx·시간 초과: 지수 백오프로 2회 재시도
+ * - 그래도 실패하면 GEMINI_FALLBACK_MODEL 로 한 번 더 (같은 재시도 규칙)
+ * - 응답 형식(스키마) 불일치: 모델마다 1회 재시도
+ */
 async function generateJson<T>(
   system: string,
   prompt: string,
   schema: Schema,
   validate: (raw: unknown) => T,
 ): Promise<T> {
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
+  const primary = activeModel();
+  const fallback = geminiFallbackModel();
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      return validate(await callGeminiOnce(system, prompt, schema));
-    } catch (err) {
-      lastErr = err;
-      const retryable =
-        err instanceof SchemaError ||
-        (err instanceof UpstreamError && err.kind === "error" && /서버 응답 오류\(5\d\d\)|응답이 늦어/.test(err.message));
-      if (!retryable) break;
+
+  const plan: ("primary" | "fallback")[] = fallback && fallback !== primary ? ["primary", "fallback"] : ["primary"];
+  for (const which of plan) {
+    let schemaRetried = false;
+    for (let attempt = 0; attempt <= BACKOFF_MS.length; attempt++) {
+      if (Date.now() >= deadline) break;
+      try {
+        const raw =
+          which === "primary" ? await callGeminiOnce(system, prompt, schema) : await callGeminiModel(fallback!, system, prompt, schema);
+        return validate(raw);
+      } catch (err) {
+        lastErr = err;
+        if (err instanceof SchemaError && !schemaRetried) {
+          schemaRetried = true;
+          attempt--; // 형식 재시도는 백오프 횟수에 넣지 않음
+          continue;
+        }
+        if (err instanceof TransientError && attempt < BACKOFF_MS.length) {
+          await sleep(Math.min(BACKOFF_MS[attempt], Math.max(0, deadline - Date.now())));
+          continue;
+        }
+        break;
+      }
+    }
+    // 키 문제는 다른 모델로 바꿔도 같으므로 바로 중단
+    if (lastErr instanceof UpstreamError && lastErr.kind === "missing_key") break;
+    if (which === "primary" && plan.length > 1) {
+      console.warn(`[gemini] ${primary} 실패 → 대체 모델 ${fallback} 로 다시 시도`);
     }
   }
+
   if (lastErr instanceof SchemaError) {
     throw new UpstreamError("gemini", "error", "Gemini 응답 형식이 맞지 않아 기본 정리를 보여드려요.");
+  }
+  if (lastErr instanceof TransientError) {
+    throw new UpstreamError("gemini", "error", lastErr.message);
+  }
+  if (lastErr instanceof ModelNotFoundError) {
+    throw new UpstreamError("gemini", "error", `Gemini 모델(${lastErr.message})을 쓸 수 없어요. GEMINI_MODEL 값을 확인해 주세요.`);
   }
   throw lastErr;
 }

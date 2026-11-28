@@ -4,7 +4,7 @@ import { readCache, writeCache } from "@/lib/repo/cache";
 import { dartApiKey } from "@/lib/adapters/env";
 import { fetchFinancialReports, findLatestPeriodicReport } from "@/lib/adapters/opendart";
 import { explainFinancials } from "@/lib/adapters/gemini";
-import { noticeOf } from "@/lib/adapters/upstream";
+import { UpstreamError, noticeOf } from "@/lib/adapters/upstream";
 import {
   buildFinancialFacts,
   evaluateFinancialSignal,
@@ -15,7 +15,7 @@ import {
 } from "@/lib/analysis/financialSignal";
 import { resolveStock } from "./resolveStock";
 
-/** 재무는 분기마다 바뀌므로 14일 장기 캐시. AI 해설이 빠진 결과는 6시간 뒤 다시 시도. */
+/** 재무는 분기마다 바뀌므로 14일 장기 캐시. Gemini 키가 없어 기본 해설인 결과는 6시간. 일시 오류 결과는 저장 안 함. */
 export const FINANCIAL_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const FALLBACK_TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -71,10 +71,12 @@ export async function getStockFinancials(rawCode: unknown, force: boolean): Prom
   const facts = buildFinancialFacts(stock.stock_name, fsLabel, annual, quarterly, result);
   let ai_two_lines: string[];
   let ai_generated = false;
+  let aiFailed = false;
   try {
     ai_two_lines = await explainFinancials({ stockName: stock.stock_name, facts });
     ai_generated = true;
   } catch (err) {
+    aiFailed = !(err instanceof UpstreamError && err.kind === "missing_key");
     notices.push(noticeOf(err, "gemini"));
     ai_two_lines = ruleBasedTwoLines(result);
   }
@@ -94,6 +96,9 @@ export async function getStockFinancials(rawCode: unknown, force: boolean): Prom
     notices: [...new Set(notices)],
     generated_at: new Date().toISOString(),
   };
+
+  // AI 해설이 일시 오류로 빠졌으면 저장하지 않음 → 새로고침하면 다시 시도
+  if (aiFailed) return { summary, notices: summary.notices, cached: false, expires_at: null };
 
   const saved = await writeCache(
     "financial_cache",

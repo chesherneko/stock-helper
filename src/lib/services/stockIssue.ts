@@ -9,7 +9,7 @@ import { dartApiKey } from "@/lib/adapters/env";
 import { matchDisclosureRule } from "@/lib/analysis/disclosureKeywords";
 import { resolveStock } from "./resolveStock";
 
-/** 정상 결과 캐시 10분, 일부 소스가 실패한 결과는 2분만 보관(곧 다시 시도) */
+/** 정상 결과 캐시 10분, 키가 없어 빠진 결과는 2분, 일시 오류가 난 결과는 저장하지 않음 */
 export const ISSUE_TTL_MS = 10 * 60 * 1000;
 const PARTIAL_TTL_MS = 2 * 60 * 1000;
 const MAX_DISCLOSURES = 15;
@@ -167,7 +167,10 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     generated_at: new Date().toISOString(),
   };
 
-  const complete = [newsStatus, dartStatus, aiStatus].every((s) => s === "ok" || s === "empty" || s === "skipped");
+  const statuses = [newsStatus, dartStatus, aiStatus];
+  // 일시 오류(503 등)가 섞인 결과는 저장하지 않음 → 새로고침하면 바로 다시 시도
+  if (statuses.includes("error")) return { ...issue, cached: false, expires_at: null };
+  const complete = statuses.every((s) => s === "ok" || s === "empty" || s === "skipped");
   const saved = await writeCache("stock_issue_cache", stock.stock_code, issue, complete ? ISSUE_TTL_MS : PARTIAL_TTL_MS);
   return { ...issue, cached: false, expires_at: saved.expires_at };
 }

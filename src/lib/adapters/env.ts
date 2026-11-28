@@ -23,3 +23,12 @@ export function geminiModel(): string {
   // 모델명은 URL 경로에 들어가므로 허용 문자만 통과
   return m && /^[A-Za-z0-9._-]+$/.test(m) ? m : DEFAULT_GEMINI_MODEL;
 }
+
+/** 기본 모델이 계속 실패(429·5xx)할 때 한 번 더 시도할 대체 모델. "none" 이면 사용 안 함 */
+export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-2.5-flash-lite";
+
+export function geminiFallbackModel(): string | null {
+  const m = clean(process.env.GEMINI_FALLBACK_MODEL);
+  if (m === "none") return null;
+  return m && /^[A-Za-z0-9._-]+$/.test(m) ? m : DEFAULT_GEMINI_FALLBACK_MODEL;
+}
