@@ -37,8 +37,11 @@ function Collapsible({
   aside,
   open,
   onToggle,
+  tinted = false,
   children,
 }: {
+  /** true = 옅은 회색 바탕 (이웃 구역과 번갈아 구분) */
+  tinted?: boolean;
   title: string;
   count: number;
   aside?: string;
@@ -48,16 +51,20 @@ function Collapsible({
 }) {
   const id = `sec-${title.replace(/\s+/g, "-")}`;
   return (
-    <section>
+    <section className={`rounded-2xl p-4 ${tinted ? "bg-surface-2" : "border border-line"}`}>
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={id}
-        className="mb-3 flex min-h-12 w-full items-center gap-2 rounded-xl px-1 text-left hover:bg-surface-2"
+        className={`flex min-h-12 w-full items-center gap-2 rounded-xl px-1 text-left ${tinted ? "hover:bg-surface-3" : "hover:bg-surface-2"} ${open ? "mb-3" : ""}`}
       >
         <h3 className="text-lg font-bold">{title}</h3>
-        <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-sm font-semibold tabular-nums text-muted">{count}</span>
+        <span
+          className={`rounded-md px-1.5 py-0.5 text-sm font-semibold tabular-nums text-muted ${tinted ? "bg-surface-3" : "bg-surface-2"}`}
+        >
+          {count}
+        </span>
         {aside && <span className="text-sm font-semibold text-muted">· {aside}</span>}
         <span className="ml-auto flex items-center gap-1 text-sm text-muted">
           {open ? "접기" : "펼치기"}
@@ -123,19 +130,20 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
       <NoticeList notices={data.notices} />
 
       {/* 2) 3줄 상세 원인 */}
-      <section>
+      {/* 구역끼리 구분되도록 바탕을 번갈아: 왜 움직였을까(회색) → 핵심 뉴스(테두리) → 공시(회색) */}
+      <section className="rounded-2xl bg-surface-2 p-4">
         <SectionTitle>왜 움직였을까?</SectionTitle>
         {data.reason_items && data.reason_items.length > 0 ? (
           <ol className="space-y-3">
             {data.reason_items.map((r, i) => (
               <li key={i} className="flex gap-3 text-base leading-relaxed">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-sm font-bold tabular-nums">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-surface text-sm font-bold tabular-nums">
                   {i + 1}
                 </span>
                 <div className="min-w-0 flex-1 pt-0.5">
                   <p>
                     {r.basis === "opinion" && (
-                      <span className="mr-1.5 rounded-md bg-surface-3 px-1.5 py-0.5 text-xs font-semibold text-muted">의견·전망</span>
+                      <span className="mr-1.5 rounded-md bg-surface px-1.5 py-0.5 text-xs font-semibold text-muted">의견·전망</span>
                     )}
                     {r.text}
                   </p>
@@ -175,7 +183,7 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
           <ol className="space-y-2.5">
             {data.three_line_reasons.map((r, i) => (
               <li key={i} className="flex gap-3 text-base leading-relaxed">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-sm font-bold tabular-nums">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-surface text-sm font-bold tabular-nums">
                   {i + 1}
                 </span>
                 <span className="pt-0.5">{r}</span>
@@ -235,13 +243,14 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
       {/* 4) 최근 7일 DART 공시 쉬운 풀이 (접기 가능) */}
       <Collapsible
         title="최근 7일 공시"
+        tinted
         count={data.dart_alerts.length}
         aside={sensitiveCount > 0 ? `주의 공시 ${sensitiveCount}건` : undefined}
         open={dartOpen}
         onToggle={() => setDartOpen((v) => !v)}
       >
         {data.dart_alerts.length === 0 ? (
-          <p className="rounded-2xl bg-surface-2 p-4 text-[0.9375rem] text-muted">
+          <p className="rounded-2xl bg-surface p-4 text-[0.9375rem] text-muted">
             {data.sources.dart === "ok" || data.sources.dart === "empty"
               ? "최근 7일 동안 올라온 공시가 없어요."
               : "공시 정보를 불러오지 못했어요."}
@@ -253,7 +262,7 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
               return (
                 <li
                   key={a.rcept_no}
-                  className={`rounded-2xl border p-4 ${a.is_sensitive ? `${r.ring} border-2` : "border-line"}`}
+                  className={`rounded-2xl border bg-surface p-4 ${a.is_sensitive ? `${r.ring} border-2` : "border-line"}`}
                 >
                   <div className="mb-2 flex flex-wrap items-center gap-1.5">
                     <Badge tone={r.tone} icon={r.icon}>
