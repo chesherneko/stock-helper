@@ -1,0 +1,52 @@
+import type { ApiErrorBody, SearchResponse, WatchlistResponse } from "@/types";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code?: ApiErrorBody["code"],
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(url: string, init: RequestInit & { pinHash?: string } = {}): Promise<T> {
+  const { pinHash, headers, ...rest } = init;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...rest,
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        ...(pinHash ? { "x-user-pin-hash": pinHash } : {}),
+        ...headers,
+      },
+    });
+  } catch {
+    throw new ApiError("서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.", 0);
+  }
+  const body = (await res.json().catch(() => null)) as T | ApiErrorBody | null;
+  if (!res.ok) {
+    const err = body as ApiErrorBody | null;
+    throw new ApiError(err?.error ?? `요청 실패 (${res.status})`, res.status, err?.code);
+  }
+  return body as T;
+}
+
+export const api = {
+  search: (q: string, signal?: AbortSignal) =>
+    request<SearchResponse>(`/api/stocks/search?q=${encodeURIComponent(q)}`, { signal }),
+  getWatchlist: (pinHash: string) => request<WatchlistResponse>("/api/watchlist", { pinHash }),
+  addWatchlist: (pinHash: string, stock_code: string) =>
+    request<WatchlistResponse>("/api/watchlist", {
+      method: "POST",
+      pinHash,
+      body: JSON.stringify({ stock_code }),
+    }),
+  removeWatchlist: (pinHash: string, stock_code: string) =>
+    request<WatchlistResponse>(`/api/watchlist?code=${encodeURIComponent(stock_code)}`, {
+      method: "DELETE",
+      pinHash,
+    }),
+};

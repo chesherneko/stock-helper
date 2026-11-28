@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+/* 다크모드: <html class="dark"> 토글 방식 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* SPEC 3.1: 900px 이상 2단 분할 */
+  --breakpoint-wide: 900px;
+
+  /* SPEC 1.2: 국내 증시 색상 표준 */
+  --color-up: #e53935;
+  --color-down: #1e88e5;
+  --color-flat: #6b7280;
+
+  --font-sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕",
+    "Noto Sans KR", system-ui, sans-serif;
+}
+
+/* 고대비 라이트/다크 팔레트 */
+:root {
+  --app-bg: #f3f4f6;
+  --app-surface: #ffffff;
+  --app-surface-2: #f9fafb;
+  --app-line: #d1d5db;
+  --app-ink: #111827;
+  --app-muted: #4b5563;
+  --app-accent: #1d4ed8;
+  color-scheme: light;
+}
+.dark {
+  --app-bg: #0b0f14;
+  --app-surface: #151b23;
+  --app-surface-2: #1c2430;
+  --app-line: #374151;
+  --app-ink: #f3f4f6;
+  --app-muted: #c0c7d2;
+  --app-accent: #93b4ff;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-app: var(--app-bg);
+  --color-surface: var(--app-surface);
+  --color-surface-2: var(--app-surface-2);
+  --color-line: var(--app-line);
+  --color-ink: var(--app-ink);
+  --color-muted: var(--app-muted);
+  --color-accent: var(--app-accent);
+}
+
+/* SPEC 3.2: 기본 16px, 큰 글씨 모드 19px. Tailwind 의 rem 단위가 함께 커집니다. */
+html {
+  font-size: 16px;
+}
+html.large-text {
+  font-size: 19px;
+}
+
+body {
+  background: var(--app-bg);
+  color: var(--app-ink);
+  font-family: var(--font-sans);
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* 키보드 포커스를 분명하게 */
+:focus-visible {
+  outline: 3px solid var(--app-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

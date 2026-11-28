@@ -1,0 +1,64 @@
+/** 시장 구분 */
+export type Market = "KOSPI" | "KOSDAQ";
+
+/** 한국형 테마 섹터 (stock_master.custom_sector) */
+export const SECTORS = [
+  "반도체",
+  "2차전지",
+  "바이오",
+  "방산·조선",
+  "전력·로봇",
+  "자동차",
+  "금융·지주",
+  "엔터·플랫폼",
+  "기타",
+] as const;
+export type Sector = (typeof SECTORS)[number];
+
+/** stock_master 테이블 행 */
+export interface StockMaster {
+  stock_code: string; // 6자리
+  corp_code: string | null; // 8자리 (Phase 2 corpCode 매핑)
+  stock_name: string;
+  market: Market;
+  custom_sector: Sector | string;
+  updated_at?: string;
+}
+
+/** 검색 결과 항목 */
+export type StockSearchItem = Pick<
+  StockMaster,
+  "stock_code" | "stock_name" | "market" | "custom_sector"
+>;
+
+/** 관심종목 항목 (watchlists ⨝ stock_master) */
+export interface WatchlistItem extends StockSearchItem {
+  sort_order: number;
+  created_at: string;
+}
+
+/** 데이터 저장소 종류: 실제 Supabase 또는 데모용 서버 메모리 */
+export type DataSource = "supabase" | "memory";
+
+export interface SearchResponse {
+  items: StockSearchItem[];
+  source: DataSource;
+}
+
+export interface WatchlistResponse {
+  items: WatchlistItem[];
+  max: number;
+  source: DataSource;
+}
+
+export interface ApiErrorBody {
+  error: string;
+  code:
+    | "INVALID_PIN_HASH"
+    | "INVALID_STOCK_CODE"
+    | "STOCK_NOT_FOUND"
+    | "DUPLICATE"
+    | "LIMIT_EXCEEDED"
+    | "NOT_IMPLEMENTED"
+    | "SERVER_ERROR";
+}
