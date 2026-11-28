@@ -190,9 +190,10 @@ export function parseGoogleNewsRss(xml: string): NewsItem[] {
   return items.sort((a, b) => b.published_at.localeCompare(a.published_at));
 }
 
-/** 종목명으로 최근 7일 기사 검색 (최신순, 최대 limit 건) */
-export async function searchNews(query: string, limit = 10): Promise<NewsItem[]> {
-  const q = `"${query.replace(/"/g, "")}" when:7d`;
+/** 종목명(여러 이름이면 OR)으로 최근 7일 기사 검색 (최신순, 최대 limit 건) */
+export async function searchNews(names: string[], limit = 30): Promise<NewsItem[]> {
+  const terms = names.slice(0, 3).map((n) => `"${n.replace(/"/g, "")}"`);
+  const q = `${terms.length > 1 ? `(${terms.join(" OR ")})` : terms[0]} when:7d`;
   const qs = new URLSearchParams({ q, hl: "ko", gl: "KR", ceid: "KR:ko" });
   const res = await fetchWithTimeout("google", `https://${GOOGLE_HOST}/rss/search?${qs.toString()}`, {
     headers: { "User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9" },

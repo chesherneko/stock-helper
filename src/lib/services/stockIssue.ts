@@ -1,19 +1,32 @@
 import "server-only";
-import type { DartAlert, SentimentBadge, SourceStatus, StockIssue, StockIssueResponse } from "@/types";
+import type {
+  DartAlert,
+  NewsLink,
+  NewsStats,
+  ReasonItem,
+  SentimentBadge,
+  SourceStatus,
+  StockIssue,
+  StockIssueResponse,
+} from "@/types";
 import { readCache, writeCache } from "@/lib/repo/cache";
 import { listRecentDisclosures, type DartDisclosure } from "@/lib/adapters/opendart";
-import { preferRecent, resolveOriginalUrls, searchNews, type NewsItem } from "@/lib/adapters/googleNews";
+import { isGoogleNewsUrl, preferRecent, resolveOriginalUrls, searchNews, type NewsItem } from "@/lib/adapters/googleNews";
 import { summarizeIssue, type IssueSummaryOutput } from "@/lib/adapters/gemini";
 import { UpstreamError, noticeOf } from "@/lib/adapters/upstream";
 import { dartApiKey } from "@/lib/adapters/env";
 import { matchDisclosureRule } from "@/lib/analysis/disclosureKeywords";
+import { filterNews, type NewsCluster, type NewsFilterResult } from "@/lib/analysis/newsFilter";
+import { aggregateIssue } from "@/lib/analysis/issueAggregate";
+import { stockNames } from "@/lib/analysis/stockAliases";
 import { resolveStock } from "./resolveStock";
 
 /** 정상 결과 캐시 10분, 키가 없어 빠진 결과는 2분, 일시 오류가 난 결과는 저장하지 않음 */
 export const ISSUE_TTL_MS = 10 * 60 * 1000;
 const PARTIAL_TTL_MS = 2 * 60 * 1000;
 const MAX_DISCLOSURES = 15;
-const MAX_NEWS_FOR_AI = 10;
+const MAX_NEWS_FETCH = 30; // 거른 뒤에도 충분히 남도록 넉넉히
+const MAX_NEWS_FOR_AI = 15;
 const MAX_NEWS_LINKS = 5;
 
 function statusOf(err: unknown): SourceStatus {
@@ -46,17 +59,17 @@ function buildAlerts(disclosures: DartDisclosure[], ai: IssueSummaryOutput | nul
   return alerts.sort((a, b) => Number(b.is_sensitive) - Number(a.is_sensitive) || b.rcept_dt.localeCompare(a.rcept_dt));
 }
 
-/** Gemini 를 못 쓸 때 코드로 만드는 기본 요약 */
+/** Gemini 를 못 쓸 때: 코드 필터를 통과한 기사 제목 + 민감 공시로 기본 정리 */
 function fallbackSummary(
   alerts: DartAlert[],
-  news: NewsItem[],
+  clusters: NewsCluster<NewsItem>[],
   fetchedAnything: boolean,
-): Pick<StockIssue, "sentiment_badge" | "one_line_summary" | "three_line_reasons"> {
+): Pick<StockIssue, "sentiment_badge" | "one_line_summary" | "reason_items"> {
   if (!fetchedAnything) {
     return {
       sentiment_badge: "NEUTRAL",
       one_line_summary: "뉴스·공시를 불러오지 못했어요",
-      three_line_reasons: ["외부 정보를 가져오지 못해 원인을 정리할 수 없어요. 위 안내를 확인해 주세요."],
+      reason_items: [],
     };
   }
   const sensitive = alerts.filter((a) => a.is_sensitive);
@@ -67,17 +80,41 @@ function fallbackSummary(
       : "NEUTRAL";
   const one = sensitive.length
     ? `최근 7일 '${sensitive[0].keyword}' 공시가 있어요`
-    : news.length
-      ? news[0].title
+    : clusters.length
+      ? clusters[0].lead.title
       : "최근 눈에 띄는 뉴스·공시가 없어요";
-  const reasons = [
-    ...sensitive.slice(0, 2).map((a) => `[공시] ${a.raw_title}`),
-    ...news.map((n) => `[뉴스] ${n.title}`),
+  const reason_items: ReasonItem[] = [
+    ...sensitive.slice(0, 2).map((a): ReasonItem => ({
+      text: a.easy_explanation,
+      basis: "fact",
+      sources: [],
+      dart: [{ title: a.raw_title, url: a.url }],
+    })),
+    ...[...clusters]
+      .sort((x, y) => y.size - x.size)
+      .map((c): ReasonItem => ({
+        text: c.lead.title,
+        basis: "headline",
+        sources: [{ title: c.lead.title, press: c.lead.press, url: c.lead.url }],
+        dart: [],
+      })),
   ].slice(0, 3);
+  return { sentiment_badge: badge, one_line_summary: truncate(one, 40), reason_items };
+}
+
+function statsFromFilter(f: NewsFilterResult): NewsStats {
   return {
-    sentiment_badge: badge,
-    one_line_summary: truncate(one, 40),
-    three_line_reasons: reasons.length ? reasons : ["최근 24~48시간 동안 관련 뉴스와 공시가 거의 없어요."],
+    total: f.total,
+    dropped_unrelated: f.dropped.unrelated,
+    dropped_promo: f.dropped.promo,
+    dropped_roundup: f.dropped.roundup,
+    dropped_duplicate: f.dropped.duplicate,
+    dropped_indirect: 0,
+    facts: 0,
+    opinions: 0,
+    positive: 0,
+    negative: 0,
+    score: 0,
   };
 }
 
@@ -89,17 +126,23 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     if (hit) return { ...hit.payload, cached: true, expires_at: hit.expires_at };
   }
 
+  const names = stockNames(stock.stock_code, stock.stock_name);
+
   // 뉴스 + 공시 병렬 수집 (한쪽이 실패해도 다른 쪽은 그대로 사용)
   const [newsRes, dartRes] = await Promise.allSettled([
-    searchNews(stock.stock_name, 10),
+    searchNews(names, MAX_NEWS_FETCH),
     corpCode ? listRecentDisclosures(corpCode, 7) : Promise.resolve(null),
   ]);
 
   let newsStatus: SourceStatus;
-  let news: NewsItem[] = [];
+  let filtered: NewsFilterResult<NewsItem> = { clusters: [], dropped: { unrelated: 0, promo: 0, roundup: 0, duplicate: 0 }, total: 0 };
+  let sentClusters: NewsCluster<NewsItem>[] = [];
   if (newsRes.status === "fulfilled") {
-    news = preferRecent(newsRes.value);
-    newsStatus = news.length ? "ok" : "empty";
+    // 1차 필터(코드): 무관·광고·시황 나열 제외, 중복 묶기 → 24~48시간 기사 우선
+    filtered = filterNews(newsRes.value, names);
+    const recent = new Set(preferRecent(filtered.clusters.map((c) => c.lead)));
+    sentClusters = filtered.clusters.filter((c) => recent.has(c.lead)).slice(0, MAX_NEWS_FOR_AI);
+    newsStatus = newsRes.value.length ? "ok" : "empty";
   } else {
     newsStatus = statusOf(newsRes.reason);
     notices.push(noticeOf(newsRes.reason, "google"));
@@ -125,16 +168,22 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     notices.push(noticeOf(dartRes.reason, "dart"));
   }
 
-  // Gemini 요약 (자료가 하나도 없으면 호출하지 않음)
+  // 2단계(AI): 기사별 판정 + 근거 번호가 달린 요약 (자료가 없으면 호출하지 않음)
   let ai: IssueSummaryOutput | null = null;
   let aiStatus: SourceStatus = "skipped";
-  if (news.length || disclosures.length) {
+  if (sentClusters.length || disclosures.length) {
     try {
       ai = await summarizeIssue({
         stockName: stock.stock_name,
         stockCode: stock.stock_code,
-        // 뉴스는 제목·언론사·시각만 AI 에 전달 (본문은 넣지 않음)
-        news: news.slice(0, MAX_NEWS_FOR_AI).map(({ title, press, published_at }) => ({ title, press, published_at })),
+        // 뉴스는 제목·언론사·시각·보도 매체 수만 전달 (본문은 넣지 않음)
+        news: sentClusters.map((c, i) => ({
+          index: i + 1,
+          title: c.lead.title,
+          press: c.lead.press,
+          published_at: c.lead.published_at,
+          reported_by: c.size,
+        })),
         disclosures: disclosures.map((d, i) => ({ index: i + 1, title: d.report_nm, date: d.rcept_dt })),
       });
       aiStatus = "ok";
@@ -145,22 +194,56 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
   }
 
   const dart_alerts = buildAlerts(disclosures, ai);
+  const dartByIndex = new Map(disclosures.map((d, i) => [i + 1, { title: d.report_nm, url: d.url }]));
+
+  // 3단계(코드): 집계로 배지 결정, 근거 없는 이유 제거
+  let sentiment_badge: SentimentBadge;
+  let one_line_summary: string;
+  let reason_items: ReasonItem[];
+  let links: NewsLink[];
+  let news_stats: NewsStats;
+  if (ai) {
+    const agg = aggregateIssue(filtered, sentClusters, dart_alerts, dartByIndex, ai);
+    sentiment_badge = agg.sentiment_badge;
+    one_line_summary = ai.one_line_summary;
+    reason_items = agg.reason_items;
+    links = agg.news_links;
+    news_stats = agg.stats;
+  } else {
+    const fb = fallbackSummary(dart_alerts, sentClusters, [newsStatus, dartStatus].some((st) => st === "ok" || st === "empty"));
+    sentiment_badge = fb.sentiment_badge;
+    one_line_summary = fb.one_line_summary;
+    reason_items = fb.reason_items ?? [];
+    links = sentClusters.slice(0, MAX_NEWS_LINKS).map((c) => ({ ...c.lead, reported_by: c.size }));
+    news_stats = statsFromFilter(filtered);
+  }
+
   // 화면에 보일 기사만 구글 중간 링크 → 원문 링크로 풀기 (실패하면 구글 링크 유지)
-  const shownNews = await resolveOriginalUrls(news.slice(0, MAX_NEWS_LINKS));
-  const base = ai
-    ? { sentiment_badge: ai.sentiment_badge, one_line_summary: ai.one_line_summary, three_line_reasons: ai.three_line_reasons }
-    : fallbackSummary(
-        dart_alerts,
-        news,
-        [newsStatus, dartStatus].some((st) => st === "ok" || st === "empty"),
-      );
+  const resolved = await resolveOriginalUrls(
+    links.map((l) => ({ ...l, via_google: isGoogleNewsUrl(l.url) })),
+  );
+  const news_links: NewsLink[] = resolved.map(({ title, press, published_at, url, kind, impact, reported_by }) => ({
+    title,
+    press,
+    published_at,
+    url,
+    kind,
+    impact,
+    reported_by,
+  }));
 
   const issue: StockIssue = {
     stock_code: stock.stock_code,
     stock_name: stock.stock_name,
-    ...base,
+    sentiment_badge,
+    one_line_summary,
+    three_line_reasons: reason_items.length
+      ? reason_items.map((r) => r.text)
+      : ["확인된 사실 근거가 부족해요. 아래 기사와 공시 원문을 직접 확인해 주세요."],
+    reason_items,
+    news_stats,
     dart_alerts,
-    news_links: shownNews.map(({ title, press, published_at, url }) => ({ title, press, published_at, url })),
+    news_links,
     ai_generated: ai !== null,
     sources: { news: newsStatus, dart: dartStatus, ai: aiStatus },
     notices: [...new Set(notices)],

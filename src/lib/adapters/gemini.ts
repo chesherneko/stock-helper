@@ -1,5 +1,5 @@
 import "server-only";
-import type { MorningBriefing, RiskLevel, SentimentBadge } from "@/types";
+import type { MorningBriefing, RiskLevel } from "@/types";
 import { NotImplementedError } from "./notImplemented";
 import { geminiApiKey, geminiFallbackModel, geminiModel } from "./env";
 import { UpstreamError, fetchWithTimeout } from "./upstream";
@@ -240,7 +240,6 @@ function str(v: unknown, max: number): string | null {
   return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : s;
 }
 
-const SENTIMENTS: SentimentBadge[] = ["POSITIVE", "DANGER", "NEUTRAL"];
 const RISKS: RiskLevel[] = ["POSITIVE", "DANGER", "NEUTRAL"];
 
 // ─────────────────────────────────────────────────────────────
@@ -250,32 +249,67 @@ const RISKS: RiskLevel[] = ["POSITIVE", "DANGER", "NEUTRAL"];
 export interface IssueSummaryInput {
   stockName: string;
   stockCode: string;
-  news: { title: string; press: string; published_at: string }[];
+  /** index 는 1부터. reported_by = 같은 내용을 보도한 매체 수 */
+  news: { index: number; title: string; press: string; published_at: string; reported_by: number }[];
   disclosures: { index: number; title: string; date: string }[];
 }
 
+export type NewsRelevance = "DIRECT" | "INDIRECT" | "UNRELATED";
+export type NewsKind = "FACT" | "OPINION" | "PROMO";
+export type NewsImpact = "POSITIVE" | "NEGATIVE" | "NEUTRAL";
+
 export interface IssueSummaryOutput {
-  sentiment_badge: SentimentBadge;
+  news_assessments: { index: number; relevance: NewsRelevance; kind: NewsKind; impact: NewsImpact }[];
   one_line_summary: string;
-  three_line_reasons: string[];
+  reasons: { text: string; news_refs: number[]; dart_refs: number[] }[];
   dart_alerts: { index: number; easy_explanation: string; risk_level: RiskLevel }[];
 }
+
+const RELEVANCES: NewsRelevance[] = ["DIRECT", "INDIRECT", "UNRELATED"];
+const KINDS: NewsKind[] = ["FACT", "OPINION", "PROMO"];
+const IMPACTS: NewsImpact[] = ["POSITIVE", "NEGATIVE", "NEUTRAL"];
 
 const ISSUE_SCHEMA: Schema = {
   type: "OBJECT",
   properties: {
-    sentiment_badge: {
-      type: "STRING",
-      enum: SENTIMENTS,
-      description: "POSITIVE=호재, DANGER=악재 주의, NEUTRAL=뚜렷한 재료 없는 단순 수급",
-    },
-    one_line_summary: { type: "STRING", description: "주가 변동 핵심 원인, 40자 이내 한국어 한 문장" },
-    three_line_reasons: {
+    news_assessments: {
       type: "ARRAY",
-      items: { type: "STRING" },
-      minItems: 3,
+      description: "입력 뉴스 하나하나에 대한 판정 (뉴스 번호마다 하나씩)",
+      items: {
+        type: "OBJECT",
+        properties: {
+          index: { type: "INTEGER", description: "입력 뉴스 번호" },
+          relevance: {
+            type: "STRING",
+            enum: RELEVANCES,
+            description: "DIRECT=이 종목 자체 이야기, INDIRECT=업종·시장 이야기에 이름만 등장, UNRELATED=무관",
+          },
+          kind: {
+            type: "STRING",
+            enum: KINDS,
+            description: "FACT=확인된 사실 보도(실적·계약·공시·수급·정책), OPINION=전망·의견·분석·목표가·추측, PROMO=광고·홍보·낚시",
+          },
+          impact: { type: "STRING", enum: IMPACTS, description: "이 종목 주가에 대한 방향" },
+        },
+        required: ["index", "relevance", "kind", "impact"],
+        propertyOrdering: ["index", "relevance", "kind", "impact"],
+      },
+    },
+    one_line_summary: { type: "STRING", description: "FACT 기사·공시 기준 핵심 변동 원인, 40자 이내 한 문장" },
+    reasons: {
+      type: "ARRAY",
       maxItems: 3,
-      description: "상세 원인 3줄, 각 60자 이내",
+      description: "상세 원인 최대 3줄. 각 줄은 근거 뉴스 번호 또는 공시 번호를 반드시 포함",
+      items: {
+        type: "OBJECT",
+        properties: {
+          text: { type: "STRING", description: "60자 이내 쉬운 문장" },
+          news_refs: { type: "ARRAY", items: { type: "INTEGER" }, description: "근거 뉴스 번호들" },
+          dart_refs: { type: "ARRAY", items: { type: "INTEGER" }, description: "근거 공시 번호들" },
+        },
+        required: ["text", "news_refs", "dart_refs"],
+        propertyOrdering: ["text", "news_refs", "dart_refs"],
+      },
     },
     dart_alerts: {
       type: "ARRAY",
@@ -292,36 +326,61 @@ const ISSUE_SCHEMA: Schema = {
       },
     },
   },
-  required: ["sentiment_badge", "one_line_summary", "three_line_reasons", "dart_alerts"],
-  propertyOrdering: ["sentiment_badge", "one_line_summary", "three_line_reasons", "dart_alerts"],
+  required: ["news_assessments", "one_line_summary", "reasons", "dart_alerts"],
+  propertyOrdering: ["news_assessments", "one_line_summary", "reasons", "dart_alerts"],
 };
 
 const ISSUE_SYSTEM = [
-  "너는 국내 주식 초보 어르신을 돕는 뉴스·공시 요약 도우미다.",
-  "규칙:",
-  "1) 입력으로 받은 뉴스 제목과 공시 제목에 적힌 내용만 사용한다. 입력에 없는 사실, 숫자, 주가, 목표가는 절대 만들지 않는다.",
-  "2) 매수·매도 추천이나 주가 예측을 하지 않는다.",
-  "3) 해당 종목과 무관한 기사는 무시한다.",
-  "4) 쉬운 한국어 존댓말(~해요)로, 전문용어는 풀어서 쓴다.",
-  "5) one_line_summary 는 40자 이내, three_line_reasons 는 정확히 3개.",
-  "6) dart_alerts 는 입력 공시 번호(index)마다 하나씩, 공시가 없으면 빈 배열.",
-  "7) 뚜렷한 호재·악재가 없으면 sentiment_badge 는 NEUTRAL.",
+  "너는 국내 주식 초보 어르신을 돕는 뉴스·공시 분석 도우미다. 먼저 기사를 하나씩 엄격하게 판정하고, 그다음 쓸모 있는 근거만으로 요약한다.",
+  "판정 규칙:",
+  "- relevance: 기사의 주인공이 이 종목이면 DIRECT. 업종·시장 기사에 이름만 스치면 INDIRECT. 동명이인·무관하면 UNRELATED.",
+  "- kind: 이미 일어난 일(실적 발표, 계약 체결, 공시, 외국인·기관 매매, 정부 발표)만 FACT. '~할 듯', '~전망', '~기대', 목표가, 증권사 의견, 물음표 제목, 칼럼은 OPINION. 광고·홍보·낚시는 PROMO.",
+  "- 애매하면 더 낮은 등급(INDIRECT, OPINION)으로 판정한다.",
+  "요약 규칙:",
+  "1) 입력 뉴스 제목과 공시 제목에 적힌 내용만 쓴다. 없는 사실·숫자·주가·목표가를 만들지 않는다.",
+  "2) one_line_summary 와 reasons 는 DIRECT+FACT 기사와 공시를 우선 근거로 쓴다. 사실 근거가 없으면 그렇다고 솔직히 쓴다.",
+  "3) reasons 의 각 줄에는 근거 번호(news_refs 또는 dart_refs)를 반드시 넣는다. 근거 없는 줄은 쓰지 않는다. 같은 내용을 두 줄로 쓰지 않는다.",
+  "4) 매수·매도 추천이나 주가 예측을 하지 않는다. 쉬운 존댓말(~해요)로 쓴다.",
+  "5) dart_alerts 는 입력 공시 번호마다 하나씩, 공시가 없으면 빈 배열.",
 ].join("\n");
+
+function intList(v: unknown, valid: Set<number>): number[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((x): x is number => typeof x === "number").map(Math.trunc))].filter((x) => valid.has(x));
+}
 
 function validateIssue(raw: unknown, input: IssueSummaryInput): IssueSummaryOutput {
   if (!isObj(raw)) throw new SchemaError("객체 아님");
-  const sentiment = raw.sentiment_badge;
-  if (typeof sentiment !== "string" || !SENTIMENTS.includes(sentiment as SentimentBadge)) {
-    throw new SchemaError("sentiment_badge");
-  }
   const one = str(raw.one_line_summary, 40);
   if (!one) throw new SchemaError("one_line_summary");
-  const reasons = Array.isArray(raw.three_line_reasons)
-    ? raw.three_line_reasons.map((r) => str(r, 80)).filter((r): r is string => r !== null).slice(0, 3)
-    : [];
-  if (reasons.length === 0) throw new SchemaError("three_line_reasons");
 
-  const valid = new Set(input.disclosures.map((d) => d.index));
+  const newsIdx = new Set(input.news.map((n) => n.index));
+  const dartIdx = new Set(input.disclosures.map((d) => d.index));
+
+  const assessments: IssueSummaryOutput["news_assessments"] = [];
+  const seenNews = new Set<number>();
+  for (const a of Array.isArray(raw.news_assessments) ? raw.news_assessments : []) {
+    if (!isObj(a)) continue;
+    const idx = typeof a.index === "number" ? Math.trunc(a.index) : Number.NaN;
+    const rel = RELEVANCES.find((r) => r === a.relevance);
+    const kind = KINDS.find((k) => k === a.kind);
+    const impact = IMPACTS.find((i) => i === a.impact);
+    if (!newsIdx.has(idx) || seenNews.has(idx) || !rel || !kind || !impact) continue;
+    seenNews.add(idx);
+    assessments.push({ index: idx, relevance: rel, kind, impact });
+  }
+  // 뉴스가 있는데 판정이 절반도 안 오면 형식 오류로 보고 재요청
+  if (input.news.length && assessments.length < Math.ceil(input.news.length / 2)) throw new SchemaError("news_assessments");
+
+  const reasons: IssueSummaryOutput["reasons"] = [];
+  for (const r of Array.isArray(raw.reasons) ? raw.reasons : []) {
+    if (!isObj(r)) continue;
+    const text = str(r.text, 80);
+    if (!text) continue;
+    reasons.push({ text, news_refs: intList(r.news_refs, newsIdx), dart_refs: intList(r.dart_refs, dartIdx) });
+    if (reasons.length === 3) break;
+  }
+
   const seen = new Set<number>();
   const alerts: IssueSummaryOutput["dart_alerts"] = [];
   for (const a of Array.isArray(raw.dart_alerts) ? raw.dart_alerts : []) {
@@ -329,23 +388,26 @@ function validateIssue(raw: unknown, input: IssueSummaryInput): IssueSummaryOutp
     const idx = typeof a.index === "number" ? Math.trunc(a.index) : Number.NaN;
     const exp = str(a.easy_explanation, 90);
     const risk = typeof a.risk_level === "string" && RISKS.includes(a.risk_level as RiskLevel) ? (a.risk_level as RiskLevel) : null;
-    if (!valid.has(idx) || seen.has(idx) || !exp || !risk) continue;
+    if (!dartIdx.has(idx) || seen.has(idx) || !exp || !risk) continue;
     seen.add(idx);
     alerts.push({ index: idx, easy_explanation: exp, risk_level: risk });
   }
-  return { sentiment_badge: sentiment as SentimentBadge, one_line_summary: one, three_line_reasons: reasons, dart_alerts: alerts };
+  return { news_assessments: assessments, one_line_summary: one, reasons, dart_alerts: alerts };
 }
 
 export async function summarizeIssue(input: IssueSummaryInput): Promise<IssueSummaryOutput> {
   const newsText = input.news.length
     ? input.news
-        .map((n, i) => `[뉴스${i + 1}] (${n.published_at.slice(0, 16).replace("T", " ")} UTC, ${n.press}) ${n.title}`)
+        .map(
+          (n) =>
+            `[뉴스${n.index}] (${n.published_at.slice(0, 16).replace("T", " ")} UTC, ${n.press}${n.reported_by > 1 ? `, ${n.reported_by}개 매체 보도` : ""}) ${n.title}`,
+        )
         .join("\n")
     : "(최근 뉴스 없음)";
   const dartText = input.disclosures.length
     ? input.disclosures.map((d) => `[공시${d.index}] (${d.date}) ${d.title}`).join("\n")
     : "(최근 7일 공시 없음)";
-  const prompt = `종목: ${input.stockName} (${input.stockCode})\n\n## 최근 뉴스\n${newsText}\n\n## 최근 7일 DART 공시\n${dartText}\n\n위 자료만 보고 JSON 으로 정리해 주세요.`;
+  const prompt = `종목: ${input.stockName} (${input.stockCode})\n\n## 최근 뉴스 (코드로 광고·무관·중복 기사를 1차로 거른 결과)\n${newsText}\n\n## 최근 7일 DART 공시\n${dartText}\n\n기사를 하나씩 판정한 뒤, 쓸모 있는 근거로만 JSON 을 작성해 주세요.`;
   return generateJson(ISSUE_SYSTEM, prompt, ISSUE_SCHEMA, (raw) => validateIssue(raw, input));
 }
 

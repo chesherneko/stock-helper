@@ -21,6 +21,35 @@ export interface NewsLink {
   press: string;
   published_at: string; // ISO
   url: string;
+  /** AI 판정: 사실 보도 / 의견·전망 (요약에 쓰인 기사만) */
+  kind?: "FACT" | "OPINION";
+  impact?: "POSITIVE" | "NEGATIVE" | "NEUTRAL";
+  /** 같은 내용을 보도한 매체 수 */
+  reported_by?: number;
+}
+
+/** 요약 이유 한 줄 + 근거 */
+export interface ReasonItem {
+  text: string;
+  /** fact=사실 보도·공시 근거, opinion=의견·전망만 근거, headline=AI 없이 기사 제목 나열 */
+  basis: "fact" | "opinion" | "headline";
+  sources: { title: string; press: string; url: string }[];
+  dart: { title: string; url: string }[];
+}
+
+/** 뉴스 거르기 집계 */
+export interface NewsStats {
+  total: number; // 검색된 기사 수
+  dropped_unrelated: number; // 종목명 없음 + AI 무관 판정
+  dropped_promo: number; // 광고·낚시
+  dropped_roundup: number; // 시황 나열 기사
+  dropped_duplicate: number; // 같은 내용 중복
+  dropped_indirect: number; // 업종 기사에 이름만 등장
+  facts: number; // 사실 보도 (배지 집계에 반영)
+  opinions: number; // 의견·전망 (참고만)
+  positive: number; // 사실 보도 중 호재 (매체 수 가중 전)
+  negative: number; // 사실 보도 중 악재
+  score: number; // 코드 집계 점수 (+ 호재, - 악재)
 }
 
 /** 외부 소스별 수집 상태 */
@@ -32,6 +61,9 @@ export interface StockIssue {
   sentiment_badge: SentimentBadge;
   one_line_summary: string; // 40자 이내
   three_line_reasons: string[];
+  /** 근거가 달린 이유 (화면은 이것을 우선 사용) */
+  reason_items?: ReasonItem[];
+  news_stats?: NewsStats;
   dart_alerts: DartAlert[];
   news_links: NewsLink[]; // 3~5건
   /** true = Gemini 요약, false = 키 누락·오류로 코드가 만든 기본 요약 */
