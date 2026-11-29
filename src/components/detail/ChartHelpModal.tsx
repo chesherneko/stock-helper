@@ -479,6 +479,13 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
               onClick={() => setGuide("bb")}
             />
           )}
+          {tab === "candle" && (
+            <GuideButton
+              title="캔들 패턴 6단계로 보기"
+              sub="캔들 읽는 법부터 망치형, 장대양봉, 장악형, 퀴즈까지"
+              onClick={() => setGuide("candle")}
+            />
+          )}
           {tab === "ma" ? <MaContent onGuide={setGuide} /> : CONTENT[tab]}
           <p className="text-sm text-muted">그림은 설명을 위한 예시이며 실제 시세가 아니에요. 모든 신호는 참고용이에요.</p>
         </div>

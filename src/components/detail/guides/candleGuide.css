@@ -1,0 +1,1014 @@
+/* 캔들 6단계 가이드(제미나이 원본) 전용 스타일. 모두 .candle-guide 안으로 한정, 앱의 html.dark 를 따른다. */
+.candle-guide {
+      --bg-page: #F1F5F9;
+      --bg-card: #FFFFFF;
+      --bg-chart: #F8FAFC;
+      --bg-sub: #F8FAFC;
+      --bg-muted: #E9EEF5;
+      --bg-footer: #F8FAFC;
+
+      --border-main: #E2E8F0;
+      --border-soft: #EDF2F7;
+      --card-shadow: 0 16px 44px rgba(15, 23, 42, 0.10);
+
+      --text-main: #0F172A;
+      --text-sub: #475569;
+      --text-muted: #64748B;
+
+      --btn-primary-bg: #0F172A;
+      --btn-primary-hover: #1E293B;
+      --btn-primary-text: #FFFFFF;
+
+      --btn-sec-bg: #FFFFFF;
+      --btn-sec-hover: #F1F5F9;
+      --btn-sec-border: #CBD5E1;
+      --btn-sec-text: #0F172A;
+
+      --tab-active-bg: #FFFFFF;
+      --tab-active-shadow: 0 2px 6px rgba(15, 23, 42, 0.09);
+
+      --pill-idle-bg: #EEF2F6;
+      --pill-idle-hover: #E2E8F0;
+
+      
+      --up-bg: #FEF2F2;
+      --up-border: #FECACA;
+      --up-text: #D32F2F;
+
+      --down-bg: #EFF6FF;
+      --down-border: #BFDBFE;
+      --down-text: #1E88E5;
+
+      --warn-bg: #FFFBEB;
+      --warn-border: #FDE68A;
+      --warn-text: #B45309;
+
+      --ok-bg: #ECFDF5;
+      --ok-border: #A7F3D0;
+      --ok-text: #047857;
+
+      --purple-bg: #F5F3FF;
+      --purple-border: #DDD6FE;
+      --purple-text: #6D28D9;
+
+      --summary-bg: #0F172A;
+      --summary-border: #1E293B;
+      --summary-text: #F1F5F9;
+      --summary-num-bg: rgba(255, 255, 255, 0.16);
+
+      --toast-bg: rgba(15, 23, 42, 0.95);
+      --toast-text: #FFFFFF;
+
+      --dot-idle: #CBD5E1;
+      --dot-active: #0F172A;
+}
+
+html.dark .candle-guide {
+      --bg-page: #0B1120;
+      --bg-card: #131C2E;
+      --bg-chart: #0F172A;
+      --bg-sub: #192439;
+      --bg-muted: #1A253A;
+      --bg-footer: #0F172A;
+
+      --border-main: #26344B;
+      --border-soft: #1E2B42;
+      --card-shadow: 0 22px 54px rgba(0, 0, 0, 0.58);
+
+      --text-main: #F8FAFC;
+      --text-sub: #CBD5E1;
+      --text-muted: #94A3B8;
+
+      --btn-primary-bg: #F8FAFC;
+      --btn-primary-hover: #E2E8F0;
+      --btn-primary-text: #0F172A;
+
+      --btn-sec-bg: #1A253B;
+      --btn-sec-hover: #24334E;
+      --btn-sec-border: #334561;
+      --btn-sec-text: #F8FAFC;
+
+      --tab-active-bg: #0F172A;
+      --tab-active-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
+
+      --pill-idle-bg: #1B273D;
+      --pill-idle-hover: #263550;
+
+      
+      --up-bg: rgba(229, 57, 53, 0.19);
+      --up-border: rgba(229, 57, 53, 0.48);
+      --up-text: #FCA5A5;
+
+      --down-bg: rgba(30, 136, 229, 0.21);
+      --down-border: rgba(30, 136, 229, 0.48);
+      --down-text: #93C5FD;
+
+      --warn-bg: rgba(245, 158, 11, 0.19);
+      --warn-border: rgba(245, 158, 11, 0.48);
+      --warn-text: #FCD34D;
+
+      --ok-bg: rgba(16, 185, 129, 0.19);
+      --ok-border: rgba(16, 185, 129, 0.48);
+      --ok-text: #6EE7B7;
+
+      --purple-bg: rgba(139, 92, 246, 0.20);
+      --purple-border: rgba(139, 92, 246, 0.48);
+      --purple-text: #C4B5FD;
+
+      --summary-bg: #1A253B;
+      --summary-border: #334561;
+      --summary-text: #F1F5F9;
+      --summary-num-bg: rgba(248, 250, 252, 0.16);
+
+      --toast-bg: rgba(248, 250, 252, 0.96);
+      --toast-text: #0F172A;
+
+      --dot-idle: #334561;
+      --dot-active: #F8FAFC;
+}
+
+.candle-guide *, .candle-guide *::before, .candle-guide *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+}
+
+.candle-guide {
+  font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--text-main);
+  line-height: 1.56;
+  word-break: keep-all;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (min-width: 600px) {
+
+}
+
+.candle-guide button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: inherit;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.12s ease, box-shadow 0.2s ease;
+}
+
+.candle-guide button:active:not(:disabled) {
+      transform: scale(0.98);
+}
+
+.candle-guide button:disabled {
+      opacity: 0.36;
+      cursor: not-allowed;
+}
+
+.candle-guide .popup-shell {
+      position: relative;
+      width: 100%;
+      max-width: 560px;
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-main);
+      border-radius: 26px;
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.candle-guide .toast-banner {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-6px);
+      z-index: 40;
+      pointer-events: none;
+      opacity: 0;
+      background-color: var(--toast-bg);
+      color: var(--toast-text);
+      font-size: 14px;
+      font-weight: 700;
+      padding: 9px 18px;
+      border-radius: 999px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      white-space: nowrap;
+      max-width: calc(100% - 28px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.candle-guide .toast-banner.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+}
+
+.candle-guide .popup-header {
+      border-bottom: 1px solid var(--border-main);
+      transition: border-color 0.25s ease;
+}
+
+.candle-guide .header-top {
+      padding: 16px 16px 12px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+}
+
+@media (min-width: 540px) {
+.candle-guide .header-top { padding: 18px 20px 12px;
+}
+}
+
+.candle-guide .header-title-wrap {
+      min-width: 0;
+      flex: 1;
+}
+
+.candle-guide .header-meta-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 5px;
+}
+
+.candle-guide .badge-help {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 800;
+      background-color: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+}
+
+.candle-guide .badge-page-num {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 800;
+      background-color: var(--bg-muted);
+      color: var(--text-sub);
+}
+
+.candle-guide .modal-title {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+      color: var(--text-main);
+}
+
+@media (min-width: 540px) {
+.candle-guide .modal-title { font-size: 22px;
+}
+}
+
+.candle-guide .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+}
+
+.candle-guide .btn-theme {
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 14px;
+      border: 1.5px solid var(--btn-sec-border);
+      background-color: var(--btn-sec-bg);
+      color: var(--btn-sec-text);
+      font-size: 14px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+}
+
+.candle-guide .btn-theme:hover { background-color: var(--btn-sec-hover);
+}
+
+.candle-guide .btn-close {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background-color: var(--bg-muted);
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+}
+
+.candle-guide .btn-close:hover { color: var(--text-main);
+}
+
+.candle-guide .step-nav-wrap {
+      padding: 0 14px 13px;
+}
+
+@media (min-width: 540px) {
+.candle-guide .step-nav-wrap { padding: 0 20px 14px;
+}
+}
+
+.candle-guide .step-nav-list {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      padding: 2px 0;
+}
+
+.candle-guide .step-nav-list::-webkit-scrollbar { display: none;
+}
+
+.candle-guide .nav-pill {
+      flex-shrink: 0;
+      min-height: 44px;
+      padding: 0 13px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 800;
+      background-color: var(--pill-idle-bg);
+      color: var(--text-sub);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+}
+
+.candle-guide .nav-pill:hover { background-color: var(--pill-idle-hover);
+}
+
+.candle-guide .nav-pill.active {
+      background-color: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.16);
+}
+
+.candle-guide .page-viewport {
+      padding: 16px;
+      flex: 1;
+}
+
+@media (min-width: 540px) {
+.candle-guide .page-viewport { padding: 18px 20px 16px;
+}
+}
+
+@keyframes candle_guide_fadeSlideUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+.candle-guide .page-enter {
+      animation: candle_guide_fadeSlideUp 0.24s ease-out forwards;
+}
+
+.candle-guide .section-kicker {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      font-size: 13px;
+      font-weight: 800;
+      margin-bottom: 6px;
+}
+
+.candle-guide .page-heading {
+      font-size: 19.5px;
+      font-weight: 800;
+      line-height: 1.34;
+      color: var(--text-main);
+      letter-spacing: -0.02em;
+}
+
+@media (min-width: 540px) {
+.candle-guide .page-heading { font-size: 21px;
+}
+}
+
+.candle-guide .summary-banner {
+      margin-top: 8px;
+      padding: 11px 14px;
+      border-radius: 14px;
+      border: 1.5px solid var(--border-main);
+      background-color: var(--bg-sub);
+      font-size: 15.5px;
+      font-weight: 500;
+      line-height: 1.56;
+      color: var(--text-sub);
+}
+
+.candle-guide .accent-up { color: var(--up-text); font-weight: 800;
+}
+
+.candle-guide .accent-down { color: var(--down-text); font-weight: 800;
+}
+
+.candle-guide .accent-warn { color: var(--warn-text); font-weight: 800;
+}
+
+.candle-guide .accent-ok { color: var(--ok-text); font-weight: 800;
+}
+
+.candle-guide .accent-purple { color: var(--purple-text); font-weight: 800;
+}
+
+.candle-guide .text-strong { color: var(--text-main); font-weight: 800;
+}
+
+.candle-guide .tint-up { background-color: var(--up-bg); border-color: var(--up-border); color: var(--up-text);
+}
+
+.candle-guide .tint-down { background-color: var(--down-bg); border-color: var(--down-border); color: var(--down-text);
+}
+
+.candle-guide .tint-warn { background-color: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text);
+}
+
+.candle-guide .tint-ok { background-color: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text);
+}
+
+.candle-guide .tint-purple { background-color: var(--purple-bg); border-color: var(--purple-border); color: var(--purple-text);
+}
+
+.candle-guide .seg-tabs {
+      display: grid;
+      gap: 5px;
+      padding: 5px;
+      border-radius: 16px;
+      background-color: var(--bg-muted);
+      margin: 12px 0 11px;
+}
+
+.candle-guide .seg-tabs.cols-2 { grid-template-columns: repeat(2, 1fr);
+}
+
+.candle-guide .seg-tabs.cols-3 { grid-template-columns: repeat(3, 1fr);
+}
+
+.candle-guide .seg-tab-btn {
+      min-height: 44px;
+      padding: 6px 6px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--text-sub);
+      text-align: center;
+      line-height: 1.25;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+}
+
+@media (min-width: 480px) {
+.candle-guide .seg-tab-btn { font-size: 14.2px; padding: 6px 8px;
+}
+}
+
+.candle-guide .seg-tab-btn.active {
+      background-color: var(--tab-active-bg);
+      color: var(--text-main);
+      box-shadow: var(--tab-active-shadow);
+}
+
+.candle-guide .seg-tab-btn.active.up { color: var(--up-text);
+}
+
+.candle-guide .seg-tab-btn.active.down { color: var(--down-text);
+}
+
+.candle-guide .seg-tab-btn.active.warn { color: var(--warn-text);
+}
+
+.candle-guide .seg-tab-btn.active.ok { color: var(--ok-text);
+}
+
+.candle-guide .step-btn-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin: 0 0 11px;
+}
+
+.candle-guide .step-jump-btn {
+      min-height: 46px;
+      padding: 6px 5px;
+      border-radius: 13px;
+      border: 1.5px solid var(--btn-sec-border);
+      background-color: var(--btn-sec-bg);
+      color: var(--btn-sec-text);
+      font-size: 12.6px;
+      font-weight: 800;
+      line-height: 1.28;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+}
+
+@media (min-width: 480px) {
+.candle-guide .step-jump-btn { font-size: 13.5px; padding: 6px 8px;
+}
+}
+
+.candle-guide .step-jump-btn.active-up { background-color: var(--up-bg); border-color: var(--up-border); color: var(--up-text);
+}
+
+.candle-guide .step-jump-btn.active-down { background-color: var(--down-bg); border-color: var(--down-border); color: var(--down-text);
+}
+
+.candle-guide .step-jump-btn.active-warn { background-color: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text);
+}
+
+.candle-guide .step-jump-btn.active-ok { background-color: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text);
+}
+
+.candle-guide .legend-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 7px 14px;
+      padding: 8px 12px;
+      border-radius: 14px;
+      background-color: var(--bg-sub);
+      border: 1px solid var(--border-main);
+      margin-bottom: 11px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-main);
+}
+
+.candle-guide .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+}
+
+.candle-guide .legend-box {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+}
+
+.candle-guide .legend-line {
+      display: inline-block;
+      width: 16px;
+      height: 3.5px;
+      border-radius: 99px;
+}
+
+.candle-guide .legend-dash {
+      display: inline-block;
+      width: 16px;
+      height: 0;
+      border-top: 2.5px dashed;
+}
+
+.candle-guide .charts-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+}
+
+.candle-guide .chart-card {
+      background-color: var(--bg-chart);
+      border: 1.5px solid var(--border-main);
+      border-radius: 18px;
+      overflow: hidden;
+      transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+.candle-guide .chart-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 13px;
+      border-bottom: 1px solid var(--border-soft);
+}
+
+.candle-guide .chart-card-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 14.5px;
+      font-weight: 800;
+      color: var(--text-main);
+}
+
+.candle-guide .chart-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+}
+
+.candle-guide .chart-pill-tag {
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      font-size: 12px;
+      font-weight: 800;
+      white-space: nowrap;
+}
+
+.candle-guide .canvas-box {
+      width: 100%;
+      position: relative;
+}
+
+.candle-guide .canvas-box.h-compare { height: 196px;
+}
+
+.candle-guide .canvas-box.h-compare-vol { height: 214px;
+}
+
+.candle-guide .canvas-box.h-single { height: 278px;
+}
+
+.candle-guide .canvas-box.h-tall { height: 306px;
+}
+
+@media (min-width: 500px) {
+.candle-guide .canvas-box.h-compare { height: 206px;
+}
+
+.candle-guide .canvas-box.h-compare-vol { height: 226px;
+}
+
+.candle-guide .canvas-box.h-single { height: 294px;
+}
+
+.candle-guide .canvas-box.h-tall { height: 320px;
+}
+}
+
+.candle-guide canvas.chart-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+}
+
+.candle-guide .playback-bar {
+      display: grid;
+      gap: 7px;
+      margin-top: 11px;
+}
+
+.candle-guide .playback-bar.cols-2 { grid-template-columns: repeat(2, 1fr);
+}
+
+.candle-guide .playback-bar.cols-3 { grid-template-columns: repeat(3, 1fr);
+}
+
+.candle-guide .ctrl-btn {
+      min-height: 45px;
+      padding: 0 10px;
+      border-radius: 13px;
+      font-size: 14px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+}
+
+.candle-guide .ctrl-btn.primary {
+      background-color: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+}
+
+.candle-guide .ctrl-btn.primary:hover { background-color: var(--btn-primary-hover);
+}
+
+.candle-guide .ctrl-btn.secondary {
+      background-color: var(--btn-sec-bg);
+      border: 1.5px solid var(--btn-sec-border);
+      color: var(--btn-sec-text);
+}
+
+.candle-guide .ctrl-btn.secondary:hover { background-color: var(--btn-sec-hover);
+}
+
+.candle-guide .ctrl-btn.warn {
+      background-color: var(--warn-bg);
+      border: 1.5px solid var(--warn-border);
+      color: var(--warn-text);
+}
+
+.candle-guide .ctrl-btn.warn-active {
+      background-color: #F59E0B;
+      border: 1.5px solid #D97706;
+      color: #0F172A;
+}
+
+.candle-guide .ctrl-btn.paused-state {
+      background-color: var(--up-bg);
+      border: 1.5px solid var(--up-border);
+      color: var(--up-text);
+}
+
+.candle-guide .tip-box {
+      margin-top: 12px;
+      padding: 13px 15px;
+      border-radius: 16px;
+      border: 1.5px solid var(--border-main);
+      background-color: var(--bg-sub);
+      font-size: 15px;
+      line-height: 1.62;
+      color: var(--text-sub);
+}
+
+.candle-guide .tip-box.tint-up { background-color: var(--up-bg); border-color: var(--up-border);
+}
+
+.candle-guide .tip-box.tint-down { background-color: var(--down-bg); border-color: var(--down-border);
+}
+
+.candle-guide .tip-box.tint-warn { background-color: var(--warn-bg); border-color: var(--warn-border);
+}
+
+.candle-guide .tip-box.tint-ok { background-color: var(--ok-bg); border-color: var(--ok-border);
+}
+
+.candle-guide .tip-title {
+      font-weight: 800;
+      margin-bottom: 4px;
+      color: var(--text-main);
+}
+
+.candle-guide .tip-box.tint-up .tip-title { color: var(--up-text);
+}
+
+.candle-guide .tip-box.tint-down .tip-title { color: var(--down-text);
+}
+
+.candle-guide .tip-box.tint-warn .tip-title { color: var(--warn-text);
+}
+
+.candle-guide .tip-box.tint-ok .tip-title { color: var(--ok-text);
+}
+
+.candle-guide .quiz-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+}
+
+.candle-guide .quiz-status-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+}
+
+.candle-guide .quiz-score-label {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--text-muted);
+}
+
+.candle-guide .quiz-score-label.done { color: var(--ok-text);
+}
+
+.candle-guide .btn-reset-quiz {
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 11px;
+      border: 1.5px solid var(--btn-sec-border);
+      background-color: var(--btn-sec-bg);
+      color: var(--btn-sec-text);
+      font-size: 13.5px;
+      font-weight: 800;
+}
+
+.candle-guide .quiz-card {
+      background-color: var(--bg-chart);
+      border: 1.5px solid var(--border-main);
+      border-radius: 18px;
+      padding: 14px;
+      margin-top: 13px;
+}
+
+.candle-guide .quiz-q-text {
+      font-size: 15.8px;
+      font-weight: 800;
+      line-height: 1.48;
+      color: var(--text-main);
+      margin-bottom: 11px;
+}
+
+.candle-guide .quiz-svg-box {
+      width: 100%;
+      border-radius: 14px;
+      border: 1px solid var(--border-main);
+      background-color: var(--bg-card);
+      overflow: hidden;
+      margin-bottom: 11px;
+}
+
+.candle-guide .quiz-svg-box svg {
+      display: block;
+      width: 100%;
+      height: auto;
+}
+
+.candle-guide .quiz-options {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+}
+
+.candle-guide .quiz-opt-btn {
+      width: 100%;
+      min-height: 50px;
+      padding: 10px 13px;
+      border-radius: 14px;
+      border: 2px solid var(--btn-sec-border);
+      background-color: var(--btn-sec-bg);
+      color: var(--btn-sec-text);
+      font-size: 15px;
+      font-weight: 700;
+      text-align: left;
+      line-height: 1.45;
+}
+
+.candle-guide .quiz-opt-btn:hover { background-color: var(--btn-sec-hover);
+}
+
+.candle-guide .quiz-opt-btn.correct { background-color: var(--ok-bg); border-color: #10B981; color: var(--ok-text);
+}
+
+.candle-guide .quiz-opt-btn.wrong { background-color: var(--up-bg); border-color: #E53935; color: var(--up-text);
+}
+
+.candle-guide .quiz-opt-btn.reveal-correct { border-color: #10B981;
+}
+
+.candle-guide .quiz-feedback {
+      margin-top: 10px;
+      padding: 12px 13px;
+      border-radius: 13px;
+      border: 1.5px solid transparent;
+      font-size: 15px;
+      line-height: 1.58;
+}
+
+.candle-guide .summary-card {
+      margin-top: 15px;
+      background-color: var(--summary-bg);
+      border: 1.5px solid var(--summary-border);
+      color: var(--summary-text);
+      border-radius: 20px;
+      padding: 17px 15px;
+}
+
+.candle-guide .summary-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 17px;
+      font-weight: 800;
+      color: #FFFFFF;
+      margin-bottom: 11px;
+}
+
+.candle-guide .summary-check-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background-color: #F59E0B;
+      color: #0F172A;
+      font-size: 14px;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+}
+
+.candle-guide .summary-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 15px;
+      line-height: 1.58;
+}
+
+.candle-guide .summary-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+}
+
+.candle-guide .summary-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background-color: var(--summary-num-bg);
+      color: #FFFFFF;
+      font-size: 12.5px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+}
+
+.candle-guide .popup-footer {
+      background-color: var(--bg-footer);
+      border-top: 1px solid var(--border-main);
+      padding: 12px 16px 14px;
+      transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+@media (min-width: 540px) {
+.candle-guide .popup-footer { padding: 13px 20px 15px;
+}
+}
+
+.candle-guide .footer-dots {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      margin-bottom: 10px;
+}
+
+.candle-guide .page-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background-color: var(--dot-idle);
+      transition: width 0.22s ease, background-color 0.22s ease;
+}
+
+.candle-guide .page-dot.active {
+      width: 24px;
+      background-color: var(--dot-active);
+}
+
+.candle-guide .footer-nav-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+}
+
+.candle-guide .nav-btn {
+      min-height: 52px;
+      border-radius: 16px;
+      font-size: 16px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 0 14px;
+}
+
+.candle-guide .nav-btn.prev {
+      flex: 1;
+      background-color: var(--btn-sec-bg);
+      border: 2px solid var(--btn-sec-border);
+      color: var(--btn-sec-text);
+}
+
+.candle-guide .nav-btn.prev:hover:not(:disabled) { background-color: var(--btn-sec-hover);
+}
+
+.candle-guide .nav-btn.next {
+      flex: 1.35;
+      background-color: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+}
+
+.candle-guide .nav-btn.next:hover { background-color: var(--btn-primary-hover);
+}
+
+.candle-guide .footer-hint {
+      text-align: center;
+      font-size: 12.8px;
+      color: var(--text-muted);
+      margin-top: 8px;
+      font-weight: 500;
+}
