@@ -1,7 +1,7 @@
 import type { StockMaster } from "@/types";
 
 /**
- * Phase 1 시드 종목 30개 (supabase/seed.sql 과 동일한 목록).
+ * 데모 모드(Supabase 미설정) 기본 종목 30개 (supabase/seed.sql 과 동일한 목록).
  * Supabase 미설정(데모 모드)일 때 인메모리 stock_master 로 사용됩니다.
  * corp_code 는 Phase 2 의 Open DART corpCode.xml 매핑에서 채웁니다.
  */

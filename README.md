@@ -1,8 +1,8 @@
 # 📈 주식 도우미 (stock-helper)
 
-국내 주식(코스피·코스닥) 단기 매매용 **3초 요약 → 클릭 시 상세** 대시보드입니다. 전체 명세는 `SPEC.md`(작업지시서)를 따릅니다.
+국내 주식(코스피·코스닥) 단기 매매용 **3초 요약 → 클릭 시 상세** 대시보드입니다. 전체 명세는 `SPEC.md`(Phase 1~4)와 `SPEC_EXTENSION.md`(Phase 5~7 확장)를 따릅니다.
 
-## 현재 단계: Phase 4 (전체 완료)
+## 현재 단계: Phase 5 (확장 1단계)
 
 | 단계 | 구현 내용 |
 | --- | --- |
@@ -10,6 +10,7 @@
 | **Phase 2** | DART corpCode 매핑(`npm run seed:dart`), `[이슈·뉴스]`(구글 뉴스 RSS + DART 7일 공시 + Gemini 요약, 10분 캐시, 기사 읽기 모드), `[재무 체크]`(CFS→OFS 폴백 + 코드 신호등 + Gemini 2줄 해설, 14일 캐시) |
 | **Phase 3** | `[시장 히트맵]`(ECharts 트리맵, 거래대금/시총 토글, 900px 미만 섹터 축약), `[오늘 돈 몰리는 곳]`, `[차트 분석]`(Lightweight Charts v5 + 4종 프리셋 + 1줄 해설, LLM 미사용) |
 | **Phase 4** | 아침 1분 브리핑 배치(GitHub Actions 평일 08:15 KST), 상단 브리핑 바 실데이터, PWA(홈 화면 추가), Vercel 배포 |
+| **Phase 5** | 관심종목·상세 헤더 현재가, KIND 업종 기반 섹터 자동 분류 + `seed_sectors.sql`, AI 라우트 PIN 확인·요청 제한, `/api/health/keys` 관리자 잠금, 영문 섞인 종목코드(예: `0004V0`) 지원 |
 
 ## 실행
 
@@ -43,9 +44,9 @@ npm run dev                  # http://localhost:3000
 | GET | `/api/watchlist` | 내 관심종목 (헤더 `x-user-pin-hash` 필수) |
 | POST | `/api/watchlist` body `{ "stock_code": "005930" }` | 추가 (중복 409, 15개 초과 409) |
 | DELETE | `/api/watchlist?code=005930` | 삭제 |
-
-| GET | `/api/stocks/005930/issue?force=false` | 뉴스·공시 요약 (10분 캐시, `force=true`로 새로고침) |
-| GET | `/api/stocks/005930/financials?force=false` | 재무 신호등·표·2줄 해설 (14일 캐시) |
+| GET | `/api/stocks/quotes?codes=005930,000660` | 현재가·등락률 (최대 15개, 히트맵 스냅샷 → 없으면 네이버 개별 시세 90초 캐시) |
+| GET | `/api/stocks/005930/issue?force=false` | 뉴스·공시 요약 (10분 캐시, `force=true`로 새로고침 — PIN 헤더 필요) |
+| GET | `/api/stocks/005930/financials?force=false` | 재무 신호등·표·2줄 해설 (14일 캐시, `force=true`는 PIN 헤더 필요) |
 | GET | `/api/news/read?url=기사주소` | 읽기 모드 본문 추출 (저장·캐시 안 함) |
 | GET | `/api/briefing/today` | 가장 최근 아침 브리핑 1건 + `briefing_date`·`is_today` (비어 있으면 빈 상태 안내) |
 
@@ -70,7 +71,7 @@ npm run seed:dart -- --corp-file=C:\path\corpCode.zip   # DART 다운로드가 �
 ```
 - corpCode 다운로드에 성공하면 `.cache/corpCode.zip`에 보관하고, 다음에 다운로드가 막히면(ECONNRESET 등) 이 파일로 자동 진행해요.
 - 외부 요청은 corpCode.xml 1번 + KIND 상장법인목록 2번(코스피·코스닥)뿐이고, 모두 15초 타임아웃이 걸려 있어요. 기업개황 API 반복 호출은 하지 않습니다.
-- `custom_sector`는 upsert 컬럼에 넣지 않으므로 `seed.sql`로 지정한 섹터가 `'기타'`로 덮이지 않습니다. 새로 추가되는 종목만 기본값 `'기타'`가 됩니다.
+- `custom_sector` 보존 규칙(Phase 5): 기존 값이 `'기타'`가 아니면(직접 넣었거나 `seed.sql`·`seed_sectors.sql`로 맞춘 값) 그대로 둡니다. `'기타'`이거나 새 종목일 때만 KIND **업종·주요제품**으로 자동 분류해 넣습니다(`mapKindIndustryToSector`, 13개 섹터).
 - `stock_name`은 KIND 회사명(예: SK하이닉스)으로 맞춰집니다.
 - KIND 다운로드가 실패하면 자동으로 `--no-market` 방식으로 바뀌어요. 기존 행은 원래 시장 값을 유지하고 새 종목만 `'UNKNOWN'`으로 들어가며, 이때는 `supabase/migrations/002_market_unknown.sql`을 먼저 한 번 실행해야 해요. 다음에 정상 실행하면 코스피·코스닥으로 고쳐집니다.
 - 매핑을 아직 안 돌렸거나 데모 모드여도, 종목을 열 때 corpCode.xml로 고유번호를 찾아 채웁니다.
@@ -120,11 +121,11 @@ supabase/
 | --- | --- | --- |
 | GET | `/api/heatmap?market=ALL\|KOSPI\|KOSDAQ&force=false` | 상위 100종목 + 섹터 요약 + 거래대금 순위 (`heatmap_cache` 2분) |
 | GET | `/api/stocks/005930/chart?preset=ma\|sr\|bb\|candle\|none` | 최근 6개월 일봉 + 프리셋 오버레이 + 항목별 해설 (서버 메모리 5분) |
-| GET | `/api/stocks/005930/chart/ai` | AI 쉬운 해설 3줄 (버튼을 눌렀을 때만, 같은 일봉 기준 30분 보관) |
+| GET | `/api/stocks/005930/chart/ai` | AI 쉬운 해설 3줄 (같은 일봉 기준 30분 보관, PIN 헤더 필요) |
 
 - **요청 수:** 히트맵은 네이버 금융 시장 목록만 씁니다 — 코스피·코스닥 × (시가총액 상위 100, 거래 상위 100) = **한 번에 4회**. 받은 목록으로 전체·코스피·코스닥 결과를 모두 만들어 저장하므로 필터를 바꿔도 다시 받지 않아요. `force=true`도 30초 안에는 다시 받지 않습니다. 일봉은 종목당 네이버 1회(실패 시 Yahoo `.KS`/`.KQ`).
 - 모든 외부 요청은 10초 타임아웃. 시세가 실패하면 마지막 정상 결과를 "이전 시세" 안내와 함께 보여주고, 처음부터 실패하면 503 + 한국어 안내.
-- 섹터는 `stock_master.custom_sector`로 붙이며 미등록·미지정 종목은 `기타`. 상위 종목의 섹터를 `seed.sql` 방식으로 지정해 두면 히트맵이 더 잘 나뉩니다.
+- 섹터는 `stock_master.custom_sector`로 붙이며 미등록 종목은 `기타`. `npm run seed:dart`가 KIND 업종으로 자동 분류하고, 거래대금 상위 대표 종목은 `supabase/seed_sectors.sql`로 정확히 맞춥니다.
 - 이동평균·볼린저·지지저항·매물대·캔들 패턴·1줄 해설은 `src/lib/analysis/`의 TypeScript 코드로만 계산합니다(Gemini 호출 없음).
 - **AI 쉬운 해설:** 4가지 프리셋의 계산 결과를 사실 문장으로 만들어 Gemini에 넘기고, 쉬운 말 3줄로 풀어 쓰게 합니다. 해설에 사실 문장에 없는 숫자가 나오면 버리고 다시 요청하며, 예측·매매 추천은 하지 않도록 지시합니다. `GEMINI_API_KEY`가 없으면 안내만 보여요.
 
@@ -162,7 +163,7 @@ npm run briefing:generate                # 실제 저장 → 새로고침하면 
 
 ### ③ Vercel 배포
 1. [vercel.com](https://vercel.com) → **Add New → Project** → 이 GitHub 저장소 Import (Framework: Next.js, 설정 그대로)
-2. **Environment Variables**에 `.env.local`과 같은 값 등록: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENDART_API_KEY`, `GEMINI_API_KEY`(선택 `GEMINI_API_KEY_2`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`)
+2. **Environment Variables**에 `.env.local`과 같은 값 등록: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENDART_API_KEY`, `GEMINI_API_KEY`(선택 `GEMINI_API_KEY_2`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`), `ADMIN_HEALTH_SECRET`(키 확인 페이지용)
 3. **Deploy** → 이후 main에 push할 때마다 자동 배포. 환경 변수를 바꾸면 Deployments에서 **Redeploy** 해야 반영됩니다.
 - 모든 API Route는 `dynamic = "force-dynamic"` + `Cache-Control: no-store`라 빌드 때 미리 렌더링되지 않고, Gemini를 부르는 Route는 `maxDuration` 60초입니다(Vercel Hobby 한도 안).
 
@@ -178,3 +179,24 @@ npm run briefing:generate                # 실제 저장 → 새로고침하면 
 2. [resend.com](https://resend.com) 가입 → API Keys → 키 발급
 3. Vercel 환경 변수에 `RESEND_API_KEY`, `FEEDBACK_TO_EMAIL`(Resend 가입 이메일) 추가 → Redeploy
 - 받는 주소는 공개 저장소에 남지 않도록 환경 변수로만 둡니다. 같은 IP는 10분에 5번까지 보낼 수 있어요.
+
+## Phase 5: 현재가 / 섹터 정리 / 최소 보안
+### 현재가
+- `[내 관심종목]` 각 줄 오른쪽과 상세 화면 종목명 옆에 현재가(콤마)와 등락률이 나옵니다.
+- 히트맵 스냅샷(`heatmap_cache`, 2분)에 있는 종목은 외부 요청 없이 그 값을 쓰고, 없는 종목만 네이버 모바일 시세로 보충합니다(동시에 5건, 10초 타임아웃, 서버 메모리 90초). 받지 못한 종목은 "시세 없음"으로만 표시돼요.
+
+### 섹터 정리
+1. `npm run seed:dart` → KIND 업종·주요제품으로 `'기타'`인 종목을 자동 분류
+2. Supabase SQL Editor에서 `supabase/seed_sectors.sql` 실행 → 대표 종목(HBM 장비, 변압기·전선, 협동로봇, 방산, 2차전지 소재, 플랫폼 등) 섹터를 손으로 확인한 값으로 고정
+- 섹터 13개: 반도체, 2차전지, 바이오, 방산·조선, 전력·로봇, 자동차, 금융·지주, 엔터·플랫폼, IT·통신, 철강·화학·소재, 건설·기계, 유통·소비재, 기타
+
+### 최소 보안
+- Gemini를 부르는 요청(`/api/news/summary`, `/api/stocks/[code]/chart/ai`, `issue?force=true`, `financials?force=true`)은 올바른 형식의 `x-user-pin-hash` 헤더가 있어야 하고, 같은 IP는 10분에 30번까지만 받습니다(`src/lib/net/rateLimit.ts`, 문의 버튼 제한도 같은 유틸).
+- `/api/health/keys`는 관리자 전용입니다. 헤더 `x-admin-secret`이 `ADMIN_HEALTH_SECRET`과 같을 때만 열리고, 아니면 404예요. 개발 서버에서 `localhost`로 열 때는 헤더 없이 열립니다. 응답에는 키 값·앞부분·길이 없이 들어 있는지와 Google 확인 결과만 나옵니다.
+
+```powershell
+curl.exe -H "x-admin-secret: 내비밀값" https://내도메인/api/health/keys
+```
+
+### 영문 섞인 종목코드
+2024년 이후 신규 상장 종목은 `0004V0`처럼 영문이 섞인 코드를 받습니다. 종목코드 검사는 모두 `/^[0-9A-Z]{6}$/`(대문자로 맞춘 뒤)로 통일했어요(`src/lib/stockCode.ts`).

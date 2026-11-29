@@ -5,6 +5,8 @@ import { marketLabel } from "@/types";
 import { KeyRound, Search, X } from "lucide-react";
 import { useApp } from "@/components/layout/AppProvider";
 import { StockAvatar } from "@/components/ui/StockAvatar";
+import { QuoteCell } from "@/components/ui/QuoteCell";
+import { useQuotes } from "@/lib/client/useQuotes";
 
 export function WatchlistView() {
   const {
@@ -20,6 +22,7 @@ export function WatchlistView() {
     pendingCodes,
     openPinModal,
   } = useApp();
+  const { quotes, loading: quotesLoading } = useQuotes(pinHash ? watchlist.map((w) => w.stock_code) : []);
 
   if (!pinHash) {
     return (
@@ -124,10 +127,7 @@ export function WatchlistView() {
                     {marketLabel(w.market)} · {w.custom_sector}
                   </span>
                 </span>
-                <span className="shrink-0 text-right">
-                  <span className="block text-base font-semibold text-muted tabular-nums">—</span>
-                  <span className="block text-xs text-muted">시세 준비 중</span>
-                </span>
+                <QuoteCell quote={quotes[w.stock_code]} loading={quotesLoading} />
               </button>
               <button
                 type="button"

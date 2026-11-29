@@ -1,5 +1,6 @@
 import "server-only";
 import type { MarketSnapshotItem, OhlcvBar } from "@/types";
+import { STOCK_CODE_RE, normalizeStockCode } from "@/lib/stockCode";
 
 /**
  * [Phase 3] 시세 데이터 어댑터
@@ -130,9 +131,9 @@ export function parseNaverMarketValue(json: unknown, market: ListMarket): Market
   if (!Array.isArray(stocks)) throw new MarketDataError("네이버 금융 시가총액 목록 형식이 바뀌었어요.");
   const out: MarketSnapshotItem[] = [];
   for (const s of stocks) {
-    const code = String(s.itemCode ?? "");
+    const code = normalizeStockCode(String(s.itemCode ?? ""));
     const name = String(s.stockName ?? "").trim();
-    if (!/^\d{6}$/.test(code) || !name) continue;
+    if (!STOCK_CODE_RE.test(code) || !name) continue;
     if (s.stockEndType && s.stockEndType !== "stock") continue;
     if (!isPlainStock(name)) continue;
     const tvHangeul = parseHangeulKrw(s.accumulatedTradingValueKrwHangeul);
@@ -178,10 +179,10 @@ export function parseNaverQuantHtml(html: string, market: ListMarket): MarketSna
 
   const out: MarketSnapshotItem[] = [];
   for (const row of table.split(/<tr[\s>]/i)) {
-    const code = row.match(/code=(\d{6})/)?.[1];
+    const code = row.match(/code=([0-9A-Za-z]{6})(?![0-9A-Za-z])/)?.[1]?.toUpperCase();
     if (!code) continue;
     const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTags(m[1]));
-    const name = row.match(/<a[^>]*code=\d{6}[^>]*>([\s\S]*?)<\/a>/i)?.[1];
+    const name = row.match(/<a[^>]*code=[0-9A-Za-z]{6}[^>]*>([\s\S]*?)<\/a>/i)?.[1];
     if (!name || cells.length <= Math.max(iPrice, iRate, iTv, iCap)) continue;
     const stockName = stripTags(name);
     if (!isPlainStock(stockName)) continue;
@@ -423,4 +424,41 @@ export async function fetchDailyBars(code: string, market: string): Promise<Dail
   }
   const yahooReason = lastErr instanceof MarketDataError ? lastErr.message : "Yahoo Finance에도 일봉이 없어요.";
   throw new MarketDataError(`일봉 시세를 받아오지 못했어요. ${naverReason} ${yahooReason}`.trim(), { cause: lastErr });
+}
+
+// ─────────────────────────────────────────────────────────────
+// [Phase 5] 종목 1개 현재가: 네이버 모바일 basic (히트맵 스냅샷에 없는 관심종목 보충용)
+// ─────────────────────────────────────────────────────────────
+
+export interface BasicQuote {
+  stock_code: string;
+  price: number;
+  change_pct: number;
+}
+
+/** m.stock.naver.com/api/stock/{code}/basic JSON → 현재가·등락률 (형식이 다르면 null) */
+export function parseNaverBasic(json: unknown, code: string): BasicQuote | null {
+  const s = json as NaverMobileStock | null;
+  if (!s || typeof s !== "object") return null;
+  const price = parseNum(s.closePrice);
+  const change = signedRatio(s.fluctuationsRatio, s.compareToPreviousPrice);
+  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(change)) return null;
+  const itemCode = normalizeStockCode(String(s.itemCode ?? code));
+  return { stock_code: itemCode || code, price, change_pct: change };
+}
+
+/** 종목 1개 현재가 (요청 1회, 10초 타임아웃). 실패 시 MarketDataError */
+export async function fetchNaverQuote(code: string): Promise<BasicQuote> {
+  const text = await getText("네이버 금융", `https://m.stock.naver.com/api/stock/${encodeURIComponent(code)}/basic`, {
+    referer: "https://m.stock.naver.com/",
+  });
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (err) {
+    throw new MarketDataError("네이버 금융 시세를 읽지 못했어요.", { cause: err });
+  }
+  const q = parseNaverBasic(json, code);
+  if (!q) throw new MarketDataError("네이버 금융 시세 형식이 달라요.");
+  return q;
 }

@@ -1,29 +1,7 @@
-import type { ReactNode } from "react";
-import { Hourglass } from "lucide-react";
-
-/** Phase 2~4 플레이스홀더 안내 */
-export function PhaseNotice({
-  phase,
-  title,
-  children,
-}: {
-  phase: 2 | 3 | 4;
-  title: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex gap-4 rounded-2xl bg-surface-2 p-5">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface text-muted shadow-card">
-        <Hourglass className="size-5" aria-hidden />
-      </span>
-      <div className="min-w-0">
-        <p className="mb-0.5 text-sm font-semibold text-muted">Phase {phase}에서 열려요</p>
-        <h3 className="mb-1.5 text-lg font-bold">{title}</h3>
-        {children && <div className="space-y-1 text-base leading-relaxed text-muted">{children}</div>}
-      </div>
-    </div>
-  );
-}
+/**
+ * 공용 로딩 스켈레톤.
+ * (예전 Phase 2~4 자리 안내 PhaseNotice 는 모든 기능이 들어와 지웠어요. 파일 이름만 그대로 둡니다.)
+ */
 
 /** 데이터 자리 표시용 스켈레톤 줄 */
 export function SkeletonLines({ rows = 3 }: { rows?: number }) {

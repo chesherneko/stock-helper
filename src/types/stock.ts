@@ -15,6 +15,10 @@ export const SECTORS = [
   "자동차",
   "금융·지주",
   "엔터·플랫폼",
+  "IT·통신",
+  "철강·화학·소재",
+  "건설·기계",
+  "유통·소비재",
   "기타",
 ] as const;
 export type Sector = (typeof SECTORS)[number];

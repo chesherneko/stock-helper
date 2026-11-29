@@ -13,7 +13,7 @@ type MainTab = "heatmap" | "watchlist" | "leading";
 
 export function MainTabs() {
   const { watchlist } = useApp();
-  // Phase 1 에서 실제로 동작하는 탭은 관심종목이므로 기본값으로 둡니다. (Phase 3 이후 히트맵 기본값 검토)
+  // 처음 열면 늘 보던 [내 관심종목]부터 보여 줍니다 (히트맵·돈 몰리는 곳은 탭으로 이동).
   const [tab, setTab] = useState<MainTab>("watchlist");
   const ic = "size-[1.1rem]";
 

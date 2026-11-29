@@ -44,7 +44,7 @@ export function memDb(): MemoryDb {
       heatmapCache: new Map(),
     };
   }
-  // Phase 1 때 만들어진 객체(핫 리로드)에도 캐시 맵을 보충
+  // 예전 버전에서 만들어진 객체(핫 리로드)에도 캐시 맵을 보충
   g.__stockHelperMemDb.issueCache ??= new Map();
   g.__stockHelperMemDb.financialCache ??= new Map();
   g.__stockHelperMemDb.heatmapCache ??= new Map();

@@ -49,3 +49,22 @@ export interface HeatmapResponse extends HeatmapPayload {
   expires_at: string | null;
   notices: string[];
 }
+
+/** [Phase 5] 관심종목·상세 헤더용 현재가 (금액 단위: 원) */
+export interface StockQuote {
+  stock_code: string;
+  price: number;
+  change_pct: number;
+  /** 히트맵 스냅샷에서 온 경우만 있음 (네이버 개별 시세에는 거래대금이 없음) */
+  trading_value: number | null;
+  source: "heatmap" | "naver";
+  /** 이 값을 받은 시각 (ISO) */
+  as_of: string;
+}
+
+export interface QuotesResponse {
+  /** 요청한 종목코드 → 시세. 받지 못한 종목은 null */
+  quotes: Record<string, StockQuote | null>;
+  notices: string[];
+  updated_at: string;
+}

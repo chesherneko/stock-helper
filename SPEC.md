@@ -27,7 +27,8 @@
 | **히트맵 시각화** | Apache ECharts (`echarts`) | 트리맵(Treemap), 섹터 드릴다운 지원 |
 | **종목 차트** | TradingView Lightweight Charts | 일봉 캔들, 수평선, 마커, 지표선 렌더링 |
 | **AI 요약** | Gemini API (Structured JSON Output) | 뉴스·공시·재무 쉬운 한글 요약 |
-| **데이터 소스** | Open DART API, 네이버 뉴스 API, KRX/Yahoo Finance 시세 어댑터 | 데이터 수집부는 교체 가능하도록 어댑터 패턴으로 추상화 |
+| **데이터 소스** | Open DART API, 구글 뉴스 RSS, 네이버 금융·Yahoo Finance 시세, KRX KIND 상장법인목록 | 데이터 수집부는 교체 가능하도록 어댑터 패턴으로 추상화 (네이버 뉴스 검색 API는 결과를 AI에 넣는 것을 약관으로 막아 쓰지 않음) |
+| **문의 메일** | Resend | 상단 [문의] 버튼 → 관리자 메일 + Supabase `feedback` 보관 |
 
 ---
 
@@ -74,13 +75,13 @@
   - 면적 기준 토글: **`거래대금 기준`(기본값)** vs `시가총액 기준`.
   - 시장 필터: `전체` / `코스피` / `코스닥`.
 - **색상 스케일:** 국내 표준 발산형(진한 파랑 → 회색 → 진한 빨강). 코스피 `±5%`, 코스닥 `±10%`를 색상 포화 기준으로 적용.
-- **섹터 분류:** `stock_master.custom_sector` 기준 한국형 테마 섹터(`반도체`, `2차전지`, `바이오`, `방산·조선`, `전력·로봇`, `자동차`, `금융·지주`, `엔터·플랫폼`, `기타`)로 그룹화.
+- **섹터 분류:** `stock_master.custom_sector` 기준 한국형 테마 섹터(`반도체`, `2차전지`, `바이오`, `방산·조선`, `전력·로봇`, `자동차`, `금융·지주`, `엔터·플랫폼`, `IT·통신`, `철강·화학·소재`, `건설·기계`, `유통·소비재`, `기타`)로 그룹화. KIND 업종으로 자동 분류하고 대표 종목은 `supabase/seed_sectors.sql`로 고정 (Phase 5).
 - **인터랙션:** 타일 호버 시 등락률·거래대금 툴팁, **타일 클릭 시 우측 상세 패널에 해당 종목 즉시 로드**.
 - **캐싱:** 장중 `1~3분` TTL 캐싱 + 수동 새로고침 지원.
 
 ### 기능 4. 종목 변동 원인 요약 ("이 종목 왜 움직여?" — `[이슈·뉴스]` 탭)
 - **캐싱 정책:** Supabase `stock_issue_cache`에서 `5~10분` 이내 분석 결과가 있으면 즉시 반환. 만료되었거나 `force=true` 요청 시에만 외부 API 및 LLM 재호출.
-- **데이터 수집:** 최근 24시간 네이버 뉴스 검색 결과(상위 8~10건) + 최근 7일 Open DART 공시 목록(`list.json`).
+- **데이터 수집:** 최근 24시간 구글 뉴스 RSS 검색 결과(상위 8~10건) + 최근 7일 Open DART 공시 목록(`list.json`).
 - **AI 출력 JSON 규격:**
   - `sentiment_badge`: `"POSITIVE" | "DANGER" | "NEUTRAL"`
   - `one_line_summary`: 40자 이내 핵심 변동 원인
@@ -175,9 +176,16 @@ CREATE TABLE heatmap_cache (
 | `GET /api/heatmap?market=ALL` | 거래대금·시총 상위 100종목 히트맵 데이터 | 1~3분 캐시 |
 | `GET /api/stocks/search?q=키워드` | 종목명/종목코드 자동완성 검색 | `stock_master` 조회 |
 | `GET/POST/DELETE /api/watchlist` | 헤더 `x-user-pin-hash` 기반 관심종목 CRUD | 실시간 DB |
-| `GET /api/stocks/[code]/issue?force=false` | 네이버 뉴스 + DART 공시 + Gemini 요약 | 5~10분 캐시 |
-| `GET /api/stocks/[code]/financials` | Open DART 재무제표 + 3초 신호등 + AI 2줄 해설 | 7~30일 캐시 |
+| `GET /api/stocks/quotes?codes=…` | 관심종목·상세 헤더 현재가 (최대 15개, Phase 5) | 히트맵 스냅샷 → 개별 시세 90초 |
+| `GET /api/stocks/[code]/issue?force=false` | 구글 뉴스 RSS + DART 공시 + Gemini 요약 (`force=true`는 PIN 헤더 필요) | 5~10분 캐시 |
+| `GET /api/stocks/[code]/financials` | Open DART 재무제표 + 3초 신호등 + AI 2줄 해설 (`force=true`는 PIN 헤더 필요) | 7~30일 캐시 |
 | `GET /api/stocks/[code]/chart?preset=ma` | 최근 6개월 일봉 OHLCV + 선택 프리셋 계산 결과 | 5분 캐시 |
+| `GET /api/stocks/[code]/chart/ai` | 차트 AI 쉬운 해설 3줄 (PIN 헤더 필요) | 30분 |
+| `GET /api/news/read?url=` · `GET /api/news/summary?url=` | 기사 읽기 모드 · 기사 1건 AI 요약 (요약은 PIN 헤더 필요) | 저장 안 함 |
+| `POST /api/feedback` | [문의] 글 → Resend 메일 + `feedback` 테이블 | IP당 10분 5회 |
+| `GET /api/health/keys` | 키 설정 확인 (헤더 `x-admin-secret` = `ADMIN_HEALTH_SECRET` 일 때만, 아니면 404) | 1분 |
+
+> 종목코드는 `/^[0-9A-Z]{6}$/`(대문자 정규화) — 영문이 섞인 신규 코드(예: `0004V0`) 포함. Gemini 를 부르는 요청은 IP·라우트별 10분 30회로 제한 (Phase 5).
 
 ---
 
@@ -204,7 +212,7 @@ src/
 │   └── detail/        # DetailPanel, DetailDrawer, IssueTab, FinancialTab, ChartTab
 ├── lib/
 │   ├── supabase/      # server.ts, client.ts
-│   ├── adapters/      # marketData.ts, opendart.ts, naverNews.ts, gemini.ts
+│   ├── adapters/      # marketData.ts, opendart.ts, googleNews.ts, krxKind.ts, gemini.ts
 │   └── analysis/      # financialSignal.ts, chartIndicators.ts, supportResistance.ts, candlePatterns.ts
 ├── types/             # 도메인 공용 TypeScript 타입
 supabase/
@@ -225,16 +233,23 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
 
 OPENDART_API_KEY=
-NAVER_CLIENT_ID=
-NAVER_CLIENT_SECRET=
 GEMINI_API_KEY=
+# 선택: GEMINI_API_KEY_2 ~ _5, GEMINI_MODEL, GEMINI_FALLBACK_MODEL
+
+RESEND_API_KEY=
+FEEDBACK_TO_EMAIL=
+
+ADMIN_HEALTH_SECRET=
 ```
+
+뉴스는 구글 뉴스 RSS 라 키가 필요 없습니다. 전체 목록과 설명은 `.env.example` 을 보세요.
 
 ---
 
 ## 9. 단계별 개발 계획 (Phase 1 ~ 4)
 
 - **Phase 1:** 프로젝트 초기 세팅, DB 마이그레이션 및 샘플 시드, 반응형 레이아웃(2단/1단 서랍), 큰 글씨·다크모드 토글, 4자리 PIN 동기화 및 관심종목 검색·CRUD.
-- **Phase 2:** Open DART `corpCode` 매핑 + `[이슈·뉴스]`(네이버 뉴스 + DART 공시 + Gemini 요약 + 5~10분 캐시) + `[재무 체크]`(CFS→OFS 폴백 + 신호등 규칙 엔진 + 7~30일 캐시).
+- **Phase 2:** Open DART `corpCode` 매핑 + `[이슈·뉴스]`(구글 뉴스 RSS + DART 공시 + Gemini 요약 + 5~10분 캐시) + `[재무 체크]`(CFS→OFS 폴백 + 신호등 규칙 엔진 + 7~30일 캐시).
 - **Phase 3:** `[시장 히트맵]`(ECharts 트리맵, 거래대금/시총 토글, 900px 미만 섹터 축약) + `[차트 분석]`(TradingView Lightweight Charts + 4종 드롭다운 프리셋 + 1줄 자동 해설).
 - **Phase 4:** GitHub Actions 평일 08:15 아침 브리핑 배치 파이프라인 + PWA(`manifest.json`) 설정 + Vercel 배포 검증.
+- **Phase 5~7:** `SPEC_EXTENSION.md` 참고 (현재가, 섹터 정리, 최소 보안, 영문 종목코드 → 기준선·주봉 → 수급·CI).

@@ -10,12 +10,14 @@
  * 모든 외부 요청(Supabase 포함)에 15초 타임아웃을 겁니다.
  *
  * 동작
- * 1) corpCode.xml → stock_code → corp_code 맵 (6자리 숫자 종목코드만)
- * 2) KIND 코스피·코스닥 목록 → stock_code → market (EUC-KR 디코딩, 6자리 0 채움)
+ * 1) corpCode.xml → stock_code → corp_code 맵 (6자리 종목코드, 영문 대문자 섞인 코드 포함)
+ * 2) KIND 코스피·코스닥 목록 → stock_code → market · 업종 · 주요제품 (EUC-KR 디코딩, 6자리 0 채움)
  * 3) 메모리에서 6자리 stock_code 로 조인 → 현재 상장 코스피·코스닥만 500개씩 upsert
- * 4) custom_sector 는 upsert 컬럼에 아예 넣지 않음 → 기존 행의 섹터('반도체' 등)는 그대로, 새 행만 DB 기본값 '기타'
+ * 4) custom_sector 보존 규칙 (Phase 5):
+ *    - 기존 행의 섹터가 '기타'가 아닌 값(직접 넣었거나 seed_sectors.sql 로 맞춘 값)이면 그대로 둠
+ *    - 기존 섹터가 '기타'·비어 있음이거나 새 종목이면 KIND 업종·주요제품으로 자동 분류(mapKindIndustryToSector)
  * 5) KIND 다운로드가 실패하면 자동으로 --no-market 방식으로 전환:
- *    기존 행은 원래 market 을 유지하고, 새 종목만 'UNKNOWN' 으로 넣음 (002_market_unknown.sql 필요)
+ *    기존 행은 원래 market·섹터를 유지하고, 새 종목만 'UNKNOWN'·'기타' 로 넣음 (002_market_unknown.sql 필요)
  *
  * 필요한 환경 변수(.env.local): OPENDART_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
@@ -24,7 +26,7 @@ import { createClient } from "@supabase/supabase-js";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { downloadCorpCodeArchive, parseCorpCodeArchive, type CorpCodeEntry } from "../src/lib/adapters/dartCommon";
-import { fetchKindListings, type KindListing } from "../src/lib/adapters/krxKind";
+import { fetchKindListings, mapKindIndustryToSector, type KindListing } from "../src/lib/adapters/krxKind";
 
 loadEnvConfig(process.cwd());
 
@@ -45,7 +47,22 @@ interface Row {
   corp_code: string;
   stock_name: string;
   market: Market;
+  custom_sector: string;
   updated_at: string;
+}
+
+interface Existing {
+  market: Market;
+  custom_sector: string | null;
+}
+
+const AUTO_SECTOR = "기타";
+
+/** 보존 규칙: 기존 섹터가 '기타'가 아닌 값이면 그대로, 아니면 자동 분류 값 */
+function pickSector(prev: Existing | undefined, auto: string): string {
+  const cur = (prev?.custom_sector ?? "").trim();
+  if (cur && cur !== AUTO_SECTOR) return cur;
+  return auto;
 }
 
 function env(name: string): string {
@@ -142,10 +159,9 @@ async function loadKind(): Promise<Map<string, KindListing> | null> {
     return null;
   }
   try {
-    const [kospi, kosdaq] = await Promise.all([
-      fetchKindListings("KOSPI", TIMEOUT_MS),
-      fetchKindListings("KOSDAQ", TIMEOUT_MS),
-    ]);
+    // 동시에 두 개를 받으면 KIND 가 안내 페이지를 더 자주 돌려줘서 하나씩 받음 (각각 최대 4번 재시도)
+    const kospi = await fetchKindListings("KOSPI", TIMEOUT_MS);
+    const kosdaq = await fetchKindListings("KOSDAQ", TIMEOUT_MS);
     console.log(`   KIND 코스피 ${kospi.length.toLocaleString()}개 · 코스닥 ${kosdaq.length.toLocaleString()}개`);
     return new Map([...kospi, ...kosdaq].map((k) => [k.stock_code, k]));
   } catch (err) {
@@ -166,14 +182,17 @@ async function main() {
   // 1) corpCode.xml + KIND 2건 + 기존 stock_master 를 동시에
   console.log("⏬ corpCode.xml · KIND 상장법인목록 · 기존 stock_master 불러오는 중...");
   const loadExisting = async () => {
-    const existing = new Map<string, Market>();
+    const existing = new Map<string, Existing>();
     for (let from = 0; ; from += PAGE) {
       const { data, error } = await sb
         .from("stock_master")
-        .select("stock_code, market")
+        .select("stock_code, market, custom_sector")
+        .order("stock_code")
         .range(from, from + PAGE - 1);
       if (error) throw new Error(`stock_master 조회 실패: ${error.message} (001_init.sql 을 먼저 실행했나요?)`);
-      for (const r of (data ?? []) as { stock_code: string; market: Market }[]) existing.set(r.stock_code, r.market);
+      for (const r of (data ?? []) as ({ stock_code: string } & Existing)[]) {
+        existing.set(r.stock_code, { market: r.market, custom_sector: r.custom_sector });
+      }
       if (!data || data.length < PAGE) break;
     }
     return existing;
@@ -201,9 +220,17 @@ async function main() {
         noCorp++;
         continue;
       }
-      rows.push({ stock_code: k.stock_code, corp_code: corp.corp_code, stock_name: k.stock_name, market: k.market, updated_at: now });
+      const auto = mapKindIndustryToSector(k.industry, k.products);
+      rows.push({
+        stock_code: k.stock_code,
+        corp_code: corp.corp_code,
+        stock_name: k.stock_name,
+        market: k.market,
+        custom_sector: pickSector(existing.get(k.stock_code), auto),
+        updated_at: now,
+      });
     }
-    if (noCorp) console.log(`   ℹ️  KIND 에는 있지만 corpCode 에 없는 종목 ${noCorp}개는 건너뜀 (영문 섞인 신규 코드 등)`);
+    if (noCorp) console.log(`   ℹ️  KIND 에는 있지만 corpCode 에 없는 종목 ${noCorp}개는 건너뜀 (DART 에 아직 등록 전인 신규 상장 등)`);
     const listed = new Set(kind.keys());
     const gone = [...existing.keys()].filter((c) => !listed.has(c));
     if (gone.length) {
@@ -212,16 +239,28 @@ async function main() {
   } else {
     // 폴백: corpCode 만. 기존 행은 원래 market 유지, 새 종목만 UNKNOWN
     for (const e of corpByCode.values()) {
-      const market = existing.get(e.stock_code) ?? "UNKNOWN";
+      const prev = existing.get(e.stock_code);
+      const market = prev?.market ?? "UNKNOWN";
       if (market === "UNKNOWN") needsUnknown = true;
-      rows.push({ stock_code: e.stock_code, corp_code: e.corp_code, stock_name: e.corp_name, market, updated_at: now });
+      // 업종 정보가 없으므로 기존 섹터는 그대로, 새 종목은 '기타'
+      const custom_sector = (prev?.custom_sector ?? "").trim() || AUTO_SECTOR;
+      rows.push({ stock_code: e.stock_code, corp_code: e.corp_code, stock_name: e.corp_name, market, custom_sector, updated_at: now });
     }
   }
 
   const inserts = rows.filter((r) => !existing.has(r.stock_code)).length;
-  const marketChanged = rows.filter((r) => existing.has(r.stock_code) && existing.get(r.stock_code) !== r.market).length;
+  const marketChanged = rows.filter((r) => existing.has(r.stock_code) && existing.get(r.stock_code)!.market !== r.market).length;
+  const sectorAuto = rows.filter((r) => (existing.get(r.stock_code)?.custom_sector ?? AUTO_SECTOR) !== r.custom_sector).length;
+  const kept = rows.filter((r) => {
+    const cur = (existing.get(r.stock_code)?.custom_sector ?? "").trim();
+    return cur && cur !== AUTO_SECTOR;
+  }).length;
+  const stillOther = rows.filter((r) => r.custom_sector === AUTO_SECTOR).length;
   console.log(
     `📝 upsert ${rows.length.toLocaleString()}개 (갱신 ${(rows.length - inserts).toLocaleString()} · 신규 ${inserts.toLocaleString()} · 시장 구분 변경 ${marketChanged})`,
+  );
+  console.log(
+    `🏷️  섹터: 자동 분류로 바뀜 ${sectorAuto.toLocaleString()} · 기존 값 유지 ${kept.toLocaleString()} · 여전히 '기타' ${stillOther.toLocaleString()}`,
   );
 
   if (DRY_RUN) {
@@ -229,7 +268,7 @@ async function main() {
     return;
   }
 
-  // 3) 500개씩 upsert. custom_sector 는 넣지 않으므로 기존 값 보존
+  // 3) 500개씩 upsert. custom_sector 는 위 보존 규칙으로 고른 값 (수동 값은 그대로 다시 씀)
   for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
     const chunk = rows.slice(i, i + UPSERT_CHUNK);
     const { error } = await sb.from("stock_master").upsert(chunk, { onConflict: "stock_code" });
@@ -243,7 +282,7 @@ async function main() {
     }
     console.log(`   upsert ${Math.min(i + UPSERT_CHUNK, rows.length).toLocaleString()}/${rows.length.toLocaleString()}`);
   }
-  console.log(`✅ 완료 (${elapsed(t0)}). custom_sector 는 그대로 두었습니다.`);
+  console.log(`✅ 완료 (${elapsed(t0)}). '기타'가 아닌 기존 섹터는 그대로 두었습니다.`);
 }
 
 main().catch((err) => {

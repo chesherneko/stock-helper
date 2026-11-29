@@ -4,6 +4,7 @@
  */
 import { unzipSync } from "fflate";
 import { UpstreamError, fetchWithTimeout } from "./upstream";
+import { STOCK_CODE_RE, normalizeStockCode } from "../stockCode";
 
 export const DART_BASE = "https://opendart.fss.or.kr/api";
 
@@ -103,15 +104,15 @@ function tag(block: string, name: string): string {
   return m ? decodeXmlText(m[1]) : "";
 }
 
-/** CORPCODE.xml 본문에서 6자리 stock_code 가 있는 상장사만 추출 */
+/** CORPCODE.xml 본문에서 6자리 stock_code(숫자·영문 대문자) 가 있는 상장사만 추출 */
 export function parseCorpCodeXml(xml: string): CorpCodeEntry[] {
   const out: CorpCodeEntry[] = [];
   const re = /<list>([\s\S]*?)<\/list>/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(xml)) !== null) {
     const block = m[1];
-    const stock_code = tag(block, "stock_code");
-    if (!/^\d{6}$/.test(stock_code)) continue;
+    const stock_code = normalizeStockCode(tag(block, "stock_code"));
+    if (!STOCK_CODE_RE.test(stock_code)) continue;
     const corp_code = tag(block, "corp_code");
     if (!/^\d{8}$/.test(corp_code)) continue;
     out.push({

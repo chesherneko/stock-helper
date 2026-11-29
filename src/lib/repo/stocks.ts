@@ -3,9 +3,10 @@ import type { DataSource, StockMaster, StockSearchItem } from "@/types";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { memDb } from "./memoryStore";
 import { RepoError } from "./errors";
+import { STOCK_CODE_RE } from "@/lib/stockCode";
 
 export const SEARCH_LIMIT = 10;
-export const STOCK_CODE_RE = /^\d{6}$/;
+export { STOCK_CODE_RE };
 
 /** PostgREST or() 필터를 깨뜨릴 수 있는 문자 제거, 길이 제한 */
 export function sanitizeQuery(raw: string): string {
@@ -19,7 +20,7 @@ export function sanitizeQuery(raw: string): string {
 function rank(item: StockSearchItem, q: string): number {
   const name = item.stock_name.toLowerCase();
   const lq = q.toLowerCase();
-  if (item.stock_code === q) return 0;
+  if (item.stock_code === q.toUpperCase()) return 0;
   if (name === lq) return 1;
   if (name.startsWith(lq)) return 2;
   if (name.includes(lq)) return 3;
@@ -42,7 +43,7 @@ export async function searchStocks(
   if (!sb) {
     const lq = q.toLowerCase();
     const items = [...memDb().stocks.values()]
-      .filter((s) => s.stock_name.toLowerCase().includes(lq) || s.stock_code.includes(q))
+      .filter((s) => s.stock_name.toLowerCase().includes(lq) || s.stock_code.includes(q.toUpperCase()))
       .map(({ stock_code, stock_name, market, custom_sector }) => ({
         stock_code,
         stock_name,

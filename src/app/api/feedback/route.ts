@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { errorResponse } from "@/lib/repo/http";
 import { checkRate, submitFeedback } from "@/lib/services/feedback";
+import { clientIp } from "@/lib/net/rateLimit";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -8,8 +9,7 @@ export const maxDuration = 30;
 /** POST /api/feedback  body { message, context? } — [문의] 버튼 */
 export async function POST(req: NextRequest) {
   try {
-    const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "local";
-    checkRate(ip);
+    checkRate(clientIp(req));
     const body = (await req.json().catch(() => ({}))) as { message?: unknown; context?: unknown };
     const pinHash = req.headers.get("x-user-pin-hash");
     const result = await submitFeedback({

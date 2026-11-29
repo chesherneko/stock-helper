@@ -9,10 +9,17 @@ import type {
   HeatmapResponse,
   NewsReadResponse,
   NewsSummaryResponse,
+  QuotesResponse,
   SearchResponse,
   StockIssueResponse,
   WatchlistResponse,
 } from "@/types";
+import { STORAGE_KEYS, readStorage } from "./storage";
+
+/** AI 요약·강제 새로고침 요청에는 저장된 PIN 해시를 자동으로 붙임 (서버가 확인) */
+function storedPin(): string | undefined {
+  return readStorage(STORAGE_KEYS.pinHash) ?? undefined;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -73,21 +80,23 @@ export const api = {
   getIssue: (code: string, force = false, signal?: AbortSignal) =>
     request<StockIssueResponse>(
       `/api/stocks/${encodeURIComponent(code)}/issue${force ? "?force=true" : ""}`,
-      { signal },
+      { signal, pinHash: force ? storedPin() : undefined },
     ),
   readNews: (url: string, signal?: AbortSignal) =>
     request<NewsReadResponse>(`/api/news/read?url=${encodeURIComponent(url)}`, { signal }),
   summarizeNews: (url: string, signal?: AbortSignal) =>
-    request<NewsSummaryResponse>(`/api/news/summary?url=${encodeURIComponent(url)}`, { signal }),
+    request<NewsSummaryResponse>(`/api/news/summary?url=${encodeURIComponent(url)}`, { signal, pinHash: storedPin() }),
   getFinancials: (code: string, force = false, signal?: AbortSignal) =>
     request<FinancialResponse>(
       `/api/stocks/${encodeURIComponent(code)}/financials${force ? "?force=true" : ""}`,
-      { signal },
+      { signal, pinHash: force ? storedPin() : undefined },
     ),
   getHeatmap: (market: HeatmapMarketFilter, force = false, signal?: AbortSignal) =>
     request<HeatmapResponse>(`/api/heatmap?market=${market}${force ? "&force=true" : ""}`, { signal }),
   getChart: (code: string, preset: ChartPreset, signal?: AbortSignal) =>
     request<ChartAnalysisResponse>(`/api/stocks/${encodeURIComponent(code)}/chart?preset=${preset}`, { signal }),
+  getQuotes: (codes: string[], signal?: AbortSignal) =>
+    request<QuotesResponse>(`/api/stocks/quotes?codes=${codes.map(encodeURIComponent).join(",")}`, { signal }),
   getChartAi: (code: string, signal?: AbortSignal) =>
-    request<ChartAiResponse>(`/api/stocks/${encodeURIComponent(code)}/chart/ai`, { signal }),
+    request<ChartAiResponse>(`/api/stocks/${encodeURIComponent(code)}/chart/ai`, { signal, pinHash: storedPin() }),
 };

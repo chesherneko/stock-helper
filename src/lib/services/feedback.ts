@@ -2,6 +2,7 @@ import "server-only";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { RepoError } from "@/lib/repo/errors";
 import { kstDate, kstTime } from "@/lib/briefing/kst";
+import { checkRateLimit } from "@/lib/net/rateLimit";
 
 /**
  * [문의] 버튼: 사용자가 쓴 글을 관리자 메일로 보내고, Supabase feedback 테이블에도 보관합니다.
@@ -16,20 +17,14 @@ function env(name: string): string {
   return v && !v.includes("your-") ? v : "";
 }
 
-/** 같은 IP 가 10분에 5번까지만 (서버 메모리) */
-const g = globalThis as unknown as { __feedbackHits?: Map<string, number[]> };
-const hits = (g.__feedbackHits ??= new Map());
-const WINDOW_MS = 10 * 60_000;
-const PER_WINDOW = 5;
-
+/** 같은 IP 가 10분에 5번까지만 (서버 메모리, 공통 rateLimit 유틸) */
 export function checkRate(ip: string): void {
-  const now = Date.now();
-  const list = (hits.get(ip) ?? []).filter((t: number) => now - t < WINDOW_MS);
-  if (list.length >= PER_WINDOW) {
-    throw new RepoError("LIMIT_EXCEEDED", "문의를 짧은 시간에 여러 번 보냈어요. 10분 뒤에 다시 보내 주세요.", 429);
-  }
-  list.push(now);
-  hits.set(ip, list);
+  checkRateLimit(ip, {
+    name: "feedback",
+    limit: 5,
+    windowMs: 10 * 60_000,
+    message: "문의를 짧은 시간에 여러 번 보냈어요. 10분 뒤에 다시 보내 주세요.",
+  });
 }
 
 async function sendMail(subject: string, text: string): Promise<boolean> {

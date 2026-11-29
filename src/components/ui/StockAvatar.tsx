@@ -8,6 +8,10 @@ const SECTOR_TINT: Record<string, string> = {
   자동차: "bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300",
   "금융·지주": "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
   "엔터·플랫폼": "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300",
+  "IT·통신": "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
+  "철강·화학·소재": "bg-stone-200 text-stone-700 dark:bg-stone-500/20 dark:text-stone-300",
+  "건설·기계": "bg-yellow-100 text-yellow-800 dark:bg-yellow-500/15 dark:text-yellow-300",
+  "유통·소비재": "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
 };
 
 export function StockAvatar({

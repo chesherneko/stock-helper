@@ -3,7 +3,8 @@ import type { DataSource, Market, WatchlistItem } from "@/types";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { memDb } from "./memoryStore";
 import { RepoError } from "./errors";
-import { STOCK_CODE_RE, stockExists } from "./stocks";
+import { stockExists } from "./stocks";
+import { STOCK_CODE_RE, normalizeStockCode } from "@/lib/stockCode";
 
 export const WATCHLIST_MAX = 15;
 export const PIN_HASH_RE = /^[a-f0-9]{64}$/;
@@ -31,9 +32,9 @@ export function assertPinHash(pinHash: string | null): string {
 }
 
 export function assertStockCode(code: unknown): string {
-  const v = typeof code === "string" ? code.trim() : "";
+  const v = normalizeStockCode(code);
   if (!STOCK_CODE_RE.test(v)) {
-    throw new RepoError("INVALID_STOCK_CODE", "종목코드는 6자리 숫자여야 합니다.", 400);
+    throw new RepoError("INVALID_STOCK_CODE", "종목코드는 6자리(숫자 또는 영문 대문자)여야 합니다.", 400);
   }
   return v;
 }

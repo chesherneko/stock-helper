@@ -6,6 +6,8 @@ import { useState } from "react";
 import { useApp } from "@/components/layout/AppProvider";
 import { BarChart3, CandlestickChart, MousePointerClick, Newspaper, Star, X } from "lucide-react";
 import { StockAvatar } from "@/components/ui/StockAvatar";
+import { InlineQuote } from "@/components/ui/QuoteCell";
+import { useQuotes } from "@/lib/client/useQuotes";
 import { Tabs, TabPanel } from "@/components/ui/Tabs";
 import { IssueTab } from "./IssueTab";
 import { FinancialTab } from "./FinancialTab";
@@ -16,6 +18,7 @@ type DetailTab = "issue" | "financial" | "chart";
 export function DetailPanel({ onClose }: { onClose?: () => void }) {
   const { selected, isInWatchlist, addToWatchlist, removeFromWatchlist, pendingCodes } = useApp();
   const [tab, setTab] = useState<DetailTab>("issue");
+  const { quotes, loading: quoteLoading } = useQuotes(selected ? [selected.stock_code] : []);
 
   if (!selected) {
     return (
@@ -41,7 +44,10 @@ export function DetailPanel({ onClose }: { onClose?: () => void }) {
       <div className="flex items-center gap-3.5">
         <StockAvatar name={selected.stock_name} sector={selected.custom_sector} size="lg" />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-2xl font-bold tracking-tight">{selected.stock_name}</h2>
+          <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-3">
+            <h2 className="min-w-0 truncate text-2xl font-bold tracking-tight">{selected.stock_name}</h2>
+            <InlineQuote quote={quotes[selected.stock_code]} loading={quoteLoading} />
+          </div>
           <p className="text-[0.9375rem] text-muted">
             <span className="tabular-nums">{selected.stock_code}</span> ·{" "}
             {marketLabel(selected.market)} · {selected.custom_sector}
