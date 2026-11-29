@@ -6,15 +6,24 @@ import { ChevronRight, PlayCircle, X } from "lucide-react";
 import type { ChartPreset } from "@/types";
 import { CHART_PRESETS } from "@/types";
 import Image, { type StaticImageData } from "next/image";
-import imgMaCross from "./help-images/ma-cross.webp";
-import imgMaOrder from "./help-images/ma-order.webp";
-import imgSr from "./help-images/sr.webp";
-import imgBb from "./help-images/bb.webp";
-import imgCandleAnatomy from "./help-images/candle-anatomy.webp";
-import imgHammer from "./help-images/candle-hammer.webp";
-import imgLongBull from "./help-images/candle-long-bull.webp";
-import imgBullEngulf from "./help-images/candle-bull-engulf.webp";
-import imgBearEngulf from "./help-images/candle-bear-engulf.webp";
+import imgMaCrossLight from "./help-images/light/ma-cross.webp";
+import imgMaCrossDark from "./help-images/dark/ma-cross.webp";
+import imgMaOrderLight from "./help-images/light/ma-order.webp";
+import imgMaOrderDark from "./help-images/dark/ma-order.webp";
+import imgSrLight from "./help-images/light/sr.webp";
+import imgSrDark from "./help-images/dark/sr.webp";
+import imgBbLight from "./help-images/light/bb.webp";
+import imgBbDark from "./help-images/dark/bb.webp";
+import imgCandleAnatomyLight from "./help-images/light/candle-anatomy.webp";
+import imgCandleAnatomyDark from "./help-images/dark/candle-anatomy.webp";
+import imgHammerLight from "./help-images/light/candle-hammer.webp";
+import imgHammerDark from "./help-images/dark/candle-hammer.webp";
+import imgLongBullLight from "./help-images/light/candle-long-bull.webp";
+import imgLongBullDark from "./help-images/dark/candle-long-bull.webp";
+import imgBullEngulfLight from "./help-images/light/candle-bull-engulf.webp";
+import imgBullEngulfDark from "./help-images/dark/candle-bull-engulf.webp";
+import imgBearEngulfLight from "./help-images/light/candle-bear-engulf.webp";
+import imgBearEngulfDark from "./help-images/dark/candle-bear-engulf.webp";
 import { HelpGuide, type HelpGuideKey } from "./HelpGuide";
 
 /**
@@ -27,38 +36,49 @@ type HelpKey = Exclude<ChartPreset, "none">;
 // 그림 (제미나이로 만든 설명용 이미지. 실제 시세 아님)
 // ─────────────────────────────────────────────────────────────
 
-/** 밝은 바탕 그림이라 다크모드에서는 살짝 어둡게 눌러 눈부심을 줄인다. */
-const IMG_CLASS = "block h-auto w-full dark:brightness-[0.82] dark:contrast-[1.05]";
+/** 라이트·다크 그림 한 쌍. 바탕이 투명해서 카드 색이 그대로 비친다. 보이는 쪽만 내려받는다(lazy). */
+type ThemedImage = { light: StaticImageData; dark: StaticImageData };
 
-function Figure({ src, alt, caption }: { src: StaticImageData; alt: string; caption: string }) {
+function ThemedImg({ src, alt, sizes }: { src: ThemedImage; alt: string; sizes: string }) {
+  return (
+    <>
+      <Image src={src.light} alt={alt} sizes={sizes} className="block h-auto w-full dark:hidden" />
+      <Image src={src.dark} alt={alt} sizes={sizes} className="hidden h-auto w-full dark:block" />
+    </>
+  );
+}
+
+function Figure({ src, alt, caption }: { src: ThemedImage; alt: string; caption: string }) {
   return (
     <figure className="overflow-hidden rounded-2xl border border-line bg-surface">
-      <Image src={src} alt={alt} sizes="(max-width: 700px) 100vw, 640px" className={IMG_CLASS} />
+      <ThemedImg src={src} alt={alt} sizes="(max-width: 700px) 100vw, 640px" />
       <figcaption className="border-t border-line bg-surface-2 px-4 py-2 text-[0.9375rem] text-muted">{caption}</figcaption>
     </figure>
   );
 }
 
 const MaCrossFigure = () => (
-  <Figure src={imgMaCross} alt="골든크로스와 데드크로스 예시" caption="주황 = 짧은 평균선(5일), 초록 = 긴 평균선(20일)" />
+  <Figure src={{ light: imgMaCrossLight, dark: imgMaCrossDark }} alt="골든크로스와 데드크로스 예시" caption="주황 = 짧은 평균선(5일), 초록 = 긴 평균선(20일)" />
 );
 const MaOrderFigure = () => (
-  <Figure src={imgMaOrder} alt="정배열과 역배열 예시" caption="왼쪽 정배열: 위에서부터 5·20·60·120일선 / 오른쪽 역배열: 반대 순서" />
+  <Figure src={{ light: imgMaOrderLight, dark: imgMaOrderDark }} alt="정배열과 역배열 예시" caption="왼쪽 정배열: 위에서부터 5·20·60·120일선 / 오른쪽 역배열: 반대 순서" />
 );
 const SrFigure = () => (
-  <Figure src={imgSr} alt="지지선, 저항선, 매물대 예시" caption="빨간 점선 = 저항선, 파란 점선 = 지지선, 오른쪽 막대 = 매물대(주황이 가장 많이 거래된 곳)" />
+  <Figure src={{ light: imgSrLight, dark: imgSrDark }} alt="지지선, 저항선, 매물대 예시" caption="빨간 점선 = 저항선, 파란 점선 = 지지선, 오른쪽 막대 = 매물대(주황이 가장 많이 거래된 곳)" />
 );
 const BbFigure = () => (
-  <Figure src={imgBb} alt="볼린저 밴드 돌파와 이탈 예시" caption="보라 = 위·아래 띠, 주황 점선 = 가운데(20일 평균), 검은 선 = 주가" />
+  <Figure src={{ light: imgBbLight, dark: imgBbDark }} alt="볼린저 밴드 돌파와 이탈 예시" caption="보라 = 위·아래 띠, 주황 점선 = 가운데(20일 평균), 검은 선 = 주가" />
 );
 const CandleAnatomyFigure = () => (
-  <Figure src={imgCandleAnatomy} alt="양봉과 음봉 읽는 법" caption="빨강 = 시작보다 올라서 끝난 날(양봉), 파랑 = 내려서 끝난 날(음봉)" />
+  <Figure src={{ light: imgCandleAnatomyLight, dark: imgCandleAnatomyDark }} alt="양봉과 음봉 읽는 법" caption="빨강 = 시작보다 올라서 끝난 날(양봉), 파랑 = 내려서 끝난 날(음봉)" />
 );
 
-function PatternCard({ title, tone, src, desc }: { title: string; tone: "up" | "down"; src: StaticImageData; desc: string }) {
+function PatternCard({ title, tone, src, desc }: { title: string; tone: "up" | "down"; src: ThemedImage; desc: string }) {
   return (
     <div className="flex flex-col overflow-hidden rounded-2xl border border-line">
-      <Image src={src} alt={`${title} 예시`} sizes="(max-width: 700px) 50vw, 320px" className={`${IMG_CLASS} bg-surface`} />
+      <div className="bg-surface">
+        <ThemedImg src={src} alt={`${title} 예시`} sizes="(max-width: 700px) 50vw, 320px" />
+      </div>
       <div className="flex-1 border-t border-line bg-surface-2 px-3 py-2.5">
         <p className={`text-[1.0625rem] font-bold ${tone === "up" ? "text-up" : "text-down"}`}>{title}</p>
         <p className="mt-0.5 text-[0.9375rem] leading-snug">{desc}</p>
@@ -70,10 +90,10 @@ function PatternCard({ title, tone, src, desc }: { title: string; tone: "up" | "
 function CandlePatternsFigure() {
   return (
     <div className="grid grid-cols-2 gap-2.5">
-      <PatternCard title="망치형" tone="up" src={imgHammer} desc="내리던 중 아래로 긴 꼬리. 많이 빠졌다가 다시 올라왔어요." />
-      <PatternCard title="장대양봉" tone="up" src={imgLongBull} desc="몸통이 5% 넘게 긴 빨간 봉, 거래량도 평소의 1.5배 이상." />
-      <PatternCard title="상승 장악형" tone="up" src={imgBullEngulf} desc="어제 파란 봉을 오늘 빨간 봉이 통째로 덮었어요." />
-      <PatternCard title="하락 장악형" tone="down" src={imgBearEngulf} desc="어제 빨간 봉을 오늘 파란 봉이 통째로 덮었어요." />
+      <PatternCard title="망치형" tone="up" src={{ light: imgHammerLight, dark: imgHammerDark }} desc="내리던 중 아래로 긴 꼬리. 많이 빠졌다가 다시 올라왔어요." />
+      <PatternCard title="장대양봉" tone="up" src={{ light: imgLongBullLight, dark: imgLongBullDark }} desc="몸통이 5% 넘게 긴 빨간 봉, 거래량도 평소의 1.5배 이상." />
+      <PatternCard title="상승 장악형" tone="up" src={{ light: imgBullEngulfLight, dark: imgBullEngulfDark }} desc="어제 파란 봉을 오늘 빨간 봉이 통째로 덮었어요." />
+      <PatternCard title="하락 장악형" tone="down" src={{ light: imgBearEngulfLight, dark: imgBearEngulfDark }} desc="어제 빨간 봉을 오늘 파란 봉이 통째로 덮었어요." />
     </div>
   );
 }
