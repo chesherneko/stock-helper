@@ -37,3 +37,13 @@ export function formatPercent(v: number | null | undefined, withSign = true): st
   const s = v.toFixed(1);
   return withSign && v > 0 ? `+${s}%` : `${s}%`;
 }
+
+/** [Phase 7] 주식 수 → "+12.3만주" / "-4,500주" / "+1.2억주" (부호 항상 표시) */
+export function formatShares(qty: number | null | undefined): string {
+  if (qty === null || qty === undefined || !Number.isFinite(qty)) return "-";
+  const sign = qty > 0 ? "+" : qty < 0 ? "-" : "";
+  const abs = Math.abs(qty);
+  if (abs >= EOK) return `${sign}${(abs / EOK).toFixed(1)}억주`;
+  if (abs >= 10_000) return `${sign}${(abs / 10_000).toFixed(1)}만주`;
+  return `${sign}${abs.toLocaleString("ko-KR")}주`;
+}

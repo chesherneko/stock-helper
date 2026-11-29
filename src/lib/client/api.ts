@@ -8,6 +8,7 @@ import type {
   FinancialResponse,
   HeatmapMarketFilter,
   HeatmapResponse,
+  InvestorFlowResponse,
   NewsReadResponse,
   NewsSummaryResponse,
   QuotesResponse,
@@ -108,6 +109,8 @@ export const api = {
     ),
   getQuotes: (codes: string[], signal?: AbortSignal) =>
     request<QuotesResponse>(`/api/stocks/quotes?codes=${codes.map(encodeURIComponent).join(",")}`, { signal }),
+  getInvestors: (code: string, signal?: AbortSignal) =>
+    request<InvestorFlowResponse>(`/api/stocks/${encodeURIComponent(code)}/investors`, { signal }),
   getChartAi: (code: string, signal?: AbortSignal) =>
     request<ChartAiResponse>(`/api/stocks/${encodeURIComponent(code)}/chart/ai`, { signal, pinHash: storedPin() }),
 };

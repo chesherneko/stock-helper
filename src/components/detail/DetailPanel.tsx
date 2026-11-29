@@ -13,6 +13,7 @@ import { IssueTab } from "./IssueTab";
 import { FinancialTab } from "./FinancialTab";
 import { ChartTab } from "./ChartTab";
 import { WatchNotesBar } from "./WatchNotesBar";
+import { InvestorChips } from "./InvestorChips";
 
 type DetailTab = "issue" | "financial" | "chart";
 
@@ -82,6 +83,8 @@ export function DetailPanel({ onClose }: { onClose?: () => void }) {
           </button>
         )}
       </div>
+
+      <InvestorChips code={selected.stock_code} />
 
       {watchItem && <WatchNotesBar key={watchItem.stock_code} item={watchItem} />}
 

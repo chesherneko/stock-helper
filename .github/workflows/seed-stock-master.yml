@@ -1,0 +1,49 @@
+name: 상장사 마스터 주간 갱신
+
+on:
+  schedule:
+    # 매주 일요일 22:00 KST = 일요일 13:00 UTC (GitHub 스케줄은 혼잡하면 몇 분~수십 분 늦게 시작될 수 있어요)
+    - cron: "0 13 * * 0"
+  workflow_dispatch: # Actions 탭의 "Run workflow" 버튼으로 수동 실행
+
+concurrency:
+  group: seed-stock-master
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TZ: Asia/Seoul
+      OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # 마지막으로 성공한 corpCode.zip 을 보관해 두면, DART 다운로드가 막힌 주에도 그 파일로 진행해요
+      - uses: actions/cache@v4
+        with:
+          path: .cache/corpCode.zip
+          key: corp-code-${{ github.run_id }}
+          restore-keys: corp-code-
+      - name: 필수 Secrets 확인
+        run: |
+          missing=""
+          for name in OPENDART_API_KEY NEXT_PUBLIC_SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::GitHub Secrets 에 다음 값이 없어요:$missing (Settings → Secrets and variables → Actions)"
+            exit 1
+          fi
+      # 신규 상장·종목명 변경·corp_code 반영. 직접 넣은 custom_sector('기타'가 아닌 값)는 스크립트가 그대로 보존
+      - run: npm run seed:dart

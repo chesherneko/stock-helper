@@ -7,6 +7,8 @@
  * 1) Yahoo Finance 로 다우·S&P500·나스닥·필라델피아 반도체·원/달러 환율의 직전 종가와 등락률 수집 (각 10초 제한)
  *    → 일부가 실패해도 나머지로 진행. 5개 모두 실패하면 아무것도 저장하지 않고 종료 코드 1.
  * 2) 구글 뉴스 RSS 로 간밤 시장 뉴스 제목 수집 (쿼리 3개 × 8건, 중복 제거)
+ *    [Phase 7] 전일 상승 상위 후보(코스피·코스닥 각 30종목)의 시간외 단일가를 받아 강세 TOP 5 계산.
+ *    실패해도 브리핑은 그대로 만들고 after_hours_top: [] 로 저장합니다.
  * 3) Gemini 는 분위기 등급·1줄 요약·환율 해석·테마 3개·상세 3~5줄만 JSON 으로 생성
  *    (수치는 코드 값 그대로 저장. 입력에 없는 숫자를 쓰면 버리고 다시 요청)
  *    Gemini 가 끝내 실패하면 코드 기본 문장으로 저장 (오늘 AI 브리핑이 이미 있으면 덮어쓰지 않음)
@@ -43,6 +45,7 @@ async function main() {
   const { fetchBriefingNews } = await import("../src/lib/briefing/briefingNews");
   const { fallbackBriefingText, assembleBriefing } = await import("../src/lib/briefing/compose");
   const { generateBriefingText } = await import("../src/lib/adapters/gemini");
+  const { fetchAfterHoursTop } = await import("../src/lib/briefing/afterHours");
 
   const now = new Date();
   const briefingDate = kstDate(now);
@@ -54,13 +57,26 @@ async function main() {
     fail("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 가 없어 저장할 수 없어요. (--dry-run 으로는 확인 가능)");
   }
 
-  // 1) 지표 + 2) 뉴스 (동시에)
-  const [idx, news] = await Promise.all([fetchBriefingIndices(), fetchBriefingNews()]);
+  // 1) 지표 + 2) 뉴스 + 시간외 (동시에). 시간외는 어떤 오류가 나도 [] 로 폴백
+  const [idx, news, afterHours] = await Promise.all([
+    fetchBriefingIndices(),
+    fetchBriefingNews(),
+    fetchAfterHoursTop().catch((err: unknown) => ({
+      items: [],
+      failures: [{ market: "전체", reason: err instanceof Error ? err.message : String(err) }],
+      checked: 0,
+    })),
+  ]);
   for (const q of idx.quotes) console.log(`  📈 ${indexFact(q)}`);
   for (const f of idx.failures) warn(`${f.name}(${f.symbol}) 수집 실패: ${f.reason} → 빼고 진행`);
   if (idx.quotes.length === 0) fail(`지표 ${BRIEFING_SYMBOLS.length}개를 모두 받지 못해 저장하지 않고 끝냅니다.`);
   for (const f of news.failures) warn(`뉴스 "${f.query}" 수집 실패: ${f.reason}`);
   console.log(`  📰 뉴스 ${news.items.length}건 (중복 제거 후)`);
+  for (const f of afterHours.failures) warn(`시간외 ${f.market} 수집 실패: ${f.reason} → 빼고 진행`);
+  console.log(
+    `  🌙 전일 시간외 강세 ${afterHours.items.length}종목 (후보 ${afterHours.checked}개 확인)` +
+      (afterHours.items.length ? `: ${afterHours.items.map((i) => `${i.stock_name} +${i.change_rate.toFixed(2)}%`).join(", ")}` : ""),
+  );
 
   // 3) Gemini 요약
   const fx = idx.quotes.find((q) => q.symbol === FX_SYMBOL) ?? null;
@@ -92,6 +108,7 @@ async function main() {
     indices: idx.quotes,
     aiGenerated,
     newsCount: news.items.length,
+    afterHoursTop: afterHours.items,
     generatedAt: now,
   });
 

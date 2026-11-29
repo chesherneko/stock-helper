@@ -17,6 +17,17 @@ export interface MarketIndexQuote {
   trade_date: string;
 }
 
+/** [Phase 7] 전일 시간외 단일가 상승 종목 1개 (코드로 수집한 실제 값) */
+export interface AfterHoursItem {
+  stock_code: string;
+  stock_name: string;
+  market: "KOSPI" | "KOSDAQ";
+  /** 시간외 단일가 (원) */
+  price: number;
+  /** 정규장 종가 대비 시간외 등락률(%) */
+  change_rate: number;
+}
+
 export interface MorningBriefing {
   briefing_date: string; // YYYY-MM-DD (KST)
   mood_level: MoodLevel;
@@ -32,6 +43,8 @@ export interface MorningBriefing {
   ai_generated: boolean;
   /** 해설에 참고한 뉴스 건수 */
   news_count: number;
+  /** [Phase 7] 전일 시간외 단일가 상승 TOP 5 (수집 실패·옛 브리핑이면 []) */
+  after_hours_top: AfterHoursItem[];
 }
 
 /** GET /api/briefing/today 응답 */

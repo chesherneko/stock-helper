@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, KeyRound, MessageSquareText, Moon, RotateCw, Sun, Timer, Type } from "lucide-react";
-import type { BriefingTodayResponse, MarketIndexQuote, MoodLevel } from "@/types";
+import type { AfterHoursItem, BriefingTodayResponse, MarketIndexQuote, MoodLevel, StockSearchItem } from "@/types";
 import { api } from "@/lib/client/api";
 import { type MarketStatus, kstTime } from "@/lib/briefing/kst";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -112,6 +112,58 @@ function IndexCard({ q }: { q: MarketIndexQuote }) {
       <div className="text-sm text-muted">{q.name}</div>
       <div className="mt-0.5 text-lg font-bold tabular-nums">{formatIndexClose(q)}</div>
       <ChangeRate rate={q.change_rate} className="text-[0.9375rem]" />
+    </div>
+  );
+}
+
+/**
+ * [Phase 7] 전일 시간외 강세 TOP 5 칩. 누르면 종목 목록에서 업종까지 찾아 상세를 엽니다
+ * (검색이 안 되면 브리핑에 담긴 이름·시장만으로 엽니다).
+ */
+function AfterHoursChips({ items }: { items: AfterHoursItem[] }) {
+  const { selectStock } = useApp();
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const open = async (i: AfterHoursItem) => {
+    setBusy(i.stock_code);
+    let stock: StockSearchItem = {
+      stock_code: i.stock_code,
+      stock_name: i.stock_name,
+      market: i.market,
+      custom_sector: "기타",
+    };
+    try {
+      const res = await api.search(i.stock_code);
+      const hit = res.items.find((s) => s.stock_code === i.stock_code);
+      if (hit) stock = hit;
+    } catch {
+      /* 검색이 안 돼도 브리핑 정보로 엶 */
+    }
+    setBusy(null);
+    selectStock(stock);
+  };
+
+  return (
+    <div className="space-y-2">
+      <p className="text-[0.9375rem] font-semibold">
+        [전일 시간외 강세 TOP 5]{" "}
+        <span className="text-sm font-normal text-muted">전날 상승 상위 종목 중 시간외 단일가가 종가보다 많이 오른 순</span>
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {items.map((i) => (
+          <button
+            key={i.stock_code}
+            type="button"
+            onClick={() => void open(i)}
+            disabled={busy !== null}
+            aria-label={`${i.stock_name} 상세 열기, 시간외 상승 ${i.change_rate.toFixed(2)}%`}
+            className="flex min-h-12 items-center gap-2 rounded-xl bg-surface px-3.5 text-base font-semibold shadow-card transition-colors hover:bg-surface-3 disabled:opacity-60"
+          >
+            <span>{i.stock_name}</span>
+            <ChangeRate rate={i.change_rate} className="text-[0.9375rem]" />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -345,6 +397,7 @@ export function TopBriefingBar() {
                       </div>
                     )}
                     {b.indices.length < 5 && <p className="text-sm text-muted">일부 지표는 받아오지 못해 빠졌어요.</p>}
+                    {b.after_hours_top.length > 0 && <AfterHoursChips items={b.after_hours_top} />}
                     <ul className="space-y-1.5 text-base">
                       {b.detail_bullets.map((line, i) => (
                         <li key={i} className="flex gap-2">
@@ -357,7 +410,8 @@ export function TopBriefingBar() {
                       {generated && !Number.isNaN(generated.getTime())
                         ? `${mmdd(b.briefing_date)} ${kstTime(generated)} 생성 · `
                         : ""}
-                      지수·환율 수치는 Yahoo Finance 실제 값,{" "}
+                      지수·환율 수치는 Yahoo Finance 실제 값
+                      {b.after_hours_top.length > 0 ? ", 시간외 등락률은 네이버 금융 값" : ""},{" "}
                       {b.ai_generated
                         ? "문장은 Gemini AI가 뉴스 제목으로 정리했어요."
                         : "AI 해설 없이 수치만 정리했어요."}{" "}

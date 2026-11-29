@@ -1,4 +1,5 @@
-import type { MarketIndexQuote, MoodLevel, MorningBriefing } from "@/types";
+import type { AfterHoursItem, MarketIndexQuote, MoodLevel, MorningBriefing } from "@/types";
+import { parseStoredAfterHours } from "./afterHours";
 import type { BriefingText } from "@/lib/adapters/gemini";
 import { FX_SYMBOL, formatClose, formatRate } from "./marketIndices";
 
@@ -39,6 +40,7 @@ export function assembleBriefing(args: {
   indices: MarketIndexQuote[];
   aiGenerated: boolean;
   newsCount: number;
+  afterHoursTop?: AfterHoursItem[];
   generatedAt?: Date;
 }): MorningBriefing {
   return {
@@ -48,6 +50,7 @@ export function assembleBriefing(args: {
     generated_at: (args.generatedAt ?? new Date()).toISOString(),
     ai_generated: args.aiGenerated,
     news_count: args.newsCount,
+    after_hours_top: args.afterHoursTop ?? [],
   };
 }
 
@@ -79,5 +82,6 @@ export function parseStoredBriefing(raw: unknown, briefingDate: string): Morning
     generated_at: typeof p.generated_at === "string" ? p.generated_at : "",
     ai_generated: p.ai_generated !== false,
     news_count: typeof p.news_count === "number" ? p.news_count : 0,
+    after_hours_top: parseStoredAfterHours(p.after_hours_top),
   };
 }

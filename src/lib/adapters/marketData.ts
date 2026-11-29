@@ -1,5 +1,5 @@
 import "server-only";
-import type { MarketSnapshotItem, OhlcvBar } from "@/types";
+import type { InvestorDay, MarketSnapshotItem, OhlcvBar } from "@/types";
 import { STOCK_CODE_RE, normalizeStockCode } from "@/lib/stockCode";
 
 /**
@@ -464,4 +464,82 @@ export async function fetchNaverQuote(code: string): Promise<BasicQuote> {
   const q = parseNaverBasic(json, code);
   if (!q) throw new MarketDataError("네이버 금융 시세 형식이 달라요.");
   return q;
+}
+
+// ─────────────────────────────────────────────────────────────
+// [Phase 7] 투자자별 매매동향: 외국인·기관 순매수 수량 (최근 거래일)
+//   1차 m.stock.naver.com/api/stock/{code}/trend (JSON, 요청 1회)
+//   실패하면 finance.naver.com/item/frgn.naver (HTML 표, 요청 1회)
+// ─────────────────────────────────────────────────────────────
+
+interface NaverTrendRow {
+  bizdate?: string;
+  localTradedAt?: string;
+  foreignerPureBuyQuant?: string | number;
+  organPureBuyQuant?: string | number;
+}
+
+/** "20261127" / "2026-11-27" / "2026.11.27" → "2026-11-27" (아니면 "") */
+function toIsoDate(raw: unknown): string {
+  const m = String(raw ?? "").match(/(\d{4})[-.]?(\d{2})[-.]?(\d{2})/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : "";
+}
+
+/** m.stock.naver.com trend JSON → 날짜별 외국인·기관 순매수 (최신이 앞). 형식이 다르면 MarketDataError */
+export function parseNaverTrend(json: unknown): InvestorDay[] {
+  const rows = Array.isArray(json)
+    ? json
+    : ((json as { trends?: unknown; result?: unknown } | null)?.trends ?? (json as { result?: unknown } | null)?.result);
+  if (!Array.isArray(rows)) throw new MarketDataError("네이버 금융 투자자 동향 형식이 바뀌었어요.");
+  const out: InvestorDay[] = [];
+  for (const r of rows as NaverTrendRow[]) {
+    const date = toIsoDate(r?.bizdate ?? r?.localTradedAt);
+    const foreign = parseNum(r?.foreignerPureBuyQuant);
+    const institution = parseNum(r?.organPureBuyQuant);
+    if (!date || !Number.isFinite(foreign) || !Number.isFinite(institution)) continue;
+    out.push({ date, foreign, institution });
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/**
+ * finance.naver.com/item/frgn.naver 표 HTML → 날짜별 외국인·기관 순매수 (최신이 앞).
+ * 열 순서: 날짜, 종가, 전일비, 등락률, 거래량, 기관 순매매량, 외국인 순매매량, 보유주수, 보유율
+ */
+export function parseNaverFrgnHtml(html: string): InvestorDay[] {
+  const out: InvestorDay[] = [];
+  for (const row of html.split(/<tr[\s>]/i)) {
+    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTags(m[1]));
+    if (cells.length < 7 || !/^\d{4}\.\d{2}\.\d{2}$/.test(cells[0])) continue;
+    const institution = parseNum(cells[5]);
+    const foreign = parseNum(cells[6]);
+    if (!Number.isFinite(foreign) || !Number.isFinite(institution)) continue;
+    out.push({ date: toIsoDate(cells[0]), foreign, institution });
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/** 최근 거래일 외국인·기관 순매수 (10초 타임아웃, 요청 1~2회). 둘 다 실패하면 MarketDataError */
+export async function fetchInvestorTrend(code: string): Promise<InvestorDay[]> {
+  let firstErr: unknown = null;
+  try {
+    const text = await getText("네이버 금융", `https://m.stock.naver.com/api/stock/${encodeURIComponent(code)}/trend?pageSize=10`, {
+      referer: "https://m.stock.naver.com/",
+    });
+    const days = parseNaverTrend(JSON.parse(text));
+    if (days.length > 0) return days;
+  } catch (err) {
+    firstErr = err;
+  }
+  try {
+    const html = await getText("네이버 금융", `https://finance.naver.com/item/frgn.naver?code=${encodeURIComponent(code)}`, {
+      encoding: "euc-kr",
+      referer: "https://finance.naver.com/",
+    });
+    const days = parseNaverFrgnHtml(html);
+    if (days.length > 0) return days;
+    throw new MarketDataError("네이버 금융 투자자 동향이 비어 있어요.");
+  } catch (err) {
+    throw err instanceof MarketDataError ? err : new MarketDataError("네이버 금융 투자자 동향을 읽지 못했어요.", { cause: firstErr ?? err });
+  }
 }
