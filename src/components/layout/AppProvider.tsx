@@ -363,55 +363,80 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [pinHash, showToast],
   );
 
-  const moveInWatchlist = useCallback(
-    async (code: string, direction: "up" | "down") => {
-      if (!pinHash) return false;
-      const prev = watchlist;
-      const i = prev.findIndex((w) => w.stock_code === code);
-      const j = direction === "up" ? i - 1 : i + 1;
-      if (i < 0 || j < 0 || j >= prev.length) return false;
-      // 낙관적 반영: 바로 자리를 바꿔 보여주고 서버 응답으로 확정
-      const next = [...prev];
-      [next[i], next[j]] = [next[j], next[i]];
-      setWatchlist(next.map((w, k) => ({ ...w, sort_order: k })));
-      try {
-        const res = await api.patchWatchlist(pinHash, { stock_code: code, direction });
-        setWatchlist(res.items);
-        setDataSource(res.source);
-        return true;
-      } catch (e) {
-        setWatchlist(prev);
-        showToast(e instanceof Error ? e.message : "순서를 바꾸지 못했어요.", "error");
-        return false;
-      }
-    },
-    [pinHash, watchlist, showToast],
-  );
+  // ── 순서 저장: 빠르게 여러 번 바꿔도 요청을 한 번에 하나씩, 마지막 순서만 보냄 ──
+  // (요청이 겹치면 늦게 온 응답이 방금 바꾼 순서를 되돌리는 문제 방지)
+  const watchlistRef = useRef<WatchlistItem[]>([]);
+  useEffect(() => {
+    watchlistRef.current = watchlist;
+  }, [watchlist]);
+  const orderSaveRef = useRef<{ inflight: boolean; pending: string[] | null; confirmed: WatchlistItem[] | null }>({
+    inflight: false,
+    pending: null,
+    confirmed: null,
+  });
 
-  const reorderWatchlist = useCallback(
-    async (order: string[]) => {
+  const flushOrder = useCallback(async () => {
+    const st = orderSaveRef.current;
+    if (st.inflight || !pinHash) return;
+    st.inflight = true;
+    let last: WatchlistItem[] | null = null;
+    try {
+      while (st.pending) {
+        const order = st.pending;
+        st.pending = null;
+        const res = await api.patchWatchlist(pinHash, { order });
+        last = res.items;
+        setDataSource(res.source);
+      }
+      // 기다리는 동안 더 바뀐 게 없으면 서버 결과로 확정
+      if (last) setWatchlist(last);
+      st.confirmed = null;
+    } catch (e) {
+      // 실패하면 마지막으로 서버에 저장된 순서로 되돌림
+      if (st.confirmed) setWatchlist(st.confirmed);
+      st.pending = null;
+      st.confirmed = null;
+      showToast(e instanceof Error ? e.message : "순서를 바꾸지 못했어요.", "error");
+    } finally {
+      st.inflight = false;
+    }
+  }, [pinHash, showToast]);
+
+  /** 화면에 바로 반영하고, 저장은 줄을 세워 보냄 */
+  const queueOrder = useCallback(
+    (order: string[]): boolean => {
       if (!pinHash) return false;
-      const prev = watchlist;
+      const prev = watchlistRef.current;
       const byCode = new Map(prev.map((w) => [w.stock_code, w]));
       const next = order.flatMap((c, k) => {
         const w = byCode.get(c);
         return w ? [{ ...w, sort_order: k }] : [];
       });
       if (next.length !== prev.length || next.every((w, k) => w.stock_code === prev[k].stock_code)) return false;
-      setWatchlist(next); // 놓는 즉시 보여주고 서버 응답으로 확정
-      try {
-        const res = await api.patchWatchlist(pinHash, { order });
-        setWatchlist(res.items);
-        setDataSource(res.source);
-        return true;
-      } catch (e) {
-        setWatchlist(prev);
-        showToast(e instanceof Error ? e.message : "순서를 바꾸지 못했어요.", "error");
-        return false;
-      }
+      const st = orderSaveRef.current;
+      if (!st.confirmed) st.confirmed = prev;
+      watchlistRef.current = next;
+      setWatchlist(next);
+      st.pending = order;
+      void flushOrder();
+      return true;
     },
-    [pinHash, watchlist, showToast],
+    [pinHash, flushOrder],
   );
+
+  const moveInWatchlist = useCallback(
+    async (code: string, direction: "up" | "down") => {
+      const order = watchlistRef.current.map((w) => w.stock_code);
+      const i = order.indexOf(code);
+      const j = direction === "up" ? i - 1 : i + 1;
+      if (i < 0 || j < 0 || j >= order.length) return false;
+      [order[i], order[j]] = [order[j], order[i]];
+      return queueOrder(order);
+    },
+    [queueOrder],
+  );
+
+  const reorderWatchlist = useCallback(async (order: string[]) => queueOrder(order), [queueOrder]);
 
   const value: AppState = {
     hydrated,
