@@ -41,7 +41,7 @@ export function mountMaCrossGuide(root, { onClose }) {
           </h1>
         </div>
 
-        <!-- 우측: 어르신 친화 다크모드 토글 버튼 + 닫기 버튼 -->
+        <!-- 우측: 다크모드 토글 버튼 + 닫기 버튼 -->
         <div class="flex items-center gap-1.5 shrink-0">
 
           <button
