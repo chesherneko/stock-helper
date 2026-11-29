@@ -143,7 +143,9 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
         height: el.clientHeight,
         ...chartOptions(t, lw),
         rightPriceScale: { borderColor: t.line, scaleMargins: { top: 0.08, bottom: 0.26 } },
-        timeScale: { borderColor: t.line, rightOffset: 2, fixLeftEdge: true },
+        // 양 끝 고정: 첫 봉 왼쪽·마지막 봉 오른쪽 빈 공간으로 밀리지 않고, 전체 기간보다 더 줄어들지 않음
+        // minBarSpacing: 손가락으로 줄여도 봉이 점처럼 작아지지 않도록 최소 간격(px)
+        timeScale: { borderColor: t.line, fixLeftEdge: true, fixRightEdge: true, minBarSpacing: 3 },
         crosshair: { mode: lw.CrosshairMode.Normal },
         localization: {
           locale: "ko-KR",
