@@ -62,7 +62,16 @@ export function checkRateLimit(key: string, rule: RateRule, now = Date.now()): v
  * PIN 이 없거나 형식이 틀리면 401, 너무 잦으면 429.
  */
 export function guardAiRequest(req: Request, routeName: string): string {
-  const pinHash = assertPinHash(req.headers.get("x-user-pin-hash"));
+  const raw = (req.headers.get("x-user-pin-hash") ?? "").trim();
+  if (!raw) {
+    // 새 버전 배포 전에 열어 둔 화면(옛 코드)은 PIN 헤더를 보내지 않음 → 새로고침 안내
+    throw new RepoError(
+      "INVALID_PIN_HASH",
+      "앱이 새 버전으로 바뀌었어요. 화면을 새로고침한 뒤 다시 눌러 주세요.",
+      401,
+    );
+  }
+  const pinHash = assertPinHash(raw);
   checkRateLimit(clientIp(req), { name: routeName, ...AI_RATE });
   return pinHash;
 }
