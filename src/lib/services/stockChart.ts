@@ -7,7 +7,7 @@ import { assertStockCode } from "@/lib/repo/watchlist";
 import { MarketDataError, fetchDailyBars } from "@/lib/adapters/marketData";
 import { analyzePreset, chartFacts } from "@/lib/analysis/chartAnalysis";
 import { explainChart } from "@/lib/adapters/gemini";
-import { UpstreamError, noticeOf } from "@/lib/adapters/upstream";
+import { UpstreamError, isRetryableAi, noticeOf } from "@/lib/adapters/upstream";
 
 /**
  * 일봉은 서버 메모리에 5분 캐시 (종목당 외부 요청 1회 → 프리셋을 바꿔도 다시 받지 않음).
@@ -131,6 +131,6 @@ export async function getChartAi(rawCode: unknown): Promise<ChartAiResponse> {
       err instanceof UpstreamError && err.kind === "missing_key"
         ? "Gemini 키(GEMINI_API_KEY)가 없어 AI 해설을 만들 수 없어요. 위 항목별 해설은 그대로 볼 수 있어요."
         : noticeOf(err, "gemini");
-    return { ok: false, lines: [], notice, facts, generated_at: now, cached: false };
+    return { ok: false, lines: [], notice, facts, generated_at: now, cached: false, retry: isRetryableAi(err) };
   }
 }

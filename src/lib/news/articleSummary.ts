@@ -1,7 +1,7 @@
 import "server-only";
 import type { NewsSummaryResponse } from "@/types";
 import { summarizeArticle } from "@/lib/adapters/gemini";
-import { UpstreamError } from "@/lib/adapters/upstream";
+import { UpstreamError, isRetryableAi } from "@/lib/adapters/upstream";
 import { readArticle } from "./reader";
 
 /**
@@ -42,6 +42,7 @@ export async function summarizeNewsArticle(url: string): Promise<NewsSummaryResp
           err.kind === "missing_key"
             ? "Gemini 키가 없어 기사 요약을 만들 수 없어요."
             : "AI 요약을 지금 만들지 못했어요. 잠시 뒤 다시 열어 주세요.",
+        retry: isRetryableAi(err),
       };
     }
     console.error("[article-summary] unexpected", err);

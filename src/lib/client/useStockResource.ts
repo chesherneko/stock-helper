@@ -20,11 +20,11 @@ export function useStockResource<T>(
   fetcherRef.current = fetcher;
 
   const load = useCallback(
-    async (force: boolean) => {
+    async (force: boolean, silent = false) => {
       ctrlRef.current?.abort();
       const ctrl = new AbortController();
       ctrlRef.current = ctrl;
-      if (force) setRefreshing(true);
+      if (force || silent) setRefreshing(true);
       else {
         setLoading(true);
         setData(null);
@@ -54,7 +54,9 @@ export function useStockResource<T>(
 
   const refresh = useCallback(() => load(true), [load]);
   const retry = useCallback(() => load(false), [load]);
-  return { data, error, loading, refreshing, refresh, retry };
+  /** 보던 내용은 그대로 둔 채 다시 받기 (AI 자동 재시도용) */
+  const reload = useCallback(() => load(false, true), [load]);
+  return { data, error, loading, refreshing, refresh, retry, reload };
 }
 
 /** ISO → "11월 28일 오후 5:47" (한국 시간) */

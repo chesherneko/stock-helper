@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Sparkles } from "lucide-react";
 import type { ArticleBlock, NewsLink, NewsReadResponse, NewsSummaryResponse } from "@/types";
 import { api } from "@/lib/client/api";
 import { formatKst } from "@/lib/client/useStockResource";
 import { SkeletonLines } from "@/components/ui/PhaseNotice";
+import { useAutoRetry } from "@/lib/client/useAutoRetry";
+import { AutoRetryNote } from "./DetailCommon";
 
 /**
  * 본문 사진: 언론사 서버에서 바로 불러옴 (우리 서버는 저장·중계하지 않음).
@@ -108,15 +110,32 @@ export function NewsReader({ news, onBack }: { news: NewsLink; onBack: () => voi
   }, [news.url]);
 
   // 기사 요약은 본문과 따로, 동시에 요청 (요약이 늦어도 본문은 먼저 보임)
+  const summaryCtrl = useRef<AbortController | null>(null);
+  const [summaryBusy, setSummaryBusy] = useState(false);
+  const loadSummary = useCallback(
+    (keep: boolean) => {
+      summaryCtrl.current?.abort();
+      const ctrl = new AbortController();
+      summaryCtrl.current = ctrl;
+      if (!keep) setSummary(null);
+      setSummaryBusy(true);
+      api
+        .summarizeNews(news.url, ctrl.signal)
+        .then((r) => !ctrl.signal.aborted && setSummary(r))
+        .catch(() => !ctrl.signal.aborted && setSummary({ ok: false, message: "AI 요약을 불러오지 못했어요." }))
+        .finally(() => !ctrl.signal.aborted && setSummaryBusy(false));
+    },
+    [news.url],
+  );
   useEffect(() => {
-    const ctrl = new AbortController();
-    setSummary(null);
-    api
-      .summarizeNews(news.url, ctrl.signal)
-      .then((r) => !ctrl.signal.aborted && setSummary(r))
-      .catch(() => !ctrl.signal.aborted && setSummary({ ok: false, message: "AI 요약을 불러오지 못했어요." }));
-    return () => ctrl.abort();
-  }, [news.url]);
+    loadSummary(false);
+    return () => summaryCtrl.current?.abort();
+  }, [loadSummary]);
+  const summaryRetry = useAutoRetry(
+    !!summary && !summary.ok && !!summary.retry,
+    () => loadSummary(true),
+    news.url,
+  );
 
   const originalUrl = data?.url ?? news.url;
   const press = (data?.press || news.press) ?? "";
@@ -172,6 +191,7 @@ export function NewsReader({ news, onBack }: { news: NewsLink; onBack: () => voi
       {data?.ok && (
         <>
           <ArticleSummary summary={summary} />
+          <AutoRetryNote state={summaryRetry} busy={summaryBusy} />
           <div className="flex flex-col gap-5 text-[1.0625rem] leading-[1.9] break-keep">
             {data.blocks.map((b, i) => <Block key={i} block={b} />)}
           </div>

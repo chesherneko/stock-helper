@@ -110,4 +110,6 @@ export interface ChartAiResponse {
   facts: string[];
   generated_at: string;
   cached: boolean;
+  /** 일시 오류(503 등) → 화면이 잠시 뒤 자동으로 다시 요청 */
+  retry?: boolean;
 }

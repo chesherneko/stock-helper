@@ -81,6 +81,8 @@ export interface StockIssue {
   sources: { news: SourceStatus; dart: SourceStatus; ai: SourceStatus };
   /** 사용자에게 보여줄 한국어 안내 (키 누락, 일시 오류 등) */
   notices: string[];
+  /** AI 가 일시 오류(503 등)로 빠짐 → 화면이 잠시 뒤 자동으로 다시 요청 */
+  ai_retry?: boolean;
   generated_at: string;
 }
 
@@ -109,4 +111,4 @@ export type NewsReadResponse =
   | { ok: false; url: string; press: string | null; message: string };
 
 /** 읽기 모드 기사 1건 AI 요약 (요약 문장만 잠시 기억, 본문은 저장하지 않음) */
-export type NewsSummaryResponse = { ok: true; lines: string[] } | { ok: false; message: string };
+export type NewsSummaryResponse = { ok: true; lines: string[] } | { ok: false; message: string; retry?: boolean };

@@ -19,7 +19,8 @@ import { useChartTheme, type ChartTheme } from "@/lib/client/chartTheme";
 import { formatKst } from "@/lib/client/useStockResource";
 import { DOWN_COLOR, FLAT_COLOR, LEVEL_COLORS, UP_COLOR } from "@/lib/analysis/chartColors";
 import { ChangeRate } from "@/components/ui/ChangeRate";
-import { ErrorBox, NoticeList, SourceTag } from "./DetailCommon";
+import { AutoRetryNote, ErrorBox, NoticeList, SourceTag } from "./DetailCommon";
+import { useAutoRetry } from "@/lib/client/useAutoRetry";
 import { ChartHelpModal } from "./ChartHelpModal";
 import { VolumeProfilePrimitive, type VolumeProfileColors } from "./volumeProfilePrimitive";
 
@@ -486,6 +487,7 @@ function AiExplain({ code }: { code: string }) {
       setLoading(false);
     }
   };
+  const autoRetry = useAutoRetry(!!res && !res.ok && !!res.retry, () => void run(), code);
 
   if (!res || !res.ok) {
     return (
@@ -509,6 +511,7 @@ function AiExplain({ code }: { code: string }) {
             {loading ? "해설 만드는 중…" : "AI로 풀어보기"}
           </button>
         </div>
+        <AutoRetryNote state={autoRetry} busy={loading} />
         {(error || res?.notice) && <NoticeList notices={[error ?? res?.notice ?? ""]} />}
       </section>
     );

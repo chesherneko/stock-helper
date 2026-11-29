@@ -7,7 +7,8 @@ import { api } from "@/lib/client/api";
 import { timeAgo, useStockResource } from "@/lib/client/useStockResource";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { SkeletonLines } from "@/components/ui/PhaseNotice";
-import { ErrorBox, NoticeList, RefreshRow, SectionTitle, SourceTag } from "./DetailCommon";
+import { AutoRetryNote, ErrorBox, NoticeList, RefreshRow, SectionTitle, SourceTag } from "./DetailCommon";
+import { useAutoRetry } from "@/lib/client/useAutoRetry";
 import { NewsReader } from "./NewsReader";
 
 const SENTIMENT: Record<SentimentBadge, { tone: BadgeTone; icon: string; label: string }> = {
@@ -81,10 +82,11 @@ function Collapsible({
 const fetchIssue = (code: string, force: boolean, signal: AbortSignal) => api.getIssue(code, force, signal);
 
 export function IssueTab({ stock }: { stock: StockSearchItem }) {
-  const { data, error, loading, refreshing, refresh, retry } = useStockResource<StockIssueResponse>(
+  const { data, error, loading, refreshing, refresh, retry, reload } = useStockResource<StockIssueResponse>(
     stock.stock_code,
     fetchIssue,
   );
+  const autoRetry = useAutoRetry(!!data?.ai_retry, reload, stock.stock_code);
   const [reading, setReading] = useState<NewsLink | null>(null);
   // 펼침 상태는 기사 읽기 화면에 다녀와도 유지
   const [newsOpen, setNewsOpen] = useState(true);
@@ -127,6 +129,7 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
         <RefreshRow generatedAt={data.generated_at} cached={data.cached} refreshing={refreshing} onRefresh={refresh} />
       </section>
 
+      <AutoRetryNote state={autoRetry} busy={refreshing} />
       <NoticeList notices={data.notices} />
 
       {/* 2) 3줄 상세 원인 */}

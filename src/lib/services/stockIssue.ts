@@ -13,7 +13,7 @@ import { readCache, writeCache } from "@/lib/repo/cache";
 import { listRecentDisclosures, type DartDisclosure } from "@/lib/adapters/opendart";
 import { isGoogleNewsUrl, preferRecent, resolveOriginalUrls, searchNews, type NewsItem } from "@/lib/adapters/googleNews";
 import { summarizeIssue, type IssueSummaryOutput } from "@/lib/adapters/gemini";
-import { UpstreamError, noticeOf } from "@/lib/adapters/upstream";
+import { UpstreamError, isRetryableAi, noticeOf } from "@/lib/adapters/upstream";
 import { dartApiKey } from "@/lib/adapters/env";
 import { matchDisclosureRule } from "@/lib/analysis/disclosureKeywords";
 import { filterNews, type NewsCluster, type NewsFilterResult } from "@/lib/analysis/newsFilter";
@@ -175,6 +175,7 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
   // 2단계(AI): 기사별 판정 + 근거 번호가 달린 요약 (자료가 없으면 호출하지 않음)
   let ai: IssueSummaryOutput | null = null;
   let aiStatus: SourceStatus = "skipped";
+  let aiRetry = false;
   if (sentClusters.length || disclosures.length) {
     try {
       ai = await summarizeIssue({
@@ -193,6 +194,7 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
       aiStatus = "ok";
     } catch (err) {
       aiStatus = statusOf(err);
+      aiRetry = isRetryableAi(err);
       notices.push(noticeOf(err, "gemini"));
     }
   }
@@ -257,6 +259,7 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     ai_generated: ai !== null,
     sources: { news: newsStatus, dart: dartStatus, ai: aiStatus },
     notices: [...new Set(notices)],
+    ...(aiRetry ? { ai_retry: true } : {}),
     generated_at: new Date().toISOString(),
   };
 

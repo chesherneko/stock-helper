@@ -60,6 +60,8 @@ export interface FinancialSummary {
   ai_generated: boolean;
   latest_report: DartReportRef | null;
   notices: string[];
+  /** AI 해설이 일시 오류(503 등)로 빠짐 → 화면이 잠시 뒤 자동으로 다시 요청 */
+  ai_retry?: boolean;
   generated_at: string;
 }
 

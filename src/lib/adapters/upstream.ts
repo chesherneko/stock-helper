@@ -9,11 +9,19 @@ export class UpstreamError extends Error {
     public readonly source: "dart" | "google" | "gemini",
     public readonly kind: "missing_key" | "error",
     message: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; retryable?: boolean },
   ) {
     super(message, options);
     this.name = "UpstreamError";
+    this.retryable = options?.retryable ?? false;
   }
+  /** 잠시 뒤 다시 부르면 풀릴 가능성이 큰 오류 (503 과부하, 분당 한도, 시간 초과) */
+  readonly retryable: boolean;
+}
+
+/** 화면에서 자동으로 다시 시도해도 되는 AI 오류인지 */
+export function isRetryableAi(err: unknown): boolean {
+  return err instanceof UpstreamError && err.source === "gemini" && err.retryable;
 }
 
 export const SOURCE_LABEL: Record<UpstreamError["source"], string> = {

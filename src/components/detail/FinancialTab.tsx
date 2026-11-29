@@ -15,7 +15,8 @@ import { useStockResource } from "@/lib/client/useStockResource";
 import { formatEok, formatKrwShort, formatPercent } from "@/lib/format/money";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { SkeletonLines } from "@/components/ui/PhaseNotice";
-import { ErrorBox, NoticeList, RefreshRow, SectionTitle, SourceTag } from "./DetailCommon";
+import { AutoRetryNote, ErrorBox, NoticeList, RefreshRow, SectionTitle, SourceTag } from "./DetailCommon";
+import { useAutoRetry } from "@/lib/client/useAutoRetry";
 
 const SIGNAL: Record<SignalLevel, { tone: BadgeTone; icon: string; label: string }> = {
   GREEN: { tone: "good", icon: "🟢", label: "재무 안정" },
@@ -214,10 +215,11 @@ function StatementTable({ s }: { s: FinancialSummary }) {
 }
 
 export function FinancialTab({ stock }: { stock: StockSearchItem }) {
-  const { data, error, loading, refreshing, refresh, retry } = useStockResource<FinancialResponse>(
+  const { data, error, loading, refreshing, refresh, retry, reload } = useStockResource<FinancialResponse>(
     stock.stock_code,
     fetchFinancials,
   );
+  const autoRetry = useAutoRetry(!!data?.summary?.ai_retry, reload, stock.stock_code);
   const [open, setOpen] = useState(false);
   const panelId = useId();
 
@@ -303,6 +305,7 @@ export function FinancialTab({ stock }: { stock: StockSearchItem }) {
         </div>
       </section>
 
+      <AutoRetryNote state={autoRetry} busy={refreshing} />
       <NoticeList notices={data.notices} />
 
       {/* 2단계: 펼쳐보기 */}

@@ -4,7 +4,7 @@ import { readCache, writeCache } from "@/lib/repo/cache";
 import { dartApiKey } from "@/lib/adapters/env";
 import { fetchFinancialReports, findLatestPeriodicReport } from "@/lib/adapters/opendart";
 import { explainFinancials } from "@/lib/adapters/gemini";
-import { UpstreamError, noticeOf } from "@/lib/adapters/upstream";
+import { UpstreamError, isRetryableAi, noticeOf } from "@/lib/adapters/upstream";
 import {
   buildFinancialFacts,
   evaluateFinancialSignal,
@@ -72,11 +72,13 @@ export async function getStockFinancials(rawCode: unknown, force: boolean): Prom
   let ai_two_lines: string[];
   let ai_generated = false;
   let aiFailed = false;
+  let aiRetry = false;
   try {
     ai_two_lines = await explainFinancials({ stockName: stock.stock_name, facts });
     ai_generated = true;
   } catch (err) {
     aiFailed = !(err instanceof UpstreamError && err.kind === "missing_key");
+    aiRetry = isRetryableAi(err);
     notices.push(noticeOf(err, "gemini"));
     ai_two_lines = ruleBasedTwoLines(result);
   }
@@ -94,6 +96,7 @@ export async function getStockFinancials(rawCode: unknown, force: boolean): Prom
     ai_generated,
     latest_report,
     notices: [...new Set(notices)],
+    ...(aiRetry ? { ai_retry: true } : {}),
     generated_at: new Date().toISOString(),
   };
 

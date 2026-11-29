@@ -31,7 +31,12 @@ class ModelNotFoundError extends Error {}
 
 /** 잠깐 기다리면 풀릴 수 있는 오류 (429 한도, 5xx 과부하, 시간 초과) */
 class TransientError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(
+    public readonly status: number,
+    message: string,
+    /** 하루 한도 소진: 기다려도 오늘은 안 풀림 */
+    public readonly daily = false,
+  ) {
     super(message);
   }
 }
@@ -112,9 +117,9 @@ async function callGeminiModel(model: string, system: string, prompt: string, sc
     // 모든 키가 쉬는 중: 부딪혀 보지 않고 바로 알려서 호출 수를 아낀다
     const back = earliestGeminiKeyReturn(model);
     if (back && back - Date.now() > 5 * 60_000) {
-      throw new AllKeysRestingError(429, `오늘 Gemini 무료 사용 한도를 모두 썼어요. 한국 시간 ${kstHourLabel(back)}에 다시 풀려요.`);
+      throw new AllKeysRestingError(429, `오늘 Gemini 무료 사용 한도를 모두 썼어요. 한국 시간 ${kstHourLabel(back)}에 다시 풀려요.`, true);
     }
-    throw new TransientError(429, "Gemini 무료 사용 한도를 잠시 넘었어요. 몇 분 뒤 새로고침하면 AI 요약이 나와요.");
+    throw new TransientError(429, "Gemini 무료 사용 한도를 잠시 넘었어요.");
   }
   const { key, index } = picked;
   let res: Response;
@@ -175,15 +180,17 @@ async function callGeminiModel(model: string, system: string, prompt: string, sc
       throw new ModelNotFoundError(model);
     }
     if (res.status === 429) {
+      const daily = isDailyQuota(body);
       throw new TransientError(
         429,
-        isDailyQuota(body)
+        daily
           ? `오늘 Gemini 무료 사용 한도를 모두 썼어요. 한국 시간 ${kstHourLabel(nextPacificMidnight())}에 다시 풀려요.`
-          : "Gemini 무료 사용 한도를 잠시 넘었어요. 몇 분 뒤 새로고침하면 AI 요약이 나와요.",
+          : "Gemini 무료 사용 한도를 잠시 넘었어요.",
+        daily,
       );
     }
     if (res.status >= 500) {
-      throw new TransientError(res.status, `Gemini 서버가 잠시 붐벼요(${res.status}). 잠시 뒤 새로고침하면 AI 요약이 나와요.`);
+      throw new TransientError(res.status, `Gemini 서버가 잠시 붐벼서 AI 요약을 만들지 못했어요(${res.status}).`);
     }
     throw new UpstreamError("gemini", "error", `Gemini 응답 오류(${res.status})로 AI 요약을 건너뛰었어요.`);
   }
@@ -204,14 +211,20 @@ async function callGeminiModel(model: string, system: string, prompt: string, sc
   }
 }
 
-const BACKOFF_MS = [1_000, 2_500]; // 429·5xx 재시도 간격 (최대 2회)
+const BACKOFF_MS = [1_500, 4_000]; // 429·5xx 재시도 간격 (최대 2회, ±30% 흔들어 동시 재시도 몰림 방지)
 const TOTAL_BUDGET_MS = 45_000; // API Route maxDuration(60초) 안에서 끝내기
+/** 기본·대체 모델이 모두 503 일 때 한 번씩 더 시도해 볼 다른 Flash 모델 수 */
+const EXTRA_MODELS = 2;
+
+const jitter = (ms: number) => Math.round(ms * (0.7 + Math.random() * 0.6));
 
 /**
  * 호출 + 스키마 검증.
- * - 429·5xx·시간 초과: 지수 백오프로 2회 재시도
- * - 그래도 실패하면 GEMINI_FALLBACK_MODEL 로 한 번 더 (같은 재시도 규칙)
+ * 1) 기본 모델: 429·5xx·시간 초과는 백오프(1.5초, 4초)로 2회 재시도
+ * 2) 그래도 실패하면 GEMINI_FALLBACK_MODEL 로 같은 규칙
+ * 3) 둘 다 과부하(5xx·시간 초과)면 ListModels 로 찾은 다른 Flash 모델을 1번씩 (최대 2개)
  * - 응답 형식(스키마) 불일치: 모델마다 1회 재시도
+ * - 실패하면 UpstreamError.retryable 로 "잠시 뒤 다시 하면 될 오류"인지 알려 화면이 자동 재시도하게 함
  */
 async function generateJson<T>(
   system: string,
@@ -224,16 +237,15 @@ async function generateJson<T>(
   const fallback = geminiFallbackModel();
   let lastErr: unknown;
 
-  const plan: ("primary" | "fallback")[] = fallback && fallback !== primary ? ["primary", "fallback"] : ["primary"];
-  for (const which of plan) {
+  const runModel = async (which: "primary" | string, retries: number): Promise<{ ok: true; value: T } | { ok: false }> => {
     let schemaRetried = false;
     let keySwitches = 0;
-    for (let attempt = 0; attempt <= BACKOFF_MS.length; attempt++) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
       if (Date.now() >= deadline) break;
       try {
         const raw =
-          which === "primary" ? await callGeminiOnce(system, prompt, schema) : await callGeminiModel(fallback!, system, prompt, schema);
-        return validate(raw);
+          which === "primary" ? await callGeminiOnce(system, prompt, schema) : await callGeminiModel(which, system, prompt, schema);
+        return { ok: true, value: validate(raw) };
       } catch (err) {
         lastErr = err;
         if (err instanceof KeySwitchError && keySwitches < 5) {
@@ -246,29 +258,51 @@ async function generateJson<T>(
           attempt--; // 형식 재시도는 백오프 횟수에 넣지 않음
           continue;
         }
-        if (err instanceof AllKeysRestingError) break;
-        if (err instanceof TransientError && attempt < BACKOFF_MS.length) {
-          await sleep(Math.min(BACKOFF_MS[attempt], Math.max(0, deadline - Date.now())));
+        if (err instanceof TransientError && err.daily) break;
+        if (err instanceof TransientError && attempt < retries) {
+          await sleep(Math.min(jitter(BACKOFF_MS[attempt]), Math.max(0, deadline - Date.now())));
           continue;
         }
         break;
       }
     }
-    // 키 문제는 다른 모델로 바꿔도 같으므로 바로 중단
-    if (lastErr instanceof UpstreamError && lastErr.kind === "missing_key") break;
-    if (which === "primary" && plan.length > 1) {
-      console.warn(`[gemini] ${primary} 실패 → 대체 모델 ${fallback} 로 다시 시도`);
+    return { ok: false };
+  };
+
+  const first = await runModel("primary", BACKOFF_MS.length);
+  if (first.ok) return first.value;
+  // 키 문제는 다른 모델로 바꿔도 같으므로 바로 중단
+  const keyProblem = () => lastErr instanceof UpstreamError && lastErr.kind === "missing_key";
+
+  if (!keyProblem() && fallback && fallback !== primary) {
+    console.warn(`[gemini] ${primary} 실패 → 대체 모델 ${fallback} 로 다시 시도`);
+    const second = await runModel(fallback, BACKOFF_MS.length);
+    if (second.ok) return second.value;
+  }
+
+  // 3단계: 과부하(5xx·시간 초과)일 때만 다른 Flash 모델로 우회
+  const overloaded = lastErr instanceof TransientError && (lastErr.status >= 500 || lastErr.status === 0);
+  if (!keyProblem() && overloaded && Date.now() < deadline - 3_000) {
+    const picked = pickGeminiKey(primary);
+    const extras = picked.key
+      ? (await listCandidateModels(picked.key, primary)).filter((m) => m !== fallback).slice(0, EXTRA_MODELS)
+      : [];
+    for (const m of extras) {
+      if (Date.now() >= deadline - 3_000) break;
+      console.warn(`[gemini] 기본·대체 모델이 붐벼서 ${m} 로 우회`);
+      const r = await runModel(m, 0);
+      if (r.ok) return r.value;
     }
   }
 
   if (lastErr instanceof SchemaError) {
-    throw new UpstreamError("gemini", "error", "Gemini 응답 형식이 맞지 않아 기본 정리를 보여드려요.");
+    throw new UpstreamError("gemini", "error", "Gemini 응답 형식이 맞지 않아 기본 정리를 보여드려요.", { retryable: true });
   }
   if (lastErr instanceof KeySwitchError) {
-    throw new UpstreamError("gemini", "error", "Gemini 키를 여러 번 바꿔 봤지만 모두 한도에 걸렸어요. 잠시 뒤 다시 시도해 주세요.");
+    throw new UpstreamError("gemini", "error", "Gemini 키를 여러 번 바꿔 봤지만 모두 한도에 걸렸어요.", { retryable: true });
   }
   if (lastErr instanceof TransientError) {
-    throw new UpstreamError("gemini", "error", lastErr.message);
+    throw new UpstreamError("gemini", "error", lastErr.message, { retryable: !lastErr.daily });
   }
   if (lastErr instanceof ModelNotFoundError) {
     throw new UpstreamError("gemini", "error", `Gemini 모델(${lastErr.message})을 쓸 수 없어요. GEMINI_MODEL 값을 확인해 주세요.`);
