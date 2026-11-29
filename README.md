@@ -171,3 +171,10 @@ npm run briefing:generate                # 실제 저장 → 새로고침하면 
 - **안드로이드 태블릿 (Chrome):** 오른쪽 위 ⋮ → **홈 화면에 추가** 또는 **앱 설치**.
 - **PC (Chrome·Edge):** 주소창 오른쪽의 **앱 설치** 아이콘(⊕) 또는 ⋮ → **앱 설치** → 작업 표시줄에 고정.
 - 오프라인 캐시(Service Worker)는 일부러 넣지 않았습니다. 시세가 오래된 캐시에 갇히지 않고, 열 때마다 최신 값을 받습니다.
+
+## 문의 버튼
+상단 **문의** 버튼으로 쓴 글을 관리자 메일로 보내고, Supabase `feedback` 테이블에도 남깁니다(메일이 실패해도 글은 남음).
+1. Supabase SQL Editor에서 `supabase/migrations/003_feedback.sql` 실행
+2. [resend.com](https://resend.com) 가입 → API Keys → 키 발급
+3. Vercel 환경 변수에 `RESEND_API_KEY`, `FEEDBACK_TO_EMAIL`(Resend 가입 이메일) 추가 → Redeploy
+- 받는 주소는 공개 저장소에 남지 않도록 환경 변수로만 둡니다. 같은 IP는 10분에 5번까지 보낼 수 있어요.

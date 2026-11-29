@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, KeyRound, Moon, RotateCw, Sun, Type } from "lucide-react";
+import { ChevronDown, KeyRound, MessageSquareText, Moon, RotateCw, Sun, Type } from "lucide-react";
 import type { BriefingTodayResponse, MarketIndexQuote, MoodLevel } from "@/types";
 import { api } from "@/lib/client/api";
 import { kstTime } from "@/lib/briefing/kst";
@@ -9,6 +9,7 @@ import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { ChangeRate } from "@/components/ui/ChangeRate";
 import { SearchBox } from "./SearchBox";
 import { useApp } from "./AppProvider";
+import { FeedbackModal } from "./FeedbackModal";
 
 const MOOD: Record<MoodLevel, { tone: BadgeTone; icon: string; label: string }> = {
   POSITIVE: { tone: "good", icon: "🟢", label: "맑음" },
@@ -102,9 +103,7 @@ function ToolButton({
       aria-pressed={pressed}
       disabled={disabled}
       className={`flex min-h-12 shrink-0 items-center gap-2 rounded-xl px-3.5 text-[0.9375rem] font-semibold whitespace-nowrap transition-colors disabled:opacity-60 ${
-        pressed
-          ? "bg-primary text-on-primary"
-          : "text-ink hover:bg-surface-2"
+        pressed ? "bg-primary text-on-primary" : "text-ink hover:bg-surface-2"
       }`}
     >
       {icon}
@@ -125,6 +124,8 @@ export function TopBriefingBar() {
     lastUpdated,
   } = useApp();
   const [open, setOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const closeFeedback = useCallback(() => setFeedbackOpen(false), []);
   const headerRef = useRef<HTMLElement>(null);
   const { state: briefingState, reload: reloadBriefing } = useBriefing();
   const res = briefingState.status === "ready" ? briefingState.data : null;
@@ -149,154 +150,177 @@ export function TopBriefingBar() {
     : "--:--";
 
   return (
-    <header
-      ref={headerRef}
-      className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur-xl"
-    >
-      <div className="mx-auto flex max-w-[1680px] flex-col gap-3 px-4 py-3 wide:px-6">
-        {/* ── 1행: 로고 · 검색 · 도구 ── */}
-        <div className="flex flex-col gap-2 wide:flex-row wide:items-center wide:gap-4">
-          <div className="flex items-center gap-2.5">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-on-primary">
-              <svg viewBox="0 0 24 24" className="size-5" fill="none" aria-hidden>
-                <path d="M4 16l5-5 3.5 3L20 6.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-                <circle cx="20" cy="6.5" r="2" fill="#E53935" />
-              </svg>
-            </span>
-            <h1 className="text-lg font-bold tracking-tight">주식 도우미</h1>
-          </div>
-
-          <div className="min-w-0 flex-1 wide:max-w-2xl">
-            <SearchBox />
-          </div>
-
-          <div className="flex items-center gap-1 overflow-x-auto wide:ml-auto">
-            <ToolButton
-              onClick={() => {
-                void refreshWatchlist();
-                void reloadBriefing();
-              }}
-              disabled={watchlistLoading}
-              icon={<RotateCw className={`size-[1.15rem] ${watchlistLoading ? "animate-spin" : ""}`} aria-hidden />}
-            >
-              <span>새로고침</span>
-              <span className="font-normal text-muted tabular-nums">{updated}</span>
-            </ToolButton>
-            <span className="mx-1 h-6 w-px shrink-0 bg-line" aria-hidden />
-            <ToolButton pressed={largeText} onClick={toggleLargeText} icon={<Type className="size-[1.15rem]" aria-hidden />}>
-              큰 글씨
-            </ToolButton>
-            <ToolButton
-              pressed={dark}
-              onClick={toggleDark}
-              icon={dark ? <Moon className="size-[1.15rem]" aria-hidden /> : <Sun className="size-[1.15rem]" aria-hidden />}
-            >
-              다크모드
-            </ToolButton>
-            <ToolButton onClick={openPinModal} icon={<KeyRound className="size-[1.15rem]" aria-hidden />}>
-              PIN 변경
-            </ToolButton>
-          </div>
-        </div>
-
-        {/* ── 2행: 아침 1분 브리핑 ── */}
-        <div className="rounded-2xl bg-surface-2">
-          {!b || !mood ? (
-            <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2" aria-live="polite">
-              <span className="text-sm font-semibold text-muted">☀️ 아침 1분 브리핑</span>
-              <span className="text-[0.9375rem] text-muted">
-                {briefingState.status === "loading"
-                  ? "브리핑을 불러오는 중이에요…"
-                  : briefingState.status === "error"
-                    ? briefingState.message
-                    : (res?.notice ?? "아직 저장된 아침 브리핑이 없어요.")}
+    <>
+      <header ref={headerRef} className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1680px] flex-col gap-3 px-4 py-3 wide:px-6">
+          {/* ── 1행: 로고 · 검색 · 도구 ── */}
+          <div className="flex flex-col gap-2 wide:flex-row wide:items-center wide:gap-4">
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-on-primary">
+                <svg viewBox="0 0 24 24" className="size-5" fill="none" aria-hidden>
+                  <path
+                    d="M4 16l5-5 3.5 3L20 6.5"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <circle cx="20" cy="6.5" r="2" fill="#E53935" />
+                </svg>
               </span>
+              <h1 className="text-lg font-bold tracking-tight">주식 도우미</h1>
             </div>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setOpen((o) => !o)}
-                aria-expanded={open}
-                aria-controls="briefing-detail"
-                className="flex min-h-12 w-full flex-wrap items-center gap-x-5 gap-y-1.5 rounded-2xl px-4 py-2 text-left"
+
+            <div className="min-w-0 flex-1 wide:max-w-2xl">
+              <SearchBox />
+            </div>
+
+            <div className="flex items-center gap-1 overflow-x-auto wide:ml-auto">
+              <ToolButton
+                onClick={() => {
+                  void refreshWatchlist();
+                  void reloadBriefing();
+                }}
+                disabled={watchlistLoading}
+                icon={<RotateCw className={`size-[1.15rem] ${watchlistLoading ? "animate-spin" : ""}`} aria-hidden />}
               >
-                <span className="flex items-center gap-2 text-sm font-semibold text-muted">
-                  ☀️ 아침 1분 브리핑
-                  {dateLabel && (
-                    <span
-                      className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${
-                        res?.is_today ? "bg-primary text-on-primary" : "bg-surface-3 text-muted"
-                      }`}
-                    >
-                      {dateLabel}
+                <span>새로고침</span>
+                <span className="font-normal text-muted tabular-nums">{updated}</span>
+              </ToolButton>
+              <span className="mx-1 h-6 w-px shrink-0 bg-line" aria-hidden />
+              <ToolButton
+                pressed={largeText}
+                onClick={toggleLargeText}
+                icon={<Type className="size-[1.15rem]" aria-hidden />}
+              >
+                큰 글씨
+              </ToolButton>
+              <ToolButton
+                pressed={dark}
+                onClick={toggleDark}
+                icon={
+                  dark ? (
+                    <Moon className="size-[1.15rem]" aria-hidden />
+                  ) : (
+                    <Sun className="size-[1.15rem]" aria-hidden />
+                  )
+                }
+              >
+                다크모드
+              </ToolButton>
+              <ToolButton onClick={openPinModal} icon={<KeyRound className="size-[1.15rem]" aria-hidden />}>
+                PIN 변경
+              </ToolButton>
+              <ToolButton
+                onClick={() => setFeedbackOpen(true)}
+                icon={<MessageSquareText className="size-[1.15rem]" aria-hidden />}
+              >
+                문의
+              </ToolButton>
+            </div>
+          </div>
+
+          {/* ── 2행: 아침 1분 브리핑 ── */}
+          <div className="rounded-2xl bg-surface-2">
+            {!b || !mood ? (
+              <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2" aria-live="polite">
+                <span className="text-sm font-semibold text-muted">☀️ 아침 1분 브리핑</span>
+                <span className="text-[0.9375rem] text-muted">
+                  {briefingState.status === "loading"
+                    ? "브리핑을 불러오는 중이에요…"
+                    : briefingState.status === "error"
+                      ? briefingState.message
+                      : (res?.notice ?? "아직 저장된 아침 브리핑이 없어요.")}
+                </span>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setOpen((o) => !o)}
+                  aria-expanded={open}
+                  aria-controls="briefing-detail"
+                  className="flex min-h-12 w-full flex-wrap items-center gap-x-5 gap-y-1.5 rounded-2xl px-4 py-2 text-left"
+                >
+                  <span className="flex items-center gap-2 text-sm font-semibold text-muted">
+                    ☀️ 아침 1분 브리핑
+                    {dateLabel && (
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${
+                          res?.is_today ? "bg-primary text-on-primary" : "bg-surface-3 text-muted"
+                        }`}
+                      >
+                        {dateLabel}
+                      </span>
+                    )}
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <Badge tone={mood.tone} icon={mood.icon}>
+                      {mood.label}
+                    </Badge>
+                    <span className="font-semibold">{b.mood_one_line}</span>
+                  </span>
+                  {b.fx_summary && (
+                    <span className="flex items-center gap-2">
+                      <span className="text-sm text-muted">환율</span>
+                      <span className="font-semibold">{b.fx_summary}</span>
                     </span>
                   )}
-                </span>
-                <span className="flex items-center gap-2">
-                  <Badge tone={mood.tone} icon={mood.icon}>
-                    {mood.label}
-                  </Badge>
-                  <span className="font-semibold">{b.mood_one_line}</span>
-                </span>
-                {b.fx_summary && (
-                  <span className="flex items-center gap-2">
-                    <span className="text-sm text-muted">환율</span>
-                    <span className="font-semibold">{b.fx_summary}</span>
-                  </span>
-                )}
-                {b.hot_themes.length > 0 && (
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-sm text-muted">테마</span>
-                    {b.hot_themes.map((t) => (
-                      <span key={t} className="rounded-lg bg-surface px-2 py-0.5 text-sm font-semibold shadow-card">
-                        {t}
-                      </span>
-                    ))}
-                  </span>
-                )}
-                <span className="ml-auto flex items-center gap-1 text-sm font-semibold text-muted">
-                  {open ? "접기" : "자세히"}
-                  <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
-                </span>
-              </button>
-              {open && (
-                <div
-                  id="briefing-detail"
-                  className="max-h-[60vh] space-y-3 overflow-y-auto border-t border-line px-4 py-3"
-                >
-                  {b.indices.length > 0 && (
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-                      {b.indices.map((q) => (
-                        <IndexCard key={q.symbol} q={q} />
+                  {b.hot_themes.length > 0 && (
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm text-muted">테마</span>
+                      {b.hot_themes.map((t) => (
+                        <span key={t} className="rounded-lg bg-surface px-2 py-0.5 text-sm font-semibold shadow-card">
+                          {t}
+                        </span>
                       ))}
-                    </div>
+                    </span>
                   )}
-                  {b.indices.length < 5 && (
-                    <p className="text-sm text-muted">일부 지표는 받아오지 못해 빠졌어요.</p>
-                  )}
-                  <ul className="space-y-1.5 text-base">
-                    {b.detail_bullets.map((line, i) => (
-                      <li key={i} className="flex gap-2">
-                        <span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-muted" aria-hidden />
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="text-sm text-muted">
-                    {generated && !Number.isNaN(generated.getTime())
-                      ? `${mmdd(b.briefing_date)} ${kstTime(generated)} 생성 · `
-                      : ""}
-                    지수·환율 수치는 Yahoo Finance 실제 값,{" "}
-                    {b.ai_generated ? "문장은 Gemini AI가 뉴스 제목으로 정리했어요." : "AI 해설 없이 수치만 정리했어요."}{" "}
-                    투자 판단은 직접 확인해 주세요.
-                  </p>
-                </div>
-              )}
-            </>
-          )}
+                  <span className="ml-auto flex items-center gap-1 text-sm font-semibold text-muted">
+                    {open ? "접기" : "자세히"}
+                    <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+                  </span>
+                </button>
+                {open && (
+                  <div
+                    id="briefing-detail"
+                    className="max-h-[60vh] space-y-3 overflow-y-auto border-t border-line px-4 py-3"
+                  >
+                    {b.indices.length > 0 && (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                        {b.indices.map((q) => (
+                          <IndexCard key={q.symbol} q={q} />
+                        ))}
+                      </div>
+                    )}
+                    {b.indices.length < 5 && <p className="text-sm text-muted">일부 지표는 받아오지 못해 빠졌어요.</p>}
+                    <ul className="space-y-1.5 text-base">
+                      {b.detail_bullets.map((line, i) => (
+                        <li key={i} className="flex gap-2">
+                          <span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-muted" aria-hidden />
+                          {line}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-sm text-muted">
+                      {generated && !Number.isNaN(generated.getTime())
+                        ? `${mmdd(b.briefing_date)} ${kstTime(generated)} 생성 · `
+                        : ""}
+                      지수·환율 수치는 Yahoo Finance 실제 값,{" "}
+                      {b.ai_generated
+                        ? "문장은 Gemini AI가 뉴스 제목으로 정리했어요."
+                        : "AI 해설 없이 수치만 정리했어요."}{" "}
+                      투자 판단은 직접 확인해 주세요.
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
-      </div>
-    </header>
+      </header>
+      {/* header 의 backdrop-blur 안에 두면 fixed 위치가 header 기준이 되므로 바깥에 둠 */}
+      <FeedbackModal open={feedbackOpen} onClose={closeFeedback} />
+    </>
   );
 }

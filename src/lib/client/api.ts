@@ -49,6 +49,12 @@ async function request<T>(url: string, init: RequestInit & { pinHash?: string } 
 }
 
 export const api = {
+  sendFeedback: (message: string, context: string | null, pinHash: string | null) =>
+    request<{ ok: true; emailed: boolean; saved: boolean }>("/api/feedback", {
+      method: "POST",
+      pinHash: pinHash ?? undefined,
+      body: JSON.stringify({ message, context }),
+    }),
   getBriefing: (signal?: AbortSignal) => request<BriefingTodayResponse>("/api/briefing/today", { signal }),
   search: (q: string, signal?: AbortSignal) =>
     request<SearchResponse>(`/api/stocks/search?q=${encodeURIComponent(q)}`, { signal }),
