@@ -8,13 +8,14 @@ import type {
   OverviewDividendFallback,
   PeerComparison,
   PeerStockItem,
+  RevenueMix,
   StockOverviewResponse,
   StockQuoteSummary,
 } from "@/types";
 import { assertStockCode } from "@/lib/repo/watchlist";
 import { getStock, listStocksBySector } from "@/lib/repo/stocks";
 import { readCache } from "@/lib/repo/cache";
-import { fetchNaverOverview, type NaverOverviewRaw, type ParsedWiseReport } from "@/lib/adapters/naverOverview";
+import { fetchNaverOverview, fetchRevenueMix, type NaverOverviewRaw, type ParsedWiseReport } from "@/lib/adapters/naverOverview";
 import {
   buildInvestorFlowSummary,
   extremes52wDates,
@@ -52,6 +53,28 @@ const g = globalThis as unknown as {
 };
 const store: Map<string, Entry> = (g.__overviewCache ??= new Map());
 const inflight: Map<string, Promise<StockOverviewResponse>> = (g.__overviewInflight ??= new Map());
+
+// 매출구성은 반기마다 바뀌므로 하루 보관 (받지 못하면 1시간 뒤 다시 시도)
+const MIX_TTL_MS = 24 * 60 * 60_000;
+const MIX_FAILED_TTL_MS = 60 * 60_000;
+const gm = globalThis as unknown as { __revenueMix?: Map<string, { mix: RevenueMix | null; at: number; ttl: number }> };
+const mixStore = (gm.__revenueMix ??= new Map());
+
+async function getRevenueMix(code: string): Promise<RevenueMix | null> {
+  const hit = mixStore.get(code);
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.mix;
+  let mix: RevenueMix | null = null;
+  let ok = true;
+  try {
+    mix = await fetchRevenueMix(code);
+  } catch {
+    ok = false;
+    mix = hit?.mix ?? null; // 실패하면 예전 값이라도
+  }
+  mixStore.set(code, { mix, at: Date.now(), ttl: ok ? MIX_TTL_MS : MIX_FAILED_TTL_MS });
+  while (mixStore.size > 300) mixStore.delete(mixStore.keys().next().value!);
+  return mix;
+}
 
 function remember(code: string, body: StockOverviewResponse) {
   store.delete(code);
@@ -213,7 +236,11 @@ function sortByCap(items: PeerStockItem[]): PeerStockItem[] {
 async function load(code: string): Promise<{ body: StockOverviewResponse; ok: boolean }> {
   const master = await getStock(code).catch(() => null);
   // 네이버 3회 + (차트 탭과 공유하는) 일봉 캐시를 함께 기다림
-  const [raw, bars] = await Promise.all([fetchNaverOverview(code), getDailyBarsQuiet(code)]);
+  const [raw, bars, revenueMix] = await Promise.all([
+    fetchNaverOverview(code),
+    getDailyBarsQuiet(code),
+    getRevenueMix(code),
+  ]);
   const notices: string[] = [];
   const wise = raw.wise.ok ? raw.wise.value : null;
 
@@ -250,6 +277,7 @@ async function load(code: string): Promise<{ body: StockOverviewResponse; ok: bo
       peers,
       analyst,
       dividendFallback: buildDividendFallback(raw),
+      revenueMix,
       notices: [...new Set(notices)],
     },
   };

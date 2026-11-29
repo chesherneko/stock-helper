@@ -1,5 +1,5 @@
 import "server-only";
-import type { AnalystReportItem, InvestorDay } from "@/types";
+import type { AnalystReportItem, InvestorDay, RevenueMix } from "@/types";
 import { STOCK_CODE_RE, normalizeStockCode } from "@/lib/stockCode";
 import { MarketDataError, getText, parseHangeulKrw, parseNaverTrend, signedRatio, toIsoDate } from "./marketData";
 
@@ -284,6 +284,39 @@ export function parseWiseReport(html: string): ParsedWiseReport {
     consensus,
     reports,
   };
+}
+
+// ─────────────────────────────────────────────────────────────
+// 4) wisereport 기업개요(c1020001) — 주요제품 매출구성 (반기마다 바뀜, 서비스가 하루 보관)
+// ─────────────────────────────────────────────────────────────
+
+/** 페이지 스크립트의 chartData1 = [["DS(반도체 등)",68.52],...] 와 제목의 "(2026 / 06)" 을 읽음. 없으면 null */
+export function parseRevenueMix(html: string): RevenueMix | null {
+  const raw = html.match(/var\s+chartData1\s*=\s*(\[[\s\S]*?\]);/)?.[1];
+  if (!raw) return null;
+  let rows: unknown;
+  try {
+    rows = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(rows)) return null;
+  const items = rows
+    .map((r) => (Array.isArray(r) ? { name: String(r[0] ?? "").trim(), pct: Number(r[1]) } : null))
+    .filter((r): r is { name: string; pct: number } => !!r && !!r.name && Number.isFinite(r.pct) && r.pct > 0)
+    .sort((a, b) => b.pct - a.pct);
+  if (items.length === 0) return null;
+  const m = html.match(/주요제품\s*매출구성\s*\((\d{4})\s*\/\s*(\d{1,2})\)/);
+  return { asOf: m ? `${m[1]}년 ${Number(m[2])}월` : null, items };
+}
+
+export async function fetchRevenueMix(code: string): Promise<RevenueMix | null> {
+  const html = await getText(
+    "네이버 금융",
+    `https://navercomp.wisereport.co.kr/v2/company/c1020001.aspx?cmp_cd=${encodeURIComponent(code)}`,
+    { referer: "https://finance.naver.com/" },
+  );
+  return parseRevenueMix(html);
 }
 
 // ─────────────────────────────────────────────────────────────

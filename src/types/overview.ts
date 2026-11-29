@@ -77,6 +77,18 @@ export interface OverviewDividendFallback {
   dps: number | null; // 원
 }
 
+/** 주요제품 매출구성 (FnGuide, 네이버 기업정보 '기업개요') */
+export interface RevenueMixItem {
+  name: string;
+  pct: number; // 발표된 구성비(%) 그대로
+}
+
+export interface RevenueMix {
+  /** 예: "2026년 6월" */
+  asOf: string | null;
+  items: RevenueMixItem[]; // 비중 큰 순, 0 이하 항목(내부거래 조정 등)은 뺌
+}
+
 export interface StockOverviewResponse {
   stockCode: string;
   stockName: string;
@@ -87,5 +99,6 @@ export interface StockOverviewResponse {
   peers: PeerComparison | null;
   analyst: AnalystConsensus | null;
   dividendFallback: OverviewDividendFallback | null;
+  revenueMix: RevenueMix | null;
   notices: string[];
 }

@@ -5,7 +5,7 @@ import type { CompanyIntro, StockOverviewResponse } from "@/types";
 import { formatShares } from "@/lib/format/money";
 import { SourceTag } from "../DetailCommon";
 import { RangeBar } from "./charts/RangeBar";
-import { FlowBars } from "./charts/MiniBars";
+import { FlowBars, RevenueDonut } from "./charts/MiniBars";
 import { CardSkeleton, Expand, InfoCard, KeyValue, Stat, dateKo, eokText, pct, won } from "./common";
 
 function ratio(v: number | null, epsNegative: boolean): string {
@@ -44,6 +44,8 @@ export function KeyInfoCard({
   if (loading && !overview) return <CardSkeleton id="key" title="주요 정보" rows={4} />;
   const q = overview?.quote ?? null;
   const flow = overview?.investorFlow ?? null;
+  const mix = overview?.revenueMix ?? null;
+  const mixSum = mix ? mix.items.reduce((s, i) => s + i.pct, 0) : 0;
   const epsNeg = (q?.eps ?? 0) < 0;
   const has52 = q && q.high52w !== null && q.low52w !== null && q.high52w > q.low52w;
 
@@ -75,6 +77,15 @@ export function KeyInfoCard({
           <Stat label="PER" value={ratio(q.per, epsNeg)} tone={q.per === null && epsNeg ? "down" : undefined} />
           <Stat label="PBR" value={ratio(q.pbr, false)} />
         </div>
+      )}
+
+      {mix && mix.items.length > 0 && (
+        <Block title="매출 구성" aside={mix.asOf ? <span className="text-sm font-normal text-muted">{mix.asOf} 기준 · FnGuide</span> : null}>
+          <RevenueDonut items={mix.items} />
+          {Math.abs(mixSum - 100) > 1 && (
+            <p className="-mt-1 text-sm text-muted">사업 부문끼리 거래한 금액을 빼기 전 비율이라 합이 100%가 아닐 수 있어요.</p>
+          )}
+        </Block>
       )}
 
       {q && has52 && (

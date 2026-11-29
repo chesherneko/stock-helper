@@ -257,3 +257,19 @@ describe("증감률 예외", () => {
     expect(changePct(110, 100)).toBe(10);
   });
 });
+
+describe("매출구성 파서", () => {
+  it("chartData1 과 기준월을 읽고 0 이하 항목은 뺀다", async () => {
+    const { parseRevenueMix } = await import("@/lib/adapters/naverOverview");
+    const html = `<h6>주요제품 매출구성(2026 / 06)</h6><script>var chartData1 = [["DX(가전, 스마트폰 등)",32.97],["DS(반도체 등)",68.52],["기타",-8.88]];</script>`;
+    expect(parseRevenueMix(html)).toEqual({
+      asOf: "2026년 6월",
+      items: [
+        { name: "DS(반도체 등)", pct: 68.52 },
+        { name: "DX(가전, 스마트폰 등)", pct: 32.97 },
+      ],
+    });
+    expect(parseRevenueMix("<p>없음</p>")).toBeNull();
+    expect(parseRevenueMix("var chartData1 = [];")).toBeNull();
+  });
+});
