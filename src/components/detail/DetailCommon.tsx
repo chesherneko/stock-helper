@@ -100,3 +100,47 @@ export function SourceTag({ ai }: { ai: boolean }) {
     </span>
   );
 }
+
+/**
+ * 상세 탭 맨 위 칩 줄: 누른 항목 하나만 보여 주는 토글 (종목 정보·뉴스 공시 탭 공용).
+ * 스크롤해도 위에 붙어 있음. sticky 는 스크롤 상자의 안쪽 여백만큼 내려와 붙으므로,
+ * 패널·서랍이 알려 주는 --detail-pad 만큼 끌어올림.
+ */
+export function ChipBar<K extends string>({
+  label,
+  items,
+  value,
+  onChange,
+}: {
+  label: string;
+  items: readonly { id: K; label: string; count?: number }[];
+  value: K;
+  onChange: (id: K) => void;
+}) {
+  return (
+    <nav aria-label={label} className="sticky top-[calc(-1*var(--detail-pad,0px))] z-10 -mx-1 bg-surface px-1 py-2">
+      <ul className="flex flex-wrap gap-2">
+        {items.map((s) => {
+          const on = s.id === value;
+          return (
+            <li key={s.id} className="shrink-0">
+              <button
+                type="button"
+                aria-pressed={on}
+                onClick={() => onChange(s.id)}
+                className={`flex min-h-12 items-center gap-1.5 whitespace-nowrap rounded-full border px-4 text-base font-semibold transition-colors ${
+                  on ? "border-primary bg-primary text-on-primary" : "border-line bg-surface hover:bg-surface-2"
+                }`}
+              >
+                {s.label}
+                {s.count !== undefined && (
+                  <span className={`text-sm tabular-nums ${on ? "opacity-80" : "text-muted"}`}>{s.count}</span>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}

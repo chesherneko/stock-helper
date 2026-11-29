@@ -48,9 +48,16 @@ export function useStockResource<T>(
   );
 
   useEffect(() => {
+    // 종목을 아직 고르지 않았으면(빈 코드) 요청하지 않음
+    if (!code) {
+      ctrlRef.current?.abort();
+      setData(null);
+      setLoading(false);
+      return;
+    }
     void load(false);
     return () => ctrlRef.current?.abort();
-  }, [load]);
+  }, [code, load]);
 
   const refresh = useCallback(() => load(true), [load]);
   const retry = useCallback(() => load(false), [load]);

@@ -103,3 +103,24 @@ export async function saveCorpCode(code: string, corpCode: string): Promise<void
   const { error } = await sb.from("stock_master").update({ corp_code: corpCode }).eq("stock_code", code);
   if (error) console.warn("[stock_master] corp_code 저장 실패", error.message);
 }
+
+/** [종목 정보] 같은 custom_sector 종목 (동종업계 폴백용, 최대 limit 개, 실패하면 빈 배열) */
+export async function listStocksBySector(sector: string, limit = 60): Promise<StockSearchItem[]> {
+  const sb = getSupabaseServer();
+  if (!sb) {
+    return [...memDb().stocks.values()]
+      .filter((s) => s.custom_sector === sector)
+      .slice(0, limit)
+      .map(({ stock_code, stock_name, market, custom_sector }) => ({ stock_code, stock_name, market, custom_sector }));
+  }
+  const { data, error } = await sb
+    .from("stock_master")
+    .select("stock_code, stock_name, market, custom_sector")
+    .eq("custom_sector", sector)
+    .limit(limit);
+  if (error) {
+    console.warn("[stock_master] 섹터 종목 조회 실패", error.message);
+    return [];
+  }
+  return (data ?? []) as StockSearchItem[];
+}

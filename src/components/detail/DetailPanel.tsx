@@ -1,26 +1,37 @@
 "use client";
 
-import { marketLabel } from "@/types";
+import { marketLabel, type StockOverviewResponse, type StockQuote } from "@/types";
 
 import { useState } from "react";
 import { useApp } from "@/components/layout/AppProvider";
-import { BarChart3, CandlestickChart, MousePointerClick, Newspaper, Star, X } from "lucide-react";
+import { CandlestickChart, ClipboardList, MousePointerClick, Newspaper, Star, X } from "lucide-react";
 import { StockAvatar } from "@/components/ui/StockAvatar";
 import { InlineQuote } from "@/components/ui/QuoteCell";
 import { useQuotes } from "@/lib/client/useQuotes";
+import { api } from "@/lib/client/api";
+import { useStockResource } from "@/lib/client/useStockResource";
 import { Tabs, TabPanel } from "@/components/ui/Tabs";
 import { IssueTab } from "./IssueTab";
-import { FinancialTab } from "./FinancialTab";
+import { StockInfoTab } from "./stock-info/StockInfoTab";
 import { ChartTab } from "./ChartTab";
 import { WatchNotesBar } from "./WatchNotesBar";
-import { InvestorChips } from "./InvestorChips";
 
-type DetailTab = "issue" | "financial" | "chart";
+type DetailTab = "issue" | "info" | "chart";
+
+const fetchOverview = (code: string, force: boolean, signal: AbortSignal) => api.getOverview(code, force, signal);
+
+/** overview 시세 → 헤더 InlineQuote 모양 */
+function toQuote(o: StockOverviewResponse | null, code: string): StockQuote | null {
+  if (!o || o.stockCode !== code || !o.quote) return null;
+  return { stock_code: code, price: o.quote.price, change_pct: o.quote.changeRate, trading_value: null, source: "naver", as_of: o.fetchedAt };
+}
 
 export function DetailPanel({ onClose }: { onClose?: () => void }) {
   const { selected, isInWatchlist, addToWatchlist, removeFromWatchlist, pendingCodes, getWatchItem } = useApp();
   const [tab, setTab] = useState<DetailTab>("issue");
   const { quotes, loading: quoteLoading } = useQuotes(selected ? [selected.stock_code] : []);
+  // [종목 정보] overview 는 헤더 시세와 종목 정보 탭이 함께 씀 (서버 3분 캐시)
+  const overview = useStockResource<StockOverviewResponse>(selected?.stock_code ?? "", fetchOverview);
 
   if (!selected) {
     return (
@@ -44,19 +55,24 @@ export function DetailPanel({ onClose }: { onClose?: () => void }) {
 
   return (
     <div className="flex h-full flex-col gap-5">
-      <div className="flex items-center gap-3.5">
+      {/* 좁은 서랍·큰 글씨에서는 버튼 묶음이 다음 줄로 내려가 종목명이 눌리지 않게 함 */}
+      <div className="flex flex-wrap items-center gap-3.5">
         <StockAvatar name={selected.stock_name} sector={selected.custom_sector} size="lg" />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[11rem] flex-1">
           <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-3">
             <h2 className="min-w-0 truncate text-2xl font-bold tracking-tight">{selected.stock_name}</h2>
-            <InlineQuote quote={quotes[selected.stock_code]} loading={quoteLoading} />
+            <InlineQuote
+              quote={toQuote(overview.data, selected.stock_code) ?? quotes[selected.stock_code]}
+              loading={quoteLoading || overview.loading}
+            />
           </div>
           <p className="text-[0.9375rem] text-muted">
             <span className="tabular-nums">{selected.stock_code}</span> ·{" "}
             {marketLabel(selected.market)} · {selected.custom_sector}
           </p>
         </div>
-        <button
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <button
           type="button"
           disabled={pending}
           onClick={() =>
@@ -82,9 +98,8 @@ export function DetailPanel({ onClose }: { onClose?: () => void }) {
             <X className="size-6" aria-hidden />
           </button>
         )}
+        </div>
       </div>
-
-      <InvestorChips code={selected.stock_code} />
 
       {watchItem && <WatchNotesBar key={watchItem.stock_code} item={watchItem} />}
 
@@ -94,14 +109,14 @@ export function DetailPanel({ onClose }: { onClose?: () => void }) {
         value={tab}
         onChange={setTab}
         items={[
-          { key: "issue", label: <><Newspaper className={ic} aria-hidden />이슈·뉴스</> },
-          { key: "financial", label: <><BarChart3 className={ic} aria-hidden />재무 체크</> },
+          { key: "issue", label: <><Newspaper className={ic} aria-hidden />뉴스·공시</> },
+          { key: "info", label: <><ClipboardList className={ic} aria-hidden />종목 정보</> },
           { key: "chart", label: <><CandlestickChart className={ic} aria-hidden />차트 분석</> },
         ]}
       />
       <TabPanel idPrefix="detail" tabKey={tab}>
         {tab === "issue" && <IssueTab key={selected.stock_code} stock={selected} />}
-        {tab === "financial" && <FinancialTab stock={selected} />}
+        {tab === "info" && <StockInfoTab key={selected.stock_code} stock={selected} overview={overview} />}
         {tab === "chart" && <ChartTab key={selected.stock_code} stock={selected} />}
       </TabPanel>
     </div>

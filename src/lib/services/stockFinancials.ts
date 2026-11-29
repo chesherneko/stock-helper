@@ -1,16 +1,33 @@
 import "server-only";
-import { FS_DIV_LABEL, type DartReportRef, type FinancialResponse, type FinancialSummary } from "@/types";
+import {
+  FINANCIAL_SCHEMA_VERSION,
+  FS_DIV_LABEL,
+  type CompanyIntro,
+  type DartReportRef,
+  type FinancialResponse,
+  type FinancialSummary,
+} from "@/types";
 import { readCache, writeCache } from "@/lib/repo/cache";
 import { dartApiKey } from "@/lib/adapters/env";
-import { fetchFinancialReports, findLatestPeriodicReport } from "@/lib/adapters/opendart";
+import {
+  fetchCompanyInfo,
+  fetchDividendReport,
+  fetchFinancialReports,
+  findLatestPeriodicReport,
+} from "@/lib/adapters/opendart";
 import { explainFinancials } from "@/lib/adapters/gemini";
 import { UpstreamError, isRetryableAi, noticeOf } from "@/lib/adapters/upstream";
 import {
+  buildCompanyFacts,
+  buildDividendHistory,
   buildFinancialFacts,
+  buildPerformanceSeries,
+  computeBalanceComposition,
   evaluateFinancialSignal,
   isFinancialCompany,
   normalizeAnnualReports,
   normalizeQuarterReport,
+  ruleBasedCompanyIntro,
   ruleBasedTwoLines,
 } from "@/lib/analysis/financialSignal";
 import { resolveStock } from "./resolveStock";
@@ -28,7 +45,8 @@ export async function getStockFinancials(rawCode: unknown, force: boolean): Prom
 
   if (!force) {
     const hit = await readCache<FinancialSummary>("financial_cache", stock.stock_code);
-    if (hit) return { summary: hit.payload, notices: hit.payload.notices, cached: true, expires_at: hit.expires_at };
+    // [종목 정보] 예전 형식(schemaVersion 없음) 캐시는 미스로 보고 한 번 새로 만듦
+    if (hit && hit.payload.schemaVersion === FINANCIAL_SCHEMA_VERSION) return { summary: hit.payload, notices: hit.payload.notices, cached: true, expires_at: hit.expires_at };
   }
 
   if (!dartApiKey()) {
@@ -36,11 +54,14 @@ export async function getStockFinancials(rawCode: unknown, force: boolean): Prom
   }
   if (!corpCode) return empty(notices.length ? notices : ["이 종목의 DART 고유번호가 없어 재무제표를 찾을 수 없어요."]);
 
-  // 재무제표와 최신 정기보고서 링크를 병렬 조회 (링크 실패는 무시)
-  const [finRes, reportRes] = await Promise.allSettled([
+  // 재무제표 · 최신 정기보고서 링크 · 기업개황 · 배당을 병렬 조회 (재무 외에는 실패해도 무시)
+  const [finRes, reportRes, companyRes, dividendRes] = await Promise.allSettled([
     fetchFinancialReports(corpCode),
     findLatestPeriodicReport(corpCode),
+    fetchCompanyInfo(corpCode),
+    fetchDividendReport(corpCode),
   ]);
+  const company = companyRes.status === "fulfilled" ? companyRes.value : null;
   if (finRes.status === "rejected") return empty([...notices, noticeOf(finRes.reason, "dart")]);
   const reports = finRes.value;
   const latest_report: DartReportRef | null = reportRes.status === "fulfilled" ? reportRes.value : null;
@@ -66,15 +87,29 @@ export async function getStockFinancials(rawCode: unknown, force: boolean): Prom
     notices.push("상세 재무제표가 없어 요약 재무제표로 계산했어요 (현금성자산은 빠질 수 있어요).");
   }
 
-  // ── Gemini 2줄 해설 (코드가 만든 사실만 전달, 실패 시 규칙 문장) ──
+  // ── [종목 정보] 실적 시계열 · 자산 구성 · 배당 (전부 코드 계산) ──
+  const performanceSeries = buildPerformanceSeries(reports.quarterHistory, annual);
+  const balanceComposition = computeBalanceComposition([...annual, ...quarterly]);
+  const dividend = buildDividendHistory(dividendRes.status === "fulfilled" ? dividendRes.value : null, company?.acc_mt ?? null);
+  const introInput = {
+    stockName: stock.stock_name,
+    sector: stock.custom_sector ?? null,
+    establishedYear: company?.est_year ?? null,
+    latestAnnual: annual.at(-1) ?? null,
+  };
+
+  // ── Gemini 2줄 해설 + 기업 2줄 소개 (한 번의 호출, 코드가 만든 사실만 전달, 실패 시 규칙 문장) ──
   const fsLabel = FS_DIV_LABEL[reports.fs_div];
   const facts = buildFinancialFacts(stock.stock_name, fsLabel, annual, quarterly, result);
   let ai_two_lines: string[];
+  let introLines: string[] | null = null;
   let ai_generated = false;
   let aiFailed = false;
   let aiRetry = false;
   try {
-    ai_two_lines = await explainFinancials({ stockName: stock.stock_name, facts });
+    const ai = await explainFinancials({ stockName: stock.stock_name, facts, companyFacts: buildCompanyFacts(introInput) });
+    ai_two_lines = ai.lines;
+    introLines = ai.intro;
     ai_generated = true;
   } catch (err) {
     aiFailed = !(err instanceof UpstreamError && err.kind === "missing_key");
@@ -82,6 +117,13 @@ export async function getStockFinancials(rawCode: unknown, force: boolean): Prom
     notices.push(noticeOf(err, "gemini"));
     ai_two_lines = ruleBasedTwoLines(result);
   }
+  const companyIntro: CompanyIntro = {
+    lines: introLines ?? ruleBasedCompanyIntro(introInput),
+    aiGenerated: introLines !== null,
+    settlementMonth: company?.acc_mt ?? null,
+    establishedYear: company?.est_year ?? null,
+    homepage: company?.hm_url ?? null,
+  };
 
   const summary: FinancialSummary = {
     stock_code: stock.stock_code,
@@ -98,6 +140,11 @@ export async function getStockFinancials(rawCode: unknown, force: boolean): Prom
     notices: [...new Set(notices)],
     ...(aiRetry ? { ai_retry: true } : {}),
     generated_at: new Date().toISOString(),
+    schemaVersion: FINANCIAL_SCHEMA_VERSION,
+    companyIntro,
+    performanceSeries,
+    balanceComposition,
+    dividend,
   };
 
   // AI 해설이 일시 오류로 빠졌으면 저장하지 않음 → 새로고침하면 다시 시도

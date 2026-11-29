@@ -37,6 +37,18 @@ function remember(code: string, entry: BarsEntry) {
   while (store.size > MAX_ENTRIES) store.delete(store.keys().next().value!);
 }
 
+/**
+ * [종목 정보] 52주 최고·최저 날짜용 일봉. 차트 탭과 같은 5분 캐시를 함께 써서
+ * 차트 탭을 열 때 다시 받지 않습니다. 받지 못하면 null (날짜만 비움).
+ */
+export async function getDailyBarsQuiet(code: string): Promise<OhlcvBar[] | null> {
+  try {
+    return (await getBars(code, false)).entry.bars;
+  } catch {
+    return store.get(code)?.bars ?? null;
+  }
+}
+
 export function parsePreset(raw: string | null): ChartPreset {
   const v = (raw ?? "ma").toLowerCase();
   if (v === "bollinger") return "bb";

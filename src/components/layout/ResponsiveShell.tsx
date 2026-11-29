@@ -57,7 +57,7 @@ export function ResponsiveShell({ supabaseReady }: { supabaseReady: boolean }) {
           {isWide && (
             <aside
               aria-label="종목 상세"
-              className="sticky top-[calc(var(--topbar-h,8rem)+1.5rem)] hidden max-h-[calc(100dvh-var(--topbar-h,8rem)-3rem)] w-[45%] min-w-0 self-start overflow-y-auto rounded-3xl border border-line bg-surface p-6 shadow-card wide:block"
+              className="sticky top-[calc(var(--topbar-h,8rem)+1.5rem)] hidden [--detail-pad:1.5rem] max-h-[calc(100dvh-var(--topbar-h,8rem)-3rem)] w-[45%] min-w-0 self-start overflow-y-auto rounded-3xl border border-line bg-surface p-6 shadow-card wide:block"
             >
               <DetailPanel />
             </aside>

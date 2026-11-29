@@ -27,6 +27,8 @@ export interface DartFinancialReports {
   annualReports: DartReport[];
   /** 가장 최근 분기·반기 보고서 1건 (없으면 빈 배열) */
   quarterReports: DartReport[];
+  /** [종목 정보] 실적 차트용: 최근 분기·반기 보고서 최대 3건 (최신 → 과거, 같은 연결/개별 구분) */
+  quarterHistory: DartReport[];
   /** 어떤 API 로 받았는지 (상세 All 이 없으면 요약 Single 로 대체) */
   api: "fnlttSinglAcntAll" | "fnlttSinglAcnt";
 }
@@ -201,17 +203,30 @@ export async function fetchFinancialReports(corpCode: string, now = new Date()):
   }
 
   // 2) 최근 분기: 최대 3개 후보까지 시도
+  const candidates = quarterCandidates(now);
   const quarterReports: DartReport[] = [];
   let quarterApi: DartFinancialReports["api"] | null = null;
   let quarterFs: FsDiv | null = null;
-  for (const c of quarterCandidates(now).slice(0, 3)) {
+  let foundAt = -1;
+  for (const [i, c] of candidates.slice(0, 3).entries()) {
     const q = await fetchWithFsFallback(key, corpCode, c.year, c.reprt, fsOrder);
     if (q) {
       quarterReports.push(q.report);
       quarterApi = q.api;
       quarterFs = q.fs_div;
+      foundAt = i;
       break;
     }
+  }
+
+  // 3) [종목 정보] 실적 차트: 그 앞 분기 2개를 같은 구분으로 병렬 보충 (실패·없음은 건너뜀)
+  const quarterHistory: DartReport[] = [...quarterReports];
+  if (foundAt >= 0 && quarterFs) {
+    const fs = quarterFs;
+    const older = await Promise.allSettled(
+      candidates.slice(foundAt + 1, foundAt + 3).map((c) => fetchWithFsFallback(key, corpCode, c.year, c.reprt, [fs])),
+    );
+    for (const r of older) if (r.status === "fulfilled" && r.value) quarterHistory.push(r.value.report);
   }
 
   if (!annual && !quarterReports.length) return null;
@@ -219,6 +234,7 @@ export async function fetchFinancialReports(corpCode: string, now = new Date()):
     fs_div: annual?.fs_div ?? quarterFs ?? "CFS",
     annualReports,
     quarterReports,
+    quarterHistory,
     api: annual?.api ?? quarterApi ?? "fnlttSinglAcntAll",
   };
 }
@@ -252,4 +268,67 @@ export async function lookupCorpCode(stockCode: string): Promise<string | null> 
   }
   const map = await g.__dartCorpMapLoading;
   return map.get(stockCode)?.corp_code ?? null;
+}
+
+// ─────────────────────────────────────────────────────────────
+// [종목 정보] 기업개황(company.json) · 배당(alotMatter.json)
+// ─────────────────────────────────────────────────────────────
+
+export interface DartCompanyInfo {
+  corp_name: string;
+  ceo_nm: string | null;
+  /** 표준산업분류 코드 (이름은 오지 않음) */
+  induty_code: string | null;
+  est_year: number | null;
+  /** 결산월 (1~12) */
+  acc_mt: number | null;
+  hm_url: string | null;
+}
+
+/** 기업개황 1회 조회. 데이터 없음이면 null */
+export async function fetchCompanyInfo(corpCode: string): Promise<DartCompanyInfo | null> {
+  const key = requireDartKey(dartApiKey());
+  const json = await dartGetJson(key, "company.json", { corp_code: corpCode });
+  if (json.status === DART_NO_DATA) return null;
+  const s = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const est = s(json.est_dt)?.match(/^(\d{4})/)?.[1];
+  const acc = Number(s(json.acc_mt));
+  return {
+    corp_name: s(json.corp_name) ?? "",
+    ceo_nm: s(json.ceo_nm),
+    induty_code: s(json.induty_code),
+    est_year: est ? Number(est) : null,
+    acc_mt: Number.isInteger(acc) && acc >= 1 && acc <= 12 ? acc : null,
+    hm_url: s(json.hm_url),
+  };
+}
+
+/** alotMatter.json 한 행: se(구분) · stock_knd(보통주/우선주) · thstrm/frmtrm/lwfr(당기/전기/전전기) */
+export interface DartDividendRow {
+  se: string;
+  stock_knd?: string;
+  thstrm?: string;
+  frmtrm?: string;
+  lwfr?: string;
+}
+
+export interface DartDividendReport {
+  bsns_year: number;
+  rows: DartDividendRow[];
+}
+
+/** 최근 사업보고서의 배당 사항 (작년 → 없으면 재작년, 요청 1~2회). 없으면 null */
+export async function fetchDividendReport(corpCode: string, now = new Date()): Promise<DartDividendReport | null> {
+  const key = requireDartKey(dartApiKey());
+  const thisYear = kstNow(now).getUTCFullYear();
+  for (const year of [thisYear - 1, thisYear - 2]) {
+    const json = await dartGetJson(key, "alotMatter.json", {
+      corp_code: corpCode,
+      bsns_year: String(year),
+      reprt_code: "11011",
+    });
+    const rows = (json.list ?? []) as DartDividendRow[];
+    if (json.status !== DART_NO_DATA && rows.length) return { bsns_year: year, rows };
+  }
+  return null;
 }

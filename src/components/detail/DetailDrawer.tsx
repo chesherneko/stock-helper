@@ -34,7 +34,7 @@ export function DetailDrawer({ open, onClose }: { open: boolean; onClose: () => 
         aria-modal="true"
         aria-label="종목 상세"
         tabIndex={-1}
-        className={`absolute right-0 top-0 flex h-full w-[min(94vw,600px)] flex-col overflow-y-auto rounded-l-3xl bg-surface p-5 outline-none transition-transform duration-300 ease-out ${
+        className={`absolute right-0 top-0 flex h-full w-[min(94vw,600px)] flex-col overflow-y-auto rounded-l-3xl bg-surface p-5 outline-none [--detail-pad:1.25rem] transition-transform duration-300 ease-out ${
           open ? "translate-x-0 shadow-pop" : "translate-x-full"
         }`}
       >

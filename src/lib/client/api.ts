@@ -14,6 +14,7 @@ import type {
   QuotesResponse,
   SearchResponse,
   StockIssueResponse,
+  StockOverviewResponse,
   WatchlistPatchBody,
   WatchlistResponse,
 } from "@/types";
@@ -111,6 +112,8 @@ export const api = {
     request<QuotesResponse>(`/api/stocks/quotes?codes=${codes.map(encodeURIComponent).join(",")}`, { signal }),
   getInvestors: (code: string, signal?: AbortSignal) =>
     request<InvestorFlowResponse>(`/api/stocks/${encodeURIComponent(code)}/investors`, { signal }),
+  getOverview: (code: string, force = false, signal?: AbortSignal) =>
+    request<StockOverviewResponse>(`/api/stocks/${encodeURIComponent(code)}/overview${force ? "?force=true" : ""}`, { signal }),
   getChartAi: (code: string, signal?: AbortSignal) =>
     request<ChartAiResponse>(`/api/stocks/${encodeURIComponent(code)}/chart/ai`, { signal, pinHash: storedPin() }),
 };

@@ -1,4 +1,14 @@
-import type { FinancialMetrics, FinancialPeriodRow, SignalLevel } from "@/types";
+import type {
+  BalanceComposition,
+  DividendHistory,
+  DividendTrend,
+  DividendYear,
+  FinancialMetrics,
+  FinancialPeriodRow,
+  PerformancePoint,
+  PerformanceSeries,
+  SignalLevel,
+} from "@/types";
 import { formatKrwShort, formatPercent } from "@/lib/format/money";
 
 /**
@@ -26,6 +36,10 @@ export interface DartAccountRow {
   thstrm_amount?: string; // 당기
   frmtrm_amount?: string; // 전기
   bfefrmtrm_amount?: string; // 전전기 (사업보고서)
+  /** 분기·반기보고서 손익: 당기 누적 / 전년 동기(3개월) / 전년 누적 */
+  thstrm_add_amount?: string;
+  frmtrm_q_amount?: string;
+  frmtrm_add_amount?: string;
 }
 
 /** 한 번의 보고서 조회 결과 */
@@ -167,7 +181,13 @@ function findRow(rows: DartAccountRow[], rule: AccountRule): DartAccountRow | nu
   return null;
 }
 
-type AmountColumn = "thstrm_amount" | "frmtrm_amount" | "bfefrmtrm_amount";
+type AmountColumn =
+  | "thstrm_amount"
+  | "frmtrm_amount"
+  | "bfefrmtrm_amount"
+  | "thstrm_add_amount"
+  | "frmtrm_q_amount"
+  | "frmtrm_add_amount";
 
 function extractColumn(rows: DartAccountRow[], col: AmountColumn): Omit<FinancialPeriodRow, "period" | "label" | "kind"> {
   const pick = (key: AccountKey) => {
@@ -412,4 +432,305 @@ export function ruleBasedTwoLines(result: FinancialSignalResult): string[] {
         ? "최근 실적이 약해져서 조심해서 볼 필요가 있어요."
         : "재무 상태가 위험 신호를 보이고 있어 특히 주의가 필요해요.";
   return [head, result.reasons[0] ?? "자세한 숫자는 아래 표에서 확인하세요."];
+}
+
+// ─────────────────────────────────────────────────────────────
+// 3) [종목 정보] 실적 시계열 · 자산 구성 · 배당 추세 (전부 코드 계산)
+// ─────────────────────────────────────────────────────────────
+
+/** 손익 3개 값 + 전년 동기 값 (시계열 계산용 중간 형태) */
+export interface IncomePoint {
+  period: string;
+  label: string;
+  kind: "annual" | "quarter";
+  revenue: number | null;
+  operating_income: number | null;
+  net_income: number | null;
+  /** 전년 동기(연간은 전년) 매출·영업이익. 모르면 null */
+  prev_revenue: number | null;
+  prev_operating_income: number | null;
+}
+
+function sub(a: number | null, b: number | null): number | null {
+  return a !== null && b !== null ? a - b : null;
+}
+
+/** 증감률(%) — 기준값이 0 이하이거나 이번 값이 음수면(흑자·적자 전환) 비율이 의미 없으므로 null */
+export function changePct(cur: number | null | undefined, base: number | null | undefined): number | null {
+  if (cur == null || base == null || !Number.isFinite(cur) || !Number.isFinite(base) || base <= 0 || cur < 0) return null;
+  return round1(((cur - base) / base) * 100);
+}
+
+function incomeOf(rows: DartAccountRow[], col: AmountColumn) {
+  const v = extractColumn(rows, col);
+  return { revenue: v.revenue, operating_income: v.operating_income, net_income: v.net_income };
+}
+
+function periodOrderOf(period: string): number {
+  const m = period.match(/^(\d{4})(?:Q(\d))?$/);
+  return m ? Number(m[1]) * 10 + (m[2] ? Number(m[2]) : 4) : 0;
+}
+
+/**
+ * 분기·반기보고서(최대 3건) + 연간 행 → 최근 4개 분기 손익 (오래된 → 최근).
+ * 4분기는 보고서가 따로 없어서 "연간 − 같은 해 3분기 누적"으로 계산합니다.
+ * 3분기 누적은 그 해 3분기보고서의 당기 누적, 또는 다음 해 3분기보고서의 전년 누적에서 가져옵니다.
+ */
+export function buildQuarterIncome(quarterReports: DartReport[], annual: FinancialPeriodRow[]): IncomePoint[] {
+  const byPeriod = new Map<string, IncomePoint>();
+  for (const rep of quarterReports) {
+    if (rep.reprt_code === "11011") continue;
+    const q = QUARTER_OF[rep.reprt_code];
+    const cur = incomeOf(rep.rows, "thstrm_amount");
+    if (cur.revenue === null && cur.operating_income === null) continue;
+    const prev = incomeOf(rep.rows, "frmtrm_q_amount");
+    const period = `${rep.bsns_year}Q${q}`;
+    if (byPeriod.has(period)) continue;
+    byPeriod.set(period, {
+      period,
+      label: `${rep.bsns_year}년 ${q}분기`,
+      kind: "quarter",
+      ...cur,
+      prev_revenue: prev.revenue,
+      prev_operating_income: prev.operating_income,
+    });
+  }
+
+  // 4분기 = 연간 − 3분기 누적
+  const nineMonths = new Map<number, ReturnType<typeof incomeOf>>();
+  for (const rep of quarterReports) {
+    if (rep.reprt_code !== "11014") continue;
+    const own = incomeOf(rep.rows, "thstrm_add_amount");
+    if (own.revenue !== null || own.operating_income !== null) nineMonths.set(rep.bsns_year, own);
+    const last = incomeOf(rep.rows, "frmtrm_add_amount");
+    if (!nineMonths.has(rep.bsns_year - 1) && (last.revenue !== null || last.operating_income !== null)) {
+      nineMonths.set(rep.bsns_year - 1, last);
+    }
+  }
+  const annualByYear = new Map(annual.map((a) => [Number(a.period), a]));
+  for (const [year, nine] of nineMonths) {
+    const a = annualByYear.get(year);
+    const period = `${year}Q4`;
+    if (!a || byPeriod.has(period)) continue;
+    const revenue = sub(a.revenue, nine.revenue);
+    const operating_income = sub(a.operating_income, nine.operating_income);
+    if (revenue === null && operating_income === null) continue;
+    const prevA = annualByYear.get(year - 1);
+    const prevNine = nineMonths.get(year - 1);
+    byPeriod.set(period, {
+      period,
+      label: `${year}년 4분기`,
+      kind: "quarter",
+      revenue,
+      operating_income,
+      net_income: sub(a.net_income, nine.net_income),
+      prev_revenue: prevA && prevNine ? sub(prevA.revenue, prevNine.revenue) : null,
+      prev_operating_income: prevA && prevNine ? sub(prevA.operating_income, prevNine.operating_income) : null,
+    });
+  }
+
+  return [...byPeriod.values()].sort((x, y) => periodOrderOf(x.period) - periodOrderOf(y.period)).slice(-4);
+}
+
+/** 바로 앞 기간 (2026Q1 → 2025Q4, 2025 → 2024) */
+export function previousPeriod(period: string): string | null {
+  const m = period.match(/^(\d{4})(?:Q(\d))?$/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  if (!m[2]) return String(y - 1);
+  const q = Number(m[2]);
+  return q === 1 ? `${y - 1}Q4` : `${y}Q${q - 1}`;
+}
+
+function toPoints(items: IncomePoint[]): PerformancePoint[] {
+  const byPeriod = new Map(items.map((i) => [i.period, i]));
+  return items.map((i) => {
+    const before = byPeriod.get(previousPeriod(i.period) ?? "");
+    const margin =
+      i.revenue !== null && i.operating_income !== null && i.revenue > 0
+        ? round1((i.operating_income / i.revenue) * 100)
+        : null;
+    return {
+      period: i.period,
+      label: i.label,
+      revenue: i.revenue,
+      operatingProfit: i.operating_income,
+      netIncome: i.net_income,
+      operatingMargin: margin,
+      yoyRevenuePct: changePct(i.revenue, i.prev_revenue),
+      yoyOpPct: changePct(i.operating_income, i.prev_operating_income),
+      // 연간은 직전 기 = 전년이라 YoY 와 같으므로 비워 둠
+      qoqRevenuePct: i.kind === "quarter" && before ? changePct(i.revenue, before.revenue) : null,
+      qoqOpPct: i.kind === "quarter" && before ? changePct(i.operating_income, before.operating_income) : null,
+    };
+  });
+}
+
+/** 연간 행 → 전년 값을 붙인 손익 (오래된 → 최근, 최대 3개) */
+export function annualIncome(annual: FinancialPeriodRow[]): IncomePoint[] {
+  const sorted = [...annual].sort((x, y) => periodOrder(x) - periodOrder(y)).slice(-3);
+  const byYear = new Map(sorted.map((a) => [a.period, a]));
+  return sorted.map((a) => {
+    const prev = byYear.get(String(Number(a.period) - 1)) ?? null;
+    return {
+      period: a.period,
+      label: a.label,
+      kind: "annual",
+      revenue: a.revenue,
+      operating_income: a.operating_income,
+      net_income: a.net_income,
+      prev_revenue: prev?.revenue ?? null,
+      prev_operating_income: prev?.operating_income ?? null,
+    };
+  });
+}
+
+/** 영업이익 흑자·적자 전환 판정 문구 */
+export function operatingTurnLabel(cur: number | null, prev: number | null): string | null {
+  if (cur === null) return null;
+  if (prev !== null) {
+    if (cur > 0 && prev <= 0) return "영업이익 흑자 전환";
+    if (cur < 0 && prev >= 0) return "영업이익 적자 전환";
+    if (cur < 0 && prev < 0) return "영업적자 지속";
+  }
+  const yoy = changePct(cur, prev);
+  if (cur >= 0 && yoy !== null) return `영업이익 ${formatPercent(yoy)}`;
+  return cur >= 0 ? "영업이익 흑자" : "영업적자";
+}
+
+/** 최근 분기(없으면 최근 연도) 기준 1줄 실적 판정 */
+export function performanceSummaryLine(quarter: IncomePoint[], annual: IncomePoint[]): string {
+  const latest = quarter.at(-1) ?? annual.at(-1);
+  if (!latest) return "실적 숫자를 찾지 못했어요.";
+  const base = latest.kind === "quarter" ? "전년 동기" : "전년";
+  const revYoy = changePct(latest.revenue, latest.prev_revenue);
+  const parts: string[] = [];
+  if (revYoy !== null) parts.push(`매출 ${base} 대비 ${formatPercent(revYoy)}`);
+  else if (latest.revenue !== null) parts.push(`매출 ${formatKrwShort(latest.revenue)}원`);
+  const op = operatingTurnLabel(latest.operating_income, latest.prev_operating_income);
+  if (op) parts.push(op);
+  return parts.length ? `${latest.label} ${parts.join(" · ")}` : `${latest.label} 실적 숫자가 일부 비어 있어요.`;
+}
+
+export function buildPerformanceSeries(quarterReports: DartReport[], annual: FinancialPeriodRow[]): PerformanceSeries | null {
+  const q = buildQuarterIncome(quarterReports, annual);
+  const a = annualIncome(annual);
+  if (q.length === 0 && a.length === 0) return null;
+  return { quarterly: toPoints(q), annual: toPoints(a), summaryLine: performanceSummaryLine(q, a) };
+}
+
+/** 가장 최근 재무상태표 기준 자산 = 자본 + 부채 비율. 자산이 없거나 0 이하이면 null */
+export function computeBalanceComposition(rows: FinancialPeriodRow[]): BalanceComposition | null {
+  const sorted = [...rows].sort((x, y) => periodOrder(y) - periodOrder(x));
+  for (const r of sorted) {
+    const assets = r.total_assets;
+    const liab = r.total_liabilities ?? (assets !== null && r.total_equity !== null ? assets - r.total_equity : null);
+    const equity = r.total_equity ?? (assets !== null && liab !== null ? assets - liab : null);
+    if (assets === null || liab === null || equity === null || assets <= 0) continue;
+    return {
+      period: r.label,
+      totalAssets: assets,
+      totalEquity: equity,
+      totalLiabilities: liab,
+      equityRatioPct: round1((equity / assets) * 100),
+      liabilityRatioPct: round1((liab / assets) * 100),
+      isCapitalImpaired: equity <= 0,
+    };
+  }
+  return null;
+}
+
+/** Open DART alotMatter 행 (opendart.ts 의 DartDividendRow 와 같은 모양) */
+export interface DividendRowInput {
+  se: string;
+  stock_knd?: string;
+  thstrm?: string;
+  frmtrm?: string;
+  lwfr?: string;
+}
+
+function findDividendRow(rows: DividendRowInput[], test: (se: string) => boolean, byStockKind = true): DividendRowInput | null {
+  const hits = rows.filter((r) => test(String(r.se ?? "").replace(/\s+/g, "")));
+  if (!byStockKind) return hits.find((r) => r.se.includes("연결")) ?? hits[0] ?? null;
+  return (
+    hits.find((r) => (r.stock_knd ?? "").includes("보통")) ??
+    hits.find((r) => !r.stock_knd || r.stock_knd === "-") ??
+    null
+  );
+}
+
+/** 주당배당금 추세: 최근 연도 vs 그 전에 배당한 해 */
+export function dividendTrend(years: DividendYear[]): DividendTrend | null {
+  const dps = [...years].sort((a, b) => a.year - b.year).map((y) => y.dps ?? 0);
+  if (dps.length < 2) return null;
+  const latest = dps.at(-1)!;
+  const prev = [...dps.slice(0, -1)].reverse().find((v) => v > 0) ?? 0;
+  if (latest === 0 && prev === 0) return null;
+  if (latest > prev) return "UP";
+  if (latest < prev) return "DOWN";
+  return "FLAT";
+}
+
+/** 사업보고서 배당 사항(당기·전기·전전기) → 3개년 배당 이력 (오래된 → 최근) */
+export function buildDividendHistory(
+  report: { bsns_year: number; rows: DividendRowInput[] } | null,
+  baseMonth: number | null,
+): DividendHistory | null {
+  if (!report || report.rows.length === 0) return null;
+  const dpsRow = findDividendRow(report.rows, (se) => se.includes("주당현금배당금"));
+  const yieldRow = findDividendRow(report.rows, (se) => se.includes("현금배당수익률"));
+  const payoutRow = findDividendRow(report.rows, (se) => se.includes("현금배당성향"), false);
+  const cols = ["lwfr", "frmtrm", "thstrm"] as const;
+  const years: DividendYear[] = cols.map((col, i) => ({
+    year: report.bsns_year - (2 - i),
+    dps: parseAmount(dpsRow?.[col]),
+    yieldPct: parseAmount(yieldRow?.[col]),
+    payoutPct: parseAmount(payoutRow?.[col]),
+  }));
+  const hasDividend = years.some((y) => (y.dps ?? 0) > 0);
+  return { years, hasDividend, trend: hasDividend ? dividendTrend(years) : null, baseMonth };
+}
+
+// ─────────────────────────────────────────────────────────────
+// 4) [종목 정보] 기업 2줄 소개 — Gemini 에 줄 사실 문장과 실패 시 기본 문장
+// ─────────────────────────────────────────────────────────────
+
+/** 받침이 있으면 "은", 없으면 "는" (한글로 끝나지 않으면 "은(는)") */
+export function topicParticle(word: string): string {
+  const code = (word.trim().at(-1) ?? "").charCodeAt(0);
+  if (!(code >= 0xac00 && code <= 0xd7a3)) return "은(는)";
+  return (code - 0xac00) % 28 === 0 ? "는" : "은";
+}
+
+export interface CompanyIntroInput {
+  stockName: string;
+  sector: string | null;
+  establishedYear: number | null;
+  latestAnnual: FinancialPeriodRow | null;
+}
+
+export function buildCompanyFacts(input: CompanyIntroInput): string[] {
+  const facts = [`회사 이름: ${input.stockName}`];
+  if (input.sector && input.sector !== "기타") facts.push(`업종(앱 분류): ${input.sector}`);
+  if (input.establishedYear) facts.push(`설립: ${input.establishedYear}년`);
+  const a = input.latestAnnual;
+  if (a?.revenue != null) facts.push(`${a.label} 연간 매출: ${formatKrwShort(a.revenue)}원`);
+  return facts;
+}
+
+/** Gemini 를 못 쓸 때 업종·매출로 만드는 기본 2줄 소개 */
+export function ruleBasedCompanyIntro(input: CompanyIntroInput): string[] {
+  const name = input.stockName;
+  const first =
+    input.sector && input.sector !== "기타"
+      ? `${name}${topicParticle(name)} ${input.sector} 업종으로 분류된 회사예요.`
+      : `${name}${topicParticle(name)} 국내 증시에 상장된 회사예요.`;
+  const a = input.latestAnnual;
+  const second =
+    a?.revenue != null && a.revenue > 0
+      ? `${a.label}에 매출 ${formatKrwShort(a.revenue)}원을 올렸어요.`
+      : input.establishedYear
+        ? `${input.establishedYear}년에 세워진 회사예요.`
+        : "자세한 사업 내용은 아래 DART 원문에서 확인할 수 있어요.";
+  return [first, second];
 }

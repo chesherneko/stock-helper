@@ -27,9 +27,10 @@ export class MarketDataError extends Error {
   }
 }
 
-type FetchSource = "네이버 금융" | "Yahoo Finance";
+export type FetchSource = "네이버 금융" | "Yahoo Finance";
 
-async function getText(
+/** 외부 텍스트 1회 조회 (10초 타임아웃, 실패 시 한국어 MarketDataError) */
+export async function getText(
   source: FetchSource,
   url: string,
   { encoding = "utf-8", referer }: { encoding?: string; referer?: string } = {},
@@ -115,7 +116,8 @@ interface NaverMobileStock {
   marketValueHangeul?: string;
 }
 
-function signedRatio(raw: unknown, direction?: { name?: string; code?: string }): number {
+/** 등락 방향(code/name)으로 부호를 붙인 숫자 (네이버는 하락에도 양수로 줄 때가 있음) */
+export function signedRatio(raw: unknown, direction?: { name?: string; code?: string }): number {
   const v = parseNum(raw);
   if (!Number.isFinite(v)) return NaN;
   const name = direction?.name ?? "";
@@ -480,7 +482,7 @@ interface NaverTrendRow {
 }
 
 /** "20261127" / "2026-11-27" / "2026.11.27" → "2026-11-27" (아니면 "") */
-function toIsoDate(raw: unknown): string {
+export function toIsoDate(raw: unknown): string {
   const m = String(raw ?? "").match(/(\d{4})[-.]?(\d{2})[-.]?(\d{2})/);
   return m ? `${m[1]}-${m[2]}-${m[3]}` : "";
 }

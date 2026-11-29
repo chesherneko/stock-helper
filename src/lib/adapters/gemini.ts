@@ -596,14 +596,56 @@ export function numbersAreGrounded(lines: string[], facts: string[]): boolean {
   return nums.every((n) => (Number(n) <= 10 && Number.isInteger(Number(n))) || factText.includes(n));
 }
 
-export async function explainFinancials(input: { stockName: string; facts: string[] }): Promise<string[]> {
-  const prompt = `종목: ${input.stockName}\n\n## 사실 (코드로 계산한 값)\n${input.facts.map((f) => `- ${f}`).join("\n")}\n\n위 사실만으로 2줄 해설을 JSON 으로 써 주세요.`;
-  return generateJson(FIN_SYSTEM, prompt, FIN_SCHEMA, (raw) => {
+/** [종목 정보] 재무 해설과 같은 호출에 합승시키는 기업 2줄 소개 (AI 호출 횟수는 그대로 1회) */
+const FIN_INTRO_SCHEMA: Schema = {
+  type: "OBJECT",
+  properties: {
+    lines: FIN_SCHEMA.type === "OBJECT" ? FIN_SCHEMA.properties.lines : { type: "STRING" },
+    company_intro: {
+      type: "ARRAY",
+      items: { type: "STRING" },
+      minItems: 2,
+      maxItems: 2,
+      description: "이 회사가 무엇을 팔아 돈을 버는지 쉬운 한국어 정확히 2줄, 각 60자 이내",
+    },
+  },
+  required: ["lines", "company_intro"],
+};
+
+const FIN_INTRO_RULE = [
+  "company_intro 는 '회사 정보' 문장과 널리 알려진 사실만으로, 이 회사가 무엇을 만들거나 팔아 돈을 버는지 2줄로 쓴다.",
+  "잘 모르는 회사면 지어내지 말고 업종 정보만으로 일반적으로 설명한다. 회사 정보에 없는 숫자(매출, 점유율, 순위 등)는 쓰지 않는다.",
+].join("\n");
+
+export interface FinancialExplanation {
+  lines: string[];
+  /** 기업 2줄 소개 (companyFacts 를 주지 않았거나 검증에 실패하면 null) */
+  intro: string[] | null;
+}
+
+export async function explainFinancials(input: {
+  stockName: string;
+  facts: string[];
+  companyFacts?: string[];
+}): Promise<FinancialExplanation> {
+  const withIntro = !!input.companyFacts?.length;
+  const companyBlock = withIntro ? `\n\n## 회사 정보\n${input.companyFacts!.map((f) => `- ${f}`).join("\n")}` : "";
+  const ask = withIntro ? "위 사실로 2줄 해설(lines)과 회사 2줄 소개(company_intro)를" : "위 사실만으로 2줄 해설을";
+  const prompt = `종목: ${input.stockName}\n\n## 사실 (코드로 계산한 값)\n${input.facts.map((f) => `- ${f}`).join("\n")}${companyBlock}\n\n${ask} JSON 으로 써 주세요.`;
+  const system = withIntro ? `${FIN_SYSTEM}\n${FIN_INTRO_RULE}` : FIN_SYSTEM;
+  return generateJson(system, prompt, withIntro ? FIN_INTRO_SCHEMA : FIN_SCHEMA, (raw) => {
     if (!isObj(raw) || !Array.isArray(raw.lines)) throw new SchemaError("lines");
     const lines = raw.lines.map((l) => str(l, 90)).filter((l): l is string => l !== null).slice(0, 2);
     if (lines.length !== 2) throw new SchemaError("lines 2줄 아님");
     if (!numbersAreGrounded(lines, input.facts)) throw new SchemaError("사실에 없는 숫자");
-    return lines;
+
+    // 소개는 덤: 형식이 틀리거나 근거 없는 숫자가 있으면 해설은 살리고 소개만 코드 문장으로
+    let intro: string[] | null = null;
+    if (withIntro && Array.isArray(raw.company_intro)) {
+      const got = raw.company_intro.map((l) => str(l, 80)).filter((l): l is string => l !== null).slice(0, 2);
+      if (got.length === 2 && numbersAreGrounded(got, [...input.facts, ...input.companyFacts!])) intro = got;
+    }
+    return { lines, intro };
   });
 }
 
