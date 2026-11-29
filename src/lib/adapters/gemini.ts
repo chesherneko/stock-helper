@@ -1,6 +1,5 @@
 import "server-only";
-import type { MorningBriefing, RiskLevel } from "@/types";
-import { NotImplementedError } from "./notImplemented";
+import type { MoodLevel, MorningBriefing, RiskLevel } from "@/types";
 import { geminiFallbackModel, geminiModel } from "./env";
 import { earliestGeminiKeyReturn, isDailyQuota, kstHourLabel, nextPacificMidnight, pickGeminiKey, restGeminiKey } from "./geminiKeys";
 import { UpstreamError, fetchWithTimeout } from "./upstream";
@@ -651,9 +650,104 @@ export async function summarizeArticle(input: { title: string; press: string | n
 }
 
 // ─────────────────────────────────────────────────────────────
-// [Phase 4] 아침 브리핑 — 아직 구현하지 않음
+// ④ [Phase 4] 아침 1분 브리핑 — 지표 수치는 코드가 수집, Gemini 는 분위기·요약 문장만
 // ─────────────────────────────────────────────────────────────
 
-export async function generateBriefing(): Promise<MorningBriefing> {
-  throw new NotImplementedError("Gemini 아침 브리핑", 4);
+const MOODS: MoodLevel[] = ["POSITIVE", "NEUTRAL", "CAUTION"];
+
+const BRIEFING_SCHEMA: Schema = {
+  type: "OBJECT",
+  properties: {
+    mood_level: {
+      type: "STRING",
+      enum: MOODS,
+      description: "오늘 국내 장 시작 전 분위기. POSITIVE=맑음, NEUTRAL=보합, CAUTION=주의",
+    },
+    mood_one_line: { type: "STRING", description: "오늘 장 분위기 1줄 요약, 45자 이내" },
+    fx_summary: { type: "STRING", description: "원/달러 환율 수치를 그대로 넣은 한 줄 해석, 40자 이내" },
+    hot_themes: {
+      type: "ARRAY",
+      items: { type: "STRING" },
+      minItems: 3,
+      maxItems: 3,
+      description: "오늘 주목할 국내 증시 테마 정확히 3개, 각 2~8자 명사 (예: 반도체, 2차전지)",
+    },
+    detail_bullets: {
+      type: "ARRAY",
+      items: { type: "STRING" },
+      minItems: 3,
+      maxItems: 5,
+      description: "간밤 핵심 요약 3~5줄, 각 80자 이내",
+    },
+  },
+  required: ["mood_level", "mood_one_line", "fx_summary", "hot_themes", "detail_bullets"],
+  propertyOrdering: ["mood_level", "mood_one_line", "fx_summary", "hot_themes", "detail_bullets"],
+};
+
+const BRIEFING_SYSTEM = [
+  "너는 한국 주식 투자자에게 장 시작 전 아침 1분 브리핑을 써 주는 도우미다.",
+  "지수·환율 숫자는 입력의 '지표' 문장에 있는 값만 그대로 옮겨 쓴다. 숫자를 새로 만들거나 반올림해 바꾸지 않는다.",
+  "뉴스는 입력으로 받은 제목만 근거로 삼는다. 제목에 없는 사건·수치·전망을 지어내지 않는다.",
+  "받지 못한 지표는 언급하지 않는다. 주가를 예측하거나 매수·매도를 권하지 않는다.",
+  "mood_level 은 미 증시 등락(특히 필라델피아 반도체)과 환율 흐름, 뉴스 분위기를 함께 보고 정한다.",
+  "읽는 사람을 나이나 호칭(어르신 등)으로 부르지 않고, 쉬운 존댓말(~해요)이나 짧은 명사형으로 쓴다.",
+].join("\n");
+
+export interface BriefingInput {
+  briefingDate: string;
+  /** 코드로 수집한 지표 사실 문장 */
+  indexFacts: string[];
+  /** 받지 못한 지표 이름 */
+  missing: string[];
+  /** 원/달러 종가 (없으면 null) — fx_summary 에 이 숫자가 들어갔는지 확인 */
+  fxClose: number | null;
+  news: { title: string; press: string; published_at: string }[];
+}
+
+export type BriefingText = Pick<
+  MorningBriefing,
+  "mood_level" | "mood_one_line" | "fx_summary" | "hot_themes" | "detail_bullets"
+>;
+
+/** 1385.2 → ["1,385", "1385"] : 정수 부분이 문장에 들어 있는지 확인용 */
+function fxTokens(fx: number): string[] {
+  const int = Math.trunc(fx);
+  return [int.toLocaleString("en-US"), String(int)];
+}
+
+export async function generateBriefingText(input: BriefingInput): Promise<BriefingText> {
+  const newsLines = input.news.map((n) => `- [${n.press}] ${n.title} (${n.published_at.slice(0, 16).replace("T", " ")} UTC)`);
+  const prompt = [
+    `브리핑 날짜(한국 시간): ${input.briefingDate}`,
+    "",
+    "## 지표 (코드로 수집한 실제 값)",
+    ...input.indexFacts.map((f) => `- ${f}`),
+    ...(input.missing.length ? [`- 받지 못한 지표: ${input.missing.join(", ")}`] : []),
+    "",
+    "## 간밤 뉴스 제목",
+    ...(newsLines.length ? newsLines : ["- (뉴스를 받지 못했어요)"]),
+    "",
+    "위 지표와 뉴스 제목만으로 아침 브리핑 JSON 을 써 주세요.",
+  ].join("\n");
+  const facts = [...input.indexFacts, ...input.news.map((n) => n.title), input.briefingDate];
+
+  return generateJson(BRIEFING_SYSTEM, prompt, BRIEFING_SCHEMA, (raw) => {
+    if (!isObj(raw)) throw new SchemaError("briefing");
+    const mood = raw.mood_level;
+    if (typeof mood !== "string" || !MOODS.includes(mood as MoodLevel)) throw new SchemaError("mood_level");
+    const one = str(raw.mood_one_line, 45);
+    const fx = str(raw.fx_summary, 60);
+    if (!one || !fx) throw new SchemaError("mood_one_line/fx_summary");
+    if (!Array.isArray(raw.hot_themes) || !Array.isArray(raw.detail_bullets)) throw new SchemaError("arrays");
+    const themes = [...new Set(raw.hot_themes.map((t) => str(t, 12)).filter((t): t is string => t !== null))].slice(0, 3);
+    const bullets = raw.detail_bullets.map((l) => str(l, 110)).filter((l): l is string => l !== null).slice(0, 5);
+    if (themes.length !== 3) throw new SchemaError("hot_themes 3개 아님");
+    if (bullets.length < 3) throw new SchemaError("detail_bullets 3줄 미만");
+    // 환각 방지: 지표·뉴스 제목에 없는 숫자가 나오면 버리고 다시 요청
+    if (!numbersAreGrounded([one, fx, ...themes, ...bullets], facts)) throw new SchemaError("입력에 없는 숫자");
+    if (input.fxClose !== null && !fxTokens(input.fxClose).some((t) => fx.includes(t))) {
+      throw new SchemaError("fx_summary 에 환율 수치 없음");
+    }
+    return { mood_level: mood as MoodLevel, mood_one_line: one, fx_summary: fx, hot_themes: themes, detail_bullets: bullets };
+  });
 }

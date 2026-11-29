@@ -193,7 +193,11 @@ export function parseGoogleNewsRss(xml: string): NewsItem[] {
 /** 종목명(여러 이름이면 OR)으로 최근 7일 기사 검색 (최신순, 최대 limit 건) */
 export async function searchNews(names: string[], limit = 30): Promise<NewsItem[]> {
   const terms = names.slice(0, 3).map((n) => `"${n.replace(/"/g, "")}"`);
-  const q = `${terms.length > 1 ? `(${terms.join(" OR ")})` : terms[0]} when:7d`;
+  return searchNewsQuery(`${terms.length > 1 ? `(${terms.join(" OR ")})` : terms[0]} when:7d`, limit);
+}
+
+/** 구글 뉴스 검색어를 그대로 써서 검색 (최신순, 최대 limit 건). 예: "뉴욕증시 마감 when:1d" */
+export async function searchNewsQuery(q: string, limit = 30): Promise<NewsItem[]> {
   const qs = new URLSearchParams({ q, hl: "ko", gl: "KR", ceid: "KR:ko" });
   const res = await fetchWithTimeout("google", `https://${GOOGLE_HOST}/rss/search?${qs.toString()}`, {
     headers: { "User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9" },

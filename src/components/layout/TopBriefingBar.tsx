@@ -1,18 +1,86 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, KeyRound, Moon, RotateCw, Sun, Type } from "lucide-react";
-import type { MoodLevel } from "@/types";
-import { SAMPLE_BRIEFING } from "@/lib/data/sampleBriefing";
-import { Badge, SampleTag, type BadgeTone } from "@/components/ui/Badge";
+import type { BriefingTodayResponse, MarketIndexQuote, MoodLevel } from "@/types";
+import { api } from "@/lib/client/api";
+import { kstTime } from "@/lib/briefing/kst";
+import { Badge, type BadgeTone } from "@/components/ui/Badge";
+import { ChangeRate } from "@/components/ui/ChangeRate";
 import { SearchBox } from "./SearchBox";
 import { useApp } from "./AppProvider";
 
 const MOOD: Record<MoodLevel, { tone: BadgeTone; icon: string; label: string }> = {
   POSITIVE: { tone: "good", icon: "🟢", label: "맑음" },
-  NEUTRAL: { tone: "neutral", icon: "🟡", label: "보통" },
+  NEUTRAL: { tone: "neutral", icon: "🟡", label: "보합" },
   CAUTION: { tone: "danger", icon: "🔴", label: "주의" },
 };
+
+/** 탭을 다시 열었을 때 이만큼 지났으면 브리핑을 새로 받음 */
+const BRIEFING_STALE_MS = 15 * 60_000;
+
+type BriefingState =
+  | { status: "loading" }
+  | { status: "ready"; data: BriefingTodayResponse }
+  | { status: "error"; message: string };
+
+/** /api/briefing/today — 처음 열 때, 탭으로 돌아왔을 때(15분 경과), 새로고침 버튼을 눌렀을 때 */
+function useBriefing() {
+  const [state, setState] = useState<BriefingState>({ status: "loading" });
+  const fetchedAt = useRef(0);
+  const ctrl = useRef<AbortController | null>(null);
+
+  const load = useCallback(async () => {
+    ctrl.current?.abort();
+    const c = new AbortController();
+    ctrl.current = c;
+    fetchedAt.current = Date.now();
+    try {
+      const data = await api.getBriefing(c.signal);
+      if (!c.signal.aborted) setState({ status: "ready", data });
+    } catch (err) {
+      if (c.signal.aborted) return;
+      const message = err instanceof Error ? err.message : "아침 브리핑을 불러오지 못했어요.";
+      // 이미 보여주던 브리핑이 있으면 그대로 둠
+      setState((prev) => (prev.status === "ready" && prev.data.briefing ? prev : { status: "error", message }));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - fetchedAt.current > BRIEFING_STALE_MS) void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      ctrl.current?.abort();
+    };
+  }, [load]);
+
+  return { state, reload: load };
+}
+
+/** "2026-11-28" → "11/28" */
+function mmdd(date: string): string {
+  const [, m, d] = date.split("-");
+  return m && d ? `${m}/${d}` : date;
+}
+
+function formatIndexClose(q: MarketIndexQuote): string {
+  const n = q.close.toLocaleString("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return q.symbol === "KRW=X" ? `${n}원` : n;
+}
+
+function IndexCard({ q }: { q: MarketIndexQuote }) {
+  return (
+    <div className="rounded-xl bg-surface px-3 py-2.5 shadow-card">
+      <div className="text-sm text-muted">{q.name}</div>
+      <div className="mt-0.5 text-lg font-bold tabular-nums">{formatIndexClose(q)}</div>
+      <ChangeRate rate={q.change_rate} className="text-[0.9375rem]" />
+    </div>
+  );
+}
 
 function ToolButton({
   pressed,
@@ -58,8 +126,12 @@ export function TopBriefingBar() {
   } = useApp();
   const [open, setOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
-  const b = SAMPLE_BRIEFING; // Phase 4: /api/briefing/today 로 교체
-  const mood = MOOD[b.mood_level];
+  const { state: briefingState, reload: reloadBriefing } = useBriefing();
+  const res = briefingState.status === "ready" ? briefingState.data : null;
+  const b = res?.briefing ?? null;
+  const mood = b ? MOOD[b.mood_level] : null;
+  const dateLabel = res?.briefing_date ? (res.is_today ? "오늘" : `${mmdd(res.briefing_date)} 기준`) : null;
+  const generated = b?.generated_at ? new Date(b.generated_at) : null;
 
   // 우측 상세 패널의 sticky 위치 계산용으로 상단 바 높이를 CSS 변수에 기록
   useEffect(() => {
@@ -100,7 +172,10 @@ export function TopBriefingBar() {
 
           <div className="flex items-center gap-1 overflow-x-auto wide:ml-auto">
             <ToolButton
-              onClick={() => void refreshWatchlist()}
+              onClick={() => {
+                void refreshWatchlist();
+                void reloadBriefing();
+              }}
               disabled={watchlistLoading}
               icon={<RotateCw className={`size-[1.15rem] ${watchlistLoading ? "animate-spin" : ""}`} aria-hidden />}
             >
@@ -126,49 +201,99 @@ export function TopBriefingBar() {
 
         {/* ── 2행: 아침 1분 브리핑 ── */}
         <div className="rounded-2xl bg-surface-2">
-          <button
-            type="button"
-            onClick={() => setOpen((o) => !o)}
-            aria-expanded={open}
-            aria-controls="briefing-detail"
-            className="flex min-h-12 w-full flex-wrap items-center gap-x-5 gap-y-1.5 rounded-2xl px-4 py-2 text-left"
-          >
-            <span className="flex items-center gap-2 text-sm font-semibold text-muted">
-              ☀️ 아침 1분 브리핑 {b.is_sample && <SampleTag />}
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="text-sm text-muted">미 증시</span>
-              <Badge tone={mood.tone} icon={mood.icon}>
-                {mood.label}
-              </Badge>
-              <span className="font-semibold">{b.mood_one_line}</span>
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="text-sm text-muted">환율</span>
-              <span className="font-semibold">{b.fx_summary}</span>
-            </span>
-            <span className="flex flex-wrap items-center gap-1.5">
-              <span className="text-sm text-muted">테마</span>
-              {b.hot_themes.map((t) => (
-                <span key={t} className="rounded-lg bg-surface px-2 py-0.5 text-sm font-semibold shadow-card">
-                  {t}
+          {!b || !mood ? (
+            <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2" aria-live="polite">
+              <span className="text-sm font-semibold text-muted">☀️ 아침 1분 브리핑</span>
+              <span className="text-[0.9375rem] text-muted">
+                {briefingState.status === "loading"
+                  ? "브리핑을 불러오는 중이에요…"
+                  : briefingState.status === "error"
+                    ? briefingState.message
+                    : (res?.notice ?? "아직 저장된 아침 브리핑이 없어요.")}
+              </span>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setOpen((o) => !o)}
+                aria-expanded={open}
+                aria-controls="briefing-detail"
+                className="flex min-h-12 w-full flex-wrap items-center gap-x-5 gap-y-1.5 rounded-2xl px-4 py-2 text-left"
+              >
+                <span className="flex items-center gap-2 text-sm font-semibold text-muted">
+                  ☀️ 아침 1분 브리핑
+                  {dateLabel && (
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${
+                        res?.is_today ? "bg-primary text-on-primary" : "bg-surface-3 text-muted"
+                      }`}
+                    >
+                      {dateLabel}
+                    </span>
+                  )}
                 </span>
-              ))}
-            </span>
-            <span className="ml-auto flex items-center gap-1 text-sm font-semibold text-muted">
-              {open ? "접기" : "자세히"}
-              <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
-            </span>
-          </button>
-          {open && (
-            <ul id="briefing-detail" className="space-y-1.5 border-t border-line px-4 py-3 text-base">
-              {b.detail_bullets.map((line, i) => (
-                <li key={i} className="flex gap-2">
-                  <span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-muted" aria-hidden />
-                  {line}
-                </li>
-              ))}
-            </ul>
+                <span className="flex items-center gap-2">
+                  <Badge tone={mood.tone} icon={mood.icon}>
+                    {mood.label}
+                  </Badge>
+                  <span className="font-semibold">{b.mood_one_line}</span>
+                </span>
+                {b.fx_summary && (
+                  <span className="flex items-center gap-2">
+                    <span className="text-sm text-muted">환율</span>
+                    <span className="font-semibold">{b.fx_summary}</span>
+                  </span>
+                )}
+                {b.hot_themes.length > 0 && (
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-sm text-muted">테마</span>
+                    {b.hot_themes.map((t) => (
+                      <span key={t} className="rounded-lg bg-surface px-2 py-0.5 text-sm font-semibold shadow-card">
+                        {t}
+                      </span>
+                    ))}
+                  </span>
+                )}
+                <span className="ml-auto flex items-center gap-1 text-sm font-semibold text-muted">
+                  {open ? "접기" : "자세히"}
+                  <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+                </span>
+              </button>
+              {open && (
+                <div
+                  id="briefing-detail"
+                  className="max-h-[60vh] space-y-3 overflow-y-auto border-t border-line px-4 py-3"
+                >
+                  {b.indices.length > 0 && (
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                      {b.indices.map((q) => (
+                        <IndexCard key={q.symbol} q={q} />
+                      ))}
+                    </div>
+                  )}
+                  {b.indices.length < 5 && (
+                    <p className="text-sm text-muted">일부 지표는 받아오지 못해 빠졌어요.</p>
+                  )}
+                  <ul className="space-y-1.5 text-base">
+                    {b.detail_bullets.map((line, i) => (
+                      <li key={i} className="flex gap-2">
+                        <span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-muted" aria-hidden />
+                        {line}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-sm text-muted">
+                    {generated && !Number.isNaN(generated.getTime())
+                      ? `${mmdd(b.briefing_date)} ${kstTime(generated)} 생성 · `
+                      : ""}
+                    지수·환율 수치는 Yahoo Finance 실제 값,{" "}
+                    {b.ai_generated ? "문장은 Gemini AI가 뉴스 제목으로 정리했어요." : "AI 해설 없이 수치만 정리했어요."}{" "}
+                    투자 판단은 직접 확인해 주세요.
+                  </p>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

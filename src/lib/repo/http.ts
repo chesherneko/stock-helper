@@ -13,10 +13,3 @@ export function errorResponse(err: unknown): NextResponse<ApiErrorBody> {
     { status: 500 },
   );
 }
-
-export function notImplemented(phase: number, feature: string): NextResponse<ApiErrorBody & { phase: number }> {
-  return NextResponse.json(
-    { error: `${feature} 기능은 Phase ${phase}에서 구현됩니다.`, code: "NOT_IMPLEMENTED", phase },
-    { status: 501 },
-  );
-}

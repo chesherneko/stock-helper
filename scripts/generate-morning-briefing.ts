@@ -1,5 +1,137 @@
 /**
- * [Phase 4] GitHub Actions(평일 08:15 KST)에서 실행할 아침 브리핑 생성 스크립트.
+ * [Phase 4] 아침 1분 브리핑 생성 (GitHub Actions 평일 08:15 KST 자동 실행, 로컬 수동 실행 가능).
+ *
+ *   npm run briefing:generate                # 수집 → Gemini 요약 → Supabase morning_briefings upsert
+ *   npm run briefing:generate -- --dry-run   # DB 에 쓰지 않고 결과 JSON 만 출력
+ *
+ * 1) Yahoo Finance 로 다우·S&P500·나스닥·필라델피아 반도체·원/달러 환율의 직전 종가와 등락률 수집 (각 10초 제한)
+ *    → 일부가 실패해도 나머지로 진행. 5개 모두 실패하면 아무것도 저장하지 않고 종료 코드 1.
+ * 2) 구글 뉴스 RSS 로 간밤 시장 뉴스 제목 수집 (쿼리 3개 × 8건, 중복 제거)
+ * 3) Gemini 는 분위기 등급·1줄 요약·환율 해석·테마 3개·상세 3~5줄만 JSON 으로 생성
+ *    (수치는 코드 값 그대로 저장. 입력에 없는 숫자를 쓰면 버리고 다시 요청)
+ *    Gemini 가 끝내 실패하면 코드 기본 문장으로 저장 (오늘 AI 브리핑이 이미 있으면 덮어쓰지 않음)
+ * 4) briefing_date = 한국 시간(Asia/Seoul) 기준 날짜로 upsert
+ *
+ * 필요한 환경 변수: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY (선택 GEMINI_MODEL, GEMINI_FALLBACK_MODEL)
+ * server-only 모듈을 함께 쓰므로 package.json 에서 tsx --conditions=react-server 로 실행합니다.
  */
-export {};
-console.log("generate-morning-briefing: Phase 4에서 구현 예정입니다.");
+import { loadEnvConfig } from "@next/env";
+import { createClient } from "@supabase/supabase-js";
+
+loadEnvConfig(process.cwd());
+
+const DRY_RUN = process.argv.includes("--dry-run");
+const IN_ACTIONS = process.env.GITHUB_ACTIONS === "true";
+const DB_TIMEOUT_MS = 10_000;
+
+function warn(msg: string) {
+  console.warn(IN_ACTIONS ? `::warning::${msg}` : `⚠️  ${msg}`);
+}
+function fail(msg: string): never {
+  console.error(IN_ACTIONS ? `::error::${msg}` : `❌ ${msg}`);
+  process.exit(1);
+}
+function envValue(name: string): string {
+  const v = (process.env[name] ?? "").trim();
+  return v && !v.includes("your-") ? v : "";
+}
+
+async function main() {
+  // env 를 읽은 뒤에 불러와야 GEMINI_* 값이 반영됩니다.
+  const { kstDate, kstTime } = await import("../src/lib/briefing/kst");
+  const { fetchBriefingIndices, indexFact, FX_SYMBOL, BRIEFING_SYMBOLS } = await import("../src/lib/briefing/marketIndices");
+  const { fetchBriefingNews } = await import("../src/lib/briefing/briefingNews");
+  const { fallbackBriefingText, assembleBriefing } = await import("../src/lib/briefing/compose");
+  const { generateBriefingText } = await import("../src/lib/adapters/gemini");
+
+  const now = new Date();
+  const briefingDate = kstDate(now);
+  console.log(`☀️  아침 브리핑 생성 — 기준일 ${briefingDate} (KST ${kstTime(now)})${DRY_RUN ? " [dry-run]" : ""}`);
+
+  const supabaseUrl = envValue("NEXT_PUBLIC_SUPABASE_URL");
+  const serviceKey = envValue("SUPABASE_SERVICE_ROLE_KEY");
+  if (!DRY_RUN && (!supabaseUrl || !serviceKey)) {
+    fail("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 가 없어 저장할 수 없어요. (--dry-run 으로는 확인 가능)");
+  }
+
+  // 1) 지표 + 2) 뉴스 (동시에)
+  const [idx, news] = await Promise.all([fetchBriefingIndices(), fetchBriefingNews()]);
+  for (const q of idx.quotes) console.log(`  📈 ${indexFact(q)}`);
+  for (const f of idx.failures) warn(`${f.name}(${f.symbol}) 수집 실패: ${f.reason} → 빼고 진행`);
+  if (idx.quotes.length === 0) fail(`지표 ${BRIEFING_SYMBOLS.length}개를 모두 받지 못해 저장하지 않고 끝냅니다.`);
+  for (const f of news.failures) warn(`뉴스 "${f.query}" 수집 실패: ${f.reason}`);
+  console.log(`  📰 뉴스 ${news.items.length}건 (중복 제거 후)`);
+
+  // 3) Gemini 요약
+  const fx = idx.quotes.find((q) => q.symbol === FX_SYMBOL) ?? null;
+  let text;
+  let aiGenerated = true;
+  if (!envValue("GEMINI_API_KEY")) {
+    warn("GEMINI_API_KEY 가 없어 AI 해설 없이 수치만 저장해요.");
+    text = fallbackBriefingText(idx.quotes);
+    aiGenerated = false;
+  } else {
+    try {
+      text = await generateBriefingText({
+        briefingDate,
+        indexFacts: idx.quotes.map(indexFact),
+        missing: idx.failures.map((f) => f.name),
+        fxClose: fx?.close ?? null,
+        news: news.items.map((n) => ({ title: n.title, press: n.press, published_at: n.published_at })),
+      });
+    } catch (err) {
+      warn(`Gemini 요약 실패: ${err instanceof Error ? err.message : String(err)} → 코드 기본 문장으로 저장`);
+      text = fallbackBriefingText(idx.quotes);
+      aiGenerated = false;
+    }
+  }
+
+  const briefing = assembleBriefing({
+    briefingDate,
+    text,
+    indices: idx.quotes,
+    aiGenerated,
+    newsCount: news.items.length,
+    generatedAt: now,
+  });
+
+  if (DRY_RUN) {
+    console.log(JSON.stringify(briefing, null, 2));
+    console.log("✅ dry-run: DB 에는 저장하지 않았어요.");
+    return;
+  }
+
+  // 4) Supabase upsert (briefing_date = KST)
+  const fetchWithTimeout: typeof fetch = (input, init) => {
+    const timeout = AbortSignal.timeout(DB_TIMEOUT_MS);
+    return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
+  };
+  const db = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: fetchWithTimeout },
+  });
+
+  if (!aiGenerated) {
+    const { data: existing } = await db
+      .from("morning_briefings")
+      .select("payload")
+      .eq("briefing_date", briefingDate)
+      .maybeSingle();
+    if ((existing?.payload as { ai_generated?: boolean } | undefined)?.ai_generated) {
+      warn("오늘 AI 브리핑이 이미 저장돼 있어 기본 문장으로 덮어쓰지 않았어요.");
+      return;
+    }
+  }
+
+  const { error } = await db
+    .from("morning_briefings")
+    .upsert({ briefing_date: briefingDate, payload: briefing, created_at: now.toISOString() }, { onConflict: "briefing_date" });
+  if (error) fail(`Supabase 저장 실패: ${error.message}`);
+
+  console.log(`  ${briefing.mood_level} · ${briefing.mood_one_line}`);
+  console.log(`  환율: ${briefing.fx_summary}`);
+  console.log(`  테마: ${briefing.hot_themes.join(", ") || "(없음)"}`);
+  console.log(`✅ morning_briefings(${briefingDate}) 저장 완료${aiGenerated ? "" : " — AI 해설 없이 수치만"}`);
+}
+
+main().catch((err) => fail(err instanceof Error ? (err.stack ?? err.message) : String(err)));

@@ -2,15 +2,14 @@
 
 국내 주식(코스피·코스닥) 단기 매매용 **3초 요약 → 클릭 시 상세** 대시보드입니다. 전체 명세는 `SPEC.md`(작업지시서)를 따릅니다.
 
-## 현재 단계: Phase 3
+## 현재 단계: Phase 4 (전체 완료)
 
-| 구현됨 | 자리만 준비됨 |
+| 단계 | 구현 내용 |
 | --- | --- |
-| **Phase 1** Next.js + Tailwind, Supabase 스키마·시드, 반응형 2단/서랍, 큰 글씨·다크모드, PIN 관심종목 | 아침 브리핑 배치, PWA, 배포 (Phase 4) |
-| **Phase 2** DART corpCode 매핑(`npm run seed:dart`), `[이슈·뉴스]`(구글 뉴스 RSS + DART 7일 공시 + Gemini 요약, 10분 캐시, 기사 읽기 모드), `[재무 체크]`(CFS→OFS 폴백 + 코드 신호등 + Gemini 2줄 해설, 14일 캐시) | |
-| **Phase 3** `[시장 히트맵]`(ECharts 트리맵, 거래대금/시총 토글, 900px 미만 섹터 축약), `[오늘 돈 몰리는 곳]`, `[차트 분석]`(Lightweight Charts v5 + 4종 프리셋 + 1줄 해설, LLM 미사용) | |
-
-Phase 4 API(`/api/briefing/today`)는 아직 `501 NOT_IMPLEMENTED`를 돌려줍니다.
+| **Phase 1** | Next.js + Tailwind, Supabase 스키마·시드, 반응형 2단/서랍, 큰 글씨·다크모드, PIN 관심종목 |
+| **Phase 2** | DART corpCode 매핑(`npm run seed:dart`), `[이슈·뉴스]`(구글 뉴스 RSS + DART 7일 공시 + Gemini 요약, 10분 캐시, 기사 읽기 모드), `[재무 체크]`(CFS→OFS 폴백 + 코드 신호등 + Gemini 2줄 해설, 14일 캐시) |
+| **Phase 3** | `[시장 히트맵]`(ECharts 트리맵, 거래대금/시총 토글, 900px 미만 섹터 축약), `[오늘 돈 몰리는 곳]`, `[차트 분석]`(Lightweight Charts v5 + 4종 프리셋 + 1줄 해설, LLM 미사용) |
+| **Phase 4** | 아침 1분 브리핑 배치(GitHub Actions 평일 08:15 KST), 상단 브리핑 바 실데이터, PWA(홈 화면 추가), Vercel 배포 |
 
 ## 실행
 
@@ -48,6 +47,7 @@ npm run dev                  # http://localhost:3000
 | GET | `/api/stocks/005930/issue?force=false` | 뉴스·공시 요약 (10분 캐시, `force=true`로 새로고침) |
 | GET | `/api/stocks/005930/financials?force=false` | 재무 신호등·표·2줄 해설 (14일 캐시) |
 | GET | `/api/news/read?url=기사주소` | 읽기 모드 본문 추출 (저장·캐시 안 함) |
+| GET | `/api/briefing/today` | 가장 최근 아침 브리핑 1건 + `briefing_date`·`is_today` (비어 있으면 빈 상태 안내) |
 
 ## Phase 2: 이슈·뉴스 / 재무 체크
 
@@ -102,11 +102,12 @@ src/
 │   ├── repo/            # 종목·관심종목 저장소 (Supabase ↔ 인메모리 폴백)
 │   ├── client/          # 브라우저용 API 클라이언트, SHA-256, localStorage
 │   ├── adapters/        # opendart, dartCommon, googleNews, gemini (Phase 2) · marketData (Phase 3)
+│   ├── briefing/        # KST 날짜, Yahoo 지표 수집, 브리핑 뉴스, 기본 문장 (Phase 4)
 │   ├── net/             # safeFetch (읽기 모드용 SSRF 방어 fetch)
 │   ├── news/            # reader (Readability 본문 추출)
 │   ├── analysis/        # financialSignal, disclosureKeywords (Phase 2) · 차트 지표 시그니처 (Phase 3)
 │   ├── services/        # 이슈·재무 조립 (캐시 → 외부 수집 → 판정 → 요약)
-│   └── data/            # 시드 종목, 예시 브리핑
+│   └── data/            # 시드 종목
 └── types/               # 도메인 공용 타입
 supabase/
 ├── migrations/001_init.sql
@@ -126,3 +127,47 @@ supabase/
 - 섹터는 `stock_master.custom_sector`로 붙이며 미등록·미지정 종목은 `기타`. 상위 종목의 섹터를 `seed.sql` 방식으로 지정해 두면 히트맵이 더 잘 나뉩니다.
 - 이동평균·볼린저·지지저항·매물대·캔들 패턴·1줄 해설은 `src/lib/analysis/`의 TypeScript 코드로만 계산합니다(Gemini 호출 없음).
 - **AI 쉬운 해설:** 4가지 프리셋의 계산 결과를 사실 문장으로 만들어 Gemini에 넘기고, 쉬운 말 3줄로 풀어 쓰게 합니다. 해설에 사실 문장에 없는 숫자가 나오면 버리고 다시 요청하며, 예측·매매 추천은 하지 않도록 지시합니다. `GEMINI_API_KEY`가 없으면 안내만 보여요.
+
+## Phase 4: 아침 1분 브리핑 / PWA / 배포
+
+### 아침 브리핑이 만들어지는 방식
+- `npm run briefing:generate` (`scripts/generate-morning-briefing.ts`)
+  1. **지표(코드 수집):** Yahoo Finance 차트 API로 다우(`^DJI`)·S&P500(`^GSPC`)·나스닥(`^IXIC`)·필라델피아 반도체(`^SOX`)·원/달러(`KRW=X`)의 직전 종가와 전일 대비 등락률을 받습니다. 요청마다 10초 제한, 일부가 실패하면 빼고 진행하고 5개 모두 실패하면 저장하지 않고 끝냅니다.
+  2. **뉴스:** 구글 뉴스 RSS로 `뉴욕증시 마감`·`국내증시 개장 전망`·`반도체 환율`(최근 1일, 각 8건)을 받아 제목 중복을 없앱니다. 명세의 네이버 뉴스 API는 약관상 결과를 AI에 넣을 수 없어 쓰지 않으며, 네이버 키도 필요 없습니다.
+  3. **Gemini:** 분위기 등급(`POSITIVE`/`NEUTRAL`/`CAUTION`), 45자 1줄 요약, 환율 한 줄, 테마 3개, 상세 3~5줄만 JSON으로 씁니다. 지표·뉴스 제목에 없는 숫자를 쓰거나 환율 수치가 빠지면 버리고 다시 요청합니다. 끝내 실패하면 코드가 수치만으로 기본 문장을 만들어 저장합니다(그날 AI 브리핑이 이미 있으면 덮어쓰지 않음).
+  4. `briefing_date`는 **한국 시간(Asia/Seoul)** 날짜로 계산해 `morning_briefings`에 upsert합니다. 화면의 지수·환율 숫자는 1번에서 받은 값 그대로입니다.
+- `npm run briefing:generate -- --dry-run` 은 DB에 쓰지 않고 결과 JSON만 출력합니다.
+- 상단 바는 `/api/briefing/today`로 가장 최근 1건을 보여 주므로, 주말이나 08:15 전에도 직전 브리핑이 `MM/DD 기준`으로 표시됩니다.
+
+### ① 로컬 실행
+```bash
+npm install
+cp .env.example .env.local      # Supabase·Gemini 값 입력
+npm run dev                     # http://localhost:3000
+npm run briefing:generate -- --dry-run   # 브리핑 미리보기 (DB 저장 안 함)
+npm run briefing:generate                # 실제 저장 → 새로고침하면 상단 바에 표시
+```
+
+### ② GitHub Actions Secrets (저장소 → Settings → Secrets and variables → Actions)
+| 이름 | 필수 | 설명 |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | ✅ | Supabase 프로젝트 주소 |
+| `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Supabase service_role 키 (DB 쓰기용) |
+| `GEMINI_API_KEY` | ✅ | Gemini API 키 (없으면 수치만 저장) |
+| `GEMINI_API_KEY_2` | 선택 | 예비 키 |
+| `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | 선택 | 비우면 `gemini-3.5-flash` → `gemini-3.5-flash-lite` |
+
+- 워크플로: `.github/workflows/morning-briefing.yml`, cron `15 23 * * 0-4`(UTC) = 평일 08:15 KST. GitHub 스케줄은 혼잡하면 몇 분~수십 분 늦게 시작될 수 있습니다.
+- 처음 한 번은 Actions 탭 → **아침 1분 브리핑** → **Run workflow**로 수동 실행해 확인하세요. 스케줄 실행은 기본 브랜치(main)의 워크플로만 동작합니다.
+
+### ③ Vercel 배포
+1. [vercel.com](https://vercel.com) → **Add New → Project** → 이 GitHub 저장소 Import (Framework: Next.js, 설정 그대로)
+2. **Environment Variables**에 `.env.local`과 같은 값 등록: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENDART_API_KEY`, `GEMINI_API_KEY`(선택 `GEMINI_API_KEY_2`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`)
+3. **Deploy** → 이후 main에 push할 때마다 자동 배포. 환경 변수를 바꾸면 Deployments에서 **Redeploy** 해야 반영됩니다.
+- 모든 API Route는 `dynamic = "force-dynamic"` + `Cache-Control: no-store`라 빌드 때 미리 렌더링되지 않고, Gemini를 부르는 Route는 `maxDuration` 60초입니다(Vercel Hobby 한도 안).
+
+### ④ 태블릿·PC 홈 화면에 추가
+- **iPad / iPhone (Safari):** 공유 버튼 → **홈 화면에 추가** → 아이콘을 누르면 주소창 없는 독립 창으로 열립니다.
+- **안드로이드 태블릿 (Chrome):** 오른쪽 위 ⋮ → **홈 화면에 추가** 또는 **앱 설치**.
+- **PC (Chrome·Edge):** 주소창 오른쪽의 **앱 설치** 아이콘(⊕) 또는 ⋮ → **앱 설치** → 작업 표시줄에 고정.
+- 오프라인 캐시(Service Worker)는 일부러 넣지 않았습니다. 시세가 오래된 캐시에 갇히지 않고, 열 때마다 최신 값을 받습니다.

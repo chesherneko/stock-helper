@@ -44,11 +44,3 @@ export function MarketBadge({ market }: { market: string }) {
     </span>
   );
 }
-
-export function SampleTag() {
-  return (
-    <span className="rounded-md bg-surface-3 px-1.5 py-0.5 text-xs font-semibold text-muted">
-      예시
-    </span>
-  );
-}

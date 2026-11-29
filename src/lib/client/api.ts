@@ -1,5 +1,6 @@
 import type {
   ApiErrorBody,
+  BriefingTodayResponse,
   ChartAiResponse,
   ChartAnalysisResponse,
   ChartPreset,
@@ -48,6 +49,7 @@ async function request<T>(url: string, init: RequestInit & { pinHash?: string } 
 }
 
 export const api = {
+  getBriefing: (signal?: AbortSignal) => request<BriefingTodayResponse>("/api/briefing/today", { signal }),
   search: (q: string, signal?: AbortSignal) =>
     request<SearchResponse>(`/api/stocks/search?q=${encodeURIComponent(q)}`, { signal }),
   getWatchlist: (pinHash: string) => request<WatchlistResponse>("/api/watchlist", { pinHash }),
