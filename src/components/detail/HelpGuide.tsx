@@ -3,8 +3,9 @@
 import { useEffect, useRef } from "react";
 import "./guides/maCrossGuide.css";
 import "./guides/maOrderGuide.css";
+import "./guides/srGuide.css";
 
-export type HelpGuideKey = "ma-cross" | "ma-order";
+export type HelpGuideKey = "ma-cross" | "ma-order" | "sr";
 
 type Mount = (root: HTMLElement, opts: { onClose: () => void }) => () => void;
 
@@ -12,6 +13,7 @@ type Mount = (root: HTMLElement, opts: { onClose: () => void }) => () => void;
 const GUIDES: Record<HelpGuideKey, { scope: string; load: () => Promise<Mount> }> = {
   "ma-cross": { scope: "ma-guide", load: () => import("./guides/maCrossGuide").then((m) => m.mountMaCrossGuide) },
   "ma-order": { scope: "ma-order-guide", load: () => import("./guides/maOrderGuide").then((m) => m.mountMaOrderGuide) },
+  sr: { scope: "sr-guide", load: () => import("./guides/srGuide").then((m) => m.mountSrGuide) },
 };
 
 /**

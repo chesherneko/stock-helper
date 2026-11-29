@@ -461,6 +461,13 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
           })}
         </div>
         <div ref={bodyRef} role="tabpanel" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-5 [&>*]:shrink-0">
+          {tab === "sr" && (
+            <GuideButton
+              title="지지·저항 & 매물대 6단계로 보기"
+              sub="막히고 버티는 자리, 역할 바뀜, 속임수까지 차근차근"
+              onClick={() => setGuide("sr")}
+            />
+          )}
           {tab === "ma" ? <MaContent onGuide={setGuide} /> : CONTENT[tab]}
           <p className="text-sm text-muted">그림은 설명을 위한 예시이며 실제 시세가 아니에요. 모든 신호는 참고용이에요.</p>
         </div>
