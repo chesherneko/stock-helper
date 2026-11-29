@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, PlayCircle, X } from "lucide-react";
+import { ChevronRight, PlayCircle, TriangleAlert, X } from "lucide-react";
 import type { ChartPreset } from "@/types";
 import { CHART_PRESETS } from "@/types";
 import Image, { type StaticImageData } from "next/image";
@@ -123,12 +123,16 @@ function Points({ items }: { items: ReactNode[] }) {
   );
 }
 
+/** 주의 상자: "주의" 꼬리표를 따로 한 줄로 두어 본문과 섞여 읽히지 않게 한다 */
 function Caution({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-base leading-relaxed text-amber-900 break-keep dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
-      <strong className="font-bold">주의 </strong>
-      {children}
-    </p>
+    <div className="rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+      <p className="flex items-center gap-1.5 text-[0.9375rem] font-bold">
+        <TriangleAlert className="size-[1.1em] shrink-0" aria-hidden />
+        주의하세요
+      </p>
+      <p className="mt-1 text-base leading-relaxed break-keep">{children}</p>
+    </div>
   );
 }
 
