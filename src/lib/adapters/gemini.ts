@@ -160,7 +160,9 @@ async function callGeminiModel(model: string, system: string, prompt: string, sc
         throw new KeySwitchError();
       }
     }
-    if ((res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(body)) || res.status === 403) {
+    // 401: 새 형식(AQ.) 키가 잘못됐을 때 Google 이 돌려주는 코드
+    const badKey = res.status === 401 || (res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(body));
+    if (badKey || res.status === 403) {
       // 예비 키가 잘못됐거나 권한이 없으면 그 키만 오늘 하루 빼고 다른 키로
       if (picked.total > 1) {
         restGeminiKey(index, model, nextPacificMidnight());
@@ -170,7 +172,7 @@ async function callGeminiModel(model: string, system: string, prompt: string, sc
         }
       }
     }
-    if (res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(body)) {
+    if (badKey) {
       throw new UpstreamError("gemini", "missing_key", "Gemini 키가 올바르지 않아 AI 요약 대신 기본 정리를 보여드려요.");
     }
     if (res.status === 403) {
