@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { errorResponse } from "@/lib/repo/http";
+import { withTiming } from "@/lib/net/timing";
 import { getStockChart, parsePreset } from "@/lib/services/stockChart";
 import { parseRange } from "@/lib/analysis/chartTimeframe";
 
@@ -17,8 +18,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
     const preset = parsePreset(req.nextUrl.searchParams.get("preset"));
     const range = parseRange(req.nextUrl.searchParams.get("range"));
     const force = req.nextUrl.searchParams.get("force") === "true";
-    const body = await getStockChart(code, preset, force, range);
-    return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
+    const { value: body, header } = await withTiming(`chart ${code}`, () => getStockChart(code, preset, force, range));
+    return NextResponse.json(body, { headers: { "Cache-Control": "no-store", "Server-Timing": header } });
   } catch (err) {
     return errorResponse(err);
   }

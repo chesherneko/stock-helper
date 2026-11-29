@@ -1,4 +1,5 @@
 import "server-only";
+import { timed } from "@/lib/net/timing";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { memDb } from "./memoryStore";
 
@@ -43,7 +44,7 @@ export async function readCache<T>(
   }
   let query = sb.from(table).select("payload, expires_at, updated_at").eq(keyColumn(table), stockCode);
   if (!allowExpired) query = query.gt("expires_at", nowIso);
-  const { data, error } = await query.maybeSingle();
+  const { data, error } = await timed("db_cache_read", async () => query.maybeSingle());
   if (error) {
     console.warn(`[${table}] 캐시 조회 실패`, error.message);
     return null;
@@ -70,7 +71,9 @@ export async function writeCache(
     return row;
   }
   const key = keyColumn(table);
-  const { error } = await sb.from(table).upsert({ [key]: stockCode, ...extra, ...row }, { onConflict: key });
+  const { error } = await timed("db_cache_write", async () =>
+    sb.from(table).upsert({ [key]: stockCode, ...extra, ...row }, { onConflict: key }),
+  );
   if (error) console.warn(`[${table}] 캐시 저장 실패`, error.message);
   return row;
 }

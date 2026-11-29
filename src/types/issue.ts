@@ -83,6 +83,8 @@ export interface StockIssue {
   notices: string[];
   /** AI 가 일시 오류(503 등)로 빠짐 → 화면이 잠시 뒤 자동으로 다시 요청 */
   ai_retry?: boolean;
+  /** 목록만 먼저 보낸 빠른 응답: AI 요약을 이어서 받아야 함 (저장되지 않음) */
+  ai_pending?: boolean;
   generated_at: string;
 }
 

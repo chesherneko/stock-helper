@@ -1,4 +1,5 @@
 import "server-only";
+import { timed } from "@/lib/net/timing";
 import type { DataSource, StockMaster, StockSearchItem } from "@/types";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { memDb } from "./memoryStore";
@@ -80,16 +81,51 @@ export async function stockExists(code: string): Promise<boolean> {
 }
 
 /** 종목 1건 조회 (없으면 null) */
+/**
+ * 종목 한 건 서버 메모리 보관 (Supabase 가 멀리 있어 한 번 오가는 데 시간이 걸림).
+ * 종목명·업종은 주간 배치로만 바뀌므로 6시간, 없는 종목은 10분 보관.
+ * 상세를 열면 뉴스·시세·재무 요청이 동시에 오므로 같은 종목 조회는 1번으로 합칩니다.
+ */
+const STOCK_TTL_MS = 6 * 60 * 60_000;
+const STOCK_MISS_TTL_MS = 10 * 60_000;
+const gStock = globalThis as unknown as {
+  __stockMaster?: Map<string, { row: StockMaster | null; at: number }>;
+  __stockMasterInflight?: Map<string, Promise<StockMaster | null>>;
+};
+const stockStore = (gStock.__stockMaster ??= new Map());
+const stockInflight = (gStock.__stockMasterInflight ??= new Map());
+
+function rememberStock(code: string, row: StockMaster | null) {
+  stockStore.delete(code);
+  stockStore.set(code, { row, at: Date.now() });
+  while (stockStore.size > 2000) stockStore.delete(stockStore.keys().next().value!);
+}
+
 export async function getStock(code: string): Promise<StockMaster | null> {
   const sb = getSupabaseServer();
   if (!sb) return memDb().stocks.get(code) ?? null;
-  const { data, error } = await sb
-    .from("stock_master")
-    .select("stock_code, corp_code, stock_name, market, custom_sector, updated_at")
-    .eq("stock_code", code)
-    .maybeSingle();
-  if (error) throw new RepoError("SERVER_ERROR", `종목 조회 실패: ${error.message}`, 500);
-  return (data as StockMaster | null) ?? null;
+  const hit = stockStore.get(code);
+  if (hit && Date.now() - hit.at < (hit.row ? STOCK_TTL_MS : STOCK_MISS_TTL_MS)) return hit.row;
+
+  let job = stockInflight.get(code);
+  if (!job) {
+    job = timed("db_stock", async () =>
+      sb
+        .from("stock_master")
+        .select("stock_code, corp_code, stock_name, market, custom_sector, updated_at")
+        .eq("stock_code", code)
+        .maybeSingle(),
+    )
+      .then(({ data, error }) => {
+        if (error) throw new RepoError("SERVER_ERROR", `종목 조회 실패: ${error.message}`, 500);
+        const row = (data as StockMaster | null) ?? null;
+        rememberStock(code, row);
+        return row;
+      })
+      .finally(() => stockInflight.delete(code));
+    stockInflight.set(code, job);
+  }
+  return job;
 }
 
 /** corp_code 만 채워 넣기 (custom_sector 등 다른 값은 건드리지 않음). 실패해도 화면 흐름은 계속. */
@@ -100,6 +136,8 @@ export async function saveCorpCode(code: string, corpCode: string): Promise<void
     if (s) s.corp_code = corpCode;
     return;
   }
+  const cached = stockStore.get(code);
+  if (cached?.row) cached.row = { ...cached.row, corp_code: corpCode };
   const { error } = await sb.from("stock_master").update({ corp_code: corpCode }).eq("stock_code", code);
   if (error) console.warn("[stock_master] corp_code 저장 실패", error.message);
 }

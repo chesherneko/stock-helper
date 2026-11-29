@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import type { FinancialResponse, PeerStockItem, StockOverviewResponse, StockSearchItem } from "@/types";
 import { api } from "@/lib/client/api";
 import { useStockResource } from "@/lib/client/useStockResource";
@@ -19,7 +19,9 @@ import { sectionDomId, type SectionId } from "./common";
 /** 재무(Open DART) 자료를 쓰는 항목 */
 const FIN_SECTIONS: ReadonlySet<SectionId> = new Set<SectionId>(["performance", "finance", "dividend"]);
 
-const fetchFinancials = (code: string, force: boolean, signal: AbortSignal) => api.getFinancials(code, force, signal);
+export const fetchFinancials = (code: string, force: boolean, signal: AbortSignal) => api.getFinancials(code, force, signal);
+/** 재무는 분기마다 바뀌므로 브라우저에서도 30분 보관 (서버 캐시는 14일) */
+export const FINANCIALS_CLIENT_CACHE = { kind: "financials", ttlMs: 30 * 60_000 };
 
 export interface OverviewState {
   data: StockOverviewResponse | null;
@@ -37,16 +39,9 @@ export interface OverviewState {
  */
 export function StockInfoTab({ stock, overview }: { stock: StockSearchItem; overview: OverviewState }) {
   const { selectStock } = useApp();
+  // 항목을 바꿔도 스크롤은 건드리지 않음 ([뉴스·공시] 탭과 같은 동작)
   const [section, setSection] = useState<SectionId>("key");
-  // 아래로 내려 둔 채 다른 항목을 고르면 새 카드의 첫머리가 보이도록.
-  // 탭을 처음 열 때는 스크롤을 건드리지 않음 (개발 모드에서 effect 가 두 번 돌아도 항목이 실제로 바뀔 때만).
-  const shownSection = useRef(section);
-  useEffect(() => {
-    if (shownSection.current === section) return;
-    shownSection.current = section;
-    document.getElementById(sectionDomId(section))?.scrollIntoView({ block: "nearest" });
-  }, [section]);
-  const fin = useStockResource<FinancialResponse>(stock.stock_code, fetchFinancials);
+  const fin = useStockResource<FinancialResponse>(stock.stock_code, fetchFinancials, FINANCIALS_CLIENT_CACHE);
   const autoRetry = useAutoRetry(!!fin.data?.summary?.ai_retry, fin.reload, stock.stock_code);
   const s = fin.data?.summary ?? null;
   const ov = overview.data && overview.data.stockCode === stock.stock_code ? overview.data : null;

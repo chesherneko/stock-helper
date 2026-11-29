@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { errorResponse } from "@/lib/repo/http";
+import { withTiming } from "@/lib/net/timing";
 import { getStockFinancials } from "@/lib/services/stockFinancials";
 import { guardAiRequest } from "@/lib/net/rateLimit";
 
@@ -17,8 +18,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
     const { code } = await params;
     const force = req.nextUrl.searchParams.get("force") === "true";
     if (force) guardAiRequest(req, "financials-force");
-    const body = await getStockFinancials(code, force);
-    return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
+    const { value: body, header } = await withTiming(`financials ${code}`, () => getStockFinancials(code, force));
+    return NextResponse.json(body, { headers: { "Cache-Control": "no-store", "Server-Timing": header } });
   } catch (err) {
     return errorResponse(err);
   }

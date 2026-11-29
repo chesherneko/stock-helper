@@ -1,4 +1,5 @@
 import "server-only";
+import { timed } from "@/lib/net/timing";
 import {
   FINANCIAL_SCHEMA_VERSION,
   FS_DIV_LABEL,
@@ -56,10 +57,10 @@ export async function getStockFinancials(rawCode: unknown, force: boolean): Prom
 
   // 재무제표 · 최신 정기보고서 링크 · 기업개황 · 배당을 병렬 조회 (재무 외에는 실패해도 무시)
   const [finRes, reportRes, companyRes, dividendRes] = await Promise.allSettled([
-    fetchFinancialReports(corpCode),
-    findLatestPeriodicReport(corpCode),
-    fetchCompanyInfo(corpCode),
-    fetchDividendReport(corpCode),
+    timed("dart_fin", () => fetchFinancialReports(corpCode)),
+    timed("dart_report", () => findLatestPeriodicReport(corpCode)),
+    timed("dart_company", () => fetchCompanyInfo(corpCode)),
+    timed("dart_dividend", () => fetchDividendReport(corpCode)),
   ]);
   const company = companyRes.status === "fulfilled" ? companyRes.value : null;
   if (finRes.status === "rejected") return empty([...notices, noticeOf(finRes.reason, "dart")]);
@@ -107,7 +108,9 @@ export async function getStockFinancials(rawCode: unknown, force: boolean): Prom
   let aiFailed = false;
   let aiRetry = false;
   try {
-    const ai = await explainFinancials({ stockName: stock.stock_name, facts, companyFacts: buildCompanyFacts(introInput) });
+    const ai = await timed("gemini", () =>
+      explainFinancials({ stockName: stock.stock_name, facts, companyFacts: buildCompanyFacts(introInput) }),
+    );
     ai_two_lines = ai.lines;
     introLines = ai.intro;
     ai_generated = true;

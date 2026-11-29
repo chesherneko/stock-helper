@@ -166,6 +166,14 @@ npm run briefing:generate                # 실제 저장 → 새로고침하면 
 2. **Environment Variables**에 `.env.local`과 같은 값 등록: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENDART_API_KEY`, `GEMINI_API_KEY`(선택 `GEMINI_API_KEY_2`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`), `ADMIN_HEALTH_SECRET`(키 확인 페이지용)
 3. **Deploy** → 이후 main에 push할 때마다 자동 배포. 환경 변수를 바꾸면 Deployments에서 **Redeploy** 해야 반영됩니다.
 - 모든 API Route는 `dynamic = "force-dynamic"` + `Cache-Control: no-store`라 빌드 때 미리 렌더링되지 않고, Gemini를 부르는 Route는 `maxDuration` 60초입니다(Vercel Hobby 한도 안).
+- 함수 지역은 `vercel.json`의 `"regions": ["icn1"]`(서울)이에요. 네이버·DART·Supabase가 모두 한국에 있어 왕복 시간이 줄어요. Supabase 프로젝트도 서울(ap-northeast-2) 지역이면 가장 빨라요.
+
+### 종목 상세 로딩 속도
+- **단계별 시간 보기:** 상세 API(`issue`·`overview`·`financials`·`chart`) 응답에 `Server-Timing` 헤더가 붙어요. 브라우저 개발자 도구 → Network → 요청 선택 → Timing 탭에서 `db_stock`·`google_news`·`gemini` 같은 단계별 시간이 보이고, 서버 로그에도 `[timing] issue 005930 4210ms ...` 한 줄이 남아요.
+- **뉴스·공시 2단계:** 화면은 먼저 `?stage=quick`으로 기사·공시 목록과 기본 정리를 받아 그리고, 이어서 AI 요약을 받아 바꿔 끼워요. 뉴스·공시 원자료는 서버 메모리에 2분 보관해 두 번째 요청이 다시 받지 않아요.
+- **Gemini 생각 단계:** 재무 2줄 해설만 낮춰요(Gemini 3 계열 `thinkingLevel: low`, 2.5 Flash `thinkingBudget: 0`). 뉴스·공시 요약은 기사별 판정이 들어가 모델 기본값 그대로예요. 재무도 기본값으로 두려면 `GEMINI_THINKING=default`.
+- **종목표 서버 보관:** 종목 한 건 조회(`stock_master`)는 서버 메모리에 6시간 보관하고, 동시에 온 같은 종목 조회는 1번으로 합쳐요. Supabase가 서울이 아닌 지역(예: ap-south-1 뭄바이)이면 특히 도움이 돼요.
+- **브라우저 캐시:** 시세 정보 1분, 뉴스·공시 5분, 재무 30분 동안 다시 묻지 않고 바로 보여 줘요(지나면 보여 주면서 뒤에서 새로 받음). 종목을 고르면 [종목 정보] 탭의 재무도 뒤에서 미리 받아 둬요.
 
 ### ④ 태블릿·PC 홈 화면에 추가
 - **iPad / iPhone (Safari):** 공유 버튼 → **홈 화면에 추가** → 아이콘을 누르면 주소창 없는 독립 창으로 열립니다.

@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { BookOpen, ExternalLink, FileText } from "lucide-react";
+import { BookOpen, ExternalLink, FileText, Loader2 } from "lucide-react";
 import type { NewsLink, RiskLevel, SentimentBadge, StockIssueResponse, StockSearchItem } from "@/types";
 import { api } from "@/lib/client/api";
-import { timeAgo, useStockResource } from "@/lib/client/useStockResource";
+import { timeAgo, useStockResource, type StockFetcher } from "@/lib/client/useStockResource";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { SkeletonLines } from "@/components/ui/PhaseNotice";
 import { AutoRetryNote, ChipBar, ErrorBox, NoticeList, RefreshRow, SectionTitle, SourceTag } from "./DetailCommon";
@@ -33,12 +33,35 @@ const EFFECT_LABEL = {
 
 type IssueSection = "summary" | "news" | "dart";
 
-const fetchIssue = (code: string, force: boolean, signal: AbortSignal) => api.getIssue(code, force, signal);
+/**
+ * 1) 빠른 응답(기사·공시 목록 + 기본 정리)을 먼저 그리고 2) AI 요약이 오면 바꿔 끼움.
+ * AI 요약 요청이 실패하면 먼저 받은 목록은 그대로 두고 안내만 덧붙임.
+ */
+const fetchIssue: StockFetcher<StockIssueResponse> = async (code, force, signal, emit) => {
+  if (force) return api.getIssue(code, true, signal);
+  const quick = await api.getIssue(code, false, signal, "quick");
+  if (!quick.ai_pending) return quick;
+  emit(quick);
+  try {
+    return await api.getIssue(code, false, signal);
+  } catch {
+    return {
+      ...quick,
+      ai_pending: false,
+      ai_retry: true,
+      notices: [...quick.notices, "AI 요약을 받지 못해 기본 정리를 보여 드려요. 잠시 뒤 다시 시도해요."],
+    };
+  }
+};
+
+/** 같은 종목을 5분 안에 다시 열면 바로 보여 줌 (서버 캐시는 10분) */
+export const ISSUE_CLIENT_CACHE = { kind: "issue", ttlMs: 5 * 60_000 };
 
 export function IssueTab({ stock }: { stock: StockSearchItem }) {
   const { data, error, loading, refreshing, refresh, retry, reload } = useStockResource<StockIssueResponse>(
     stock.stock_code,
     fetchIssue,
+    ISSUE_CLIENT_CACHE,
   );
   const autoRetry = useAutoRetry(!!data?.ai_retry, reload, stock.stock_code);
   const [reading, setReading] = useState<NewsLink | null>(null);
@@ -87,6 +110,12 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
                 {s.label}
               </Badge>
               <SourceTag ai={data.ai_generated} />
+              {data.ai_pending && (
+                <span role="status" className="inline-flex items-center gap-1.5 text-sm text-muted">
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                  AI가 요약을 정리하고 있어요…
+                </span>
+              )}
             </div>
             <div className="space-y-2">
               <p className="text-xl font-bold leading-snug tracking-tight">{data.one_line_summary}</p>
@@ -256,7 +285,9 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
       )}
 
       <NoticeList notices={data.notices} />
-      <RefreshRow generatedAt={data.generated_at} cached={data.cached} refreshing={refreshing} onRefresh={refresh} />
+      {!data.ai_pending && (
+        <RefreshRow generatedAt={data.generated_at} cached={data.cached} refreshing={refreshing} onRefresh={refresh} />
+      )}
     </div>
   );
 }

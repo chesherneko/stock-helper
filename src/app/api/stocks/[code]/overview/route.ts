@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { errorResponse } from "@/lib/repo/http";
+import { withTiming } from "@/lib/net/timing";
 import { getStockOverview } from "@/lib/services/stockOverview";
 
 export const dynamic = "force-dynamic";
@@ -14,8 +15,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
   try {
     const { code } = await params;
     const force = req.nextUrl.searchParams.get("force") === "true";
-    const body = await getStockOverview(code, force);
-    return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
+    const { value: body, header } = await withTiming(`overview ${code}`, () => getStockOverview(code, force));
+    return NextResponse.json(body, { headers: { "Cache-Control": "no-store", "Server-Timing": header } });
   } catch (err) {
     return errorResponse(err);
   }

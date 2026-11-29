@@ -1,4 +1,5 @@
 import "server-only";
+import { timed } from "@/lib/net/timing";
 import type {
   DartAlert,
   NewsLink,
@@ -118,8 +119,52 @@ function statsFromFilter(f: NewsFilterResult): NewsStats {
   };
 }
 
-export async function getStockIssue(rawCode: unknown, force: boolean): Promise<StockIssueResponse> {
-  const { stock, corpCode, notices, corpLookupFailed } = await resolveStock(rawCode);
+/**
+ * 뉴스·공시 원자료 잠깐 보관 (서버 메모리 2분).
+ * 화면은 "목록 먼저(quick) → AI 요약(full)" 두 번 부르는데, 두 번째 요청이 구글·DART 를 다시 부르지 않게 합니다.
+ * 같은 종목 동시 요청은 외부 호출 1번으로 합칩니다.
+ */
+const SOURCES_TTL_MS = 2 * 60_000;
+type Sources = [PromiseSettledResult<NewsItem[]>, PromiseSettledResult<DartDisclosure[] | null>];
+const gs = globalThis as unknown as {
+  __issueSources?: Map<string, { at: number; value: Sources }>;
+  __issueSourcesInflight?: Map<string, Promise<Sources>>;
+};
+const sourcesStore = (gs.__issueSources ??= new Map());
+const sourcesInflight = (gs.__issueSourcesInflight ??= new Map());
+
+async function collectSources(code: string, names: string[], corpCode: string | null, force: boolean): Promise<Sources> {
+  const key = `${code}:${corpCode ?? ""}`;
+  const hit = sourcesStore.get(key);
+  if (!force && hit && Date.now() - hit.at < SOURCES_TTL_MS) return hit.value;
+  let job = force ? undefined : sourcesInflight.get(key);
+  if (!job) {
+    // 뉴스 + 공시 병렬 수집 (한쪽이 실패해도 다른 쪽은 그대로 사용)
+    job = Promise.allSettled([
+      timed("google_news", () => searchNews(names, MAX_NEWS_FETCH)),
+      corpCode ? timed("dart_list", () => listRecentDisclosures(corpCode, 7)) : Promise.resolve(null),
+    ]).then((value) => {
+      // 둘 다 실패한 결과는 보관하지 않음 (다음 요청에서 바로 다시 시도)
+      if (value.some((r) => r.status === "fulfilled")) {
+        sourcesStore.set(key, { at: Date.now(), value });
+        while (sourcesStore.size > 100) sourcesStore.delete(sourcesStore.keys().next().value!);
+      }
+      return value;
+    });
+    if (!force) {
+      sourcesInflight.set(key, job);
+      void job.finally(() => sourcesInflight.delete(key));
+    }
+  }
+  return job;
+}
+
+/**
+ * mode "quick": 캐시가 없으면 AI 요약·원문 링크 풀기를 건너뛰고 기사·공시 목록과 기본 정리만 바로 돌려줍니다
+ * (ai_pending: true, 캐시에 저장하지 않음). 화면은 이어서 mode "full" 로 AI 요약을 받아 바꿔 끼웁니다.
+ */
+export async function getStockIssue(rawCode: unknown, force: boolean, mode: "full" | "quick" = "full"): Promise<StockIssueResponse> {
+  const { stock, corpCode, notices, corpLookupFailed } = await timed("resolve", () => resolveStock(rawCode));
 
   if (!force) {
     const hit = await readCache<StockIssue>("stock_issue_cache", stock.stock_code);
@@ -127,12 +172,7 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
   }
 
   const names = stockNames(stock.stock_code, stock.stock_name);
-
-  // 뉴스 + 공시 병렬 수집 (한쪽이 실패해도 다른 쪽은 그대로 사용)
-  const [newsRes, dartRes] = await Promise.allSettled([
-    searchNews(names, MAX_NEWS_FETCH),
-    corpCode ? listRecentDisclosures(corpCode, 7) : Promise.resolve(null),
-  ]);
+  const [newsRes, dartRes] = await collectSources(stock.stock_code, names, corpCode, force);
 
   let newsStatus: SourceStatus;
   let filtered: NewsFilterResult<NewsItem> = { clusters: [], dropped: { unrelated: 0, promo: 0, roundup: 0, duplicate: 0 }, total: 0 };
@@ -172,13 +212,47 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
     notices.push(noticeOf(dartRes.reason, "dart"));
   }
 
+  // 빠른 단계: AI 에 보낼 자료가 있으면 목록 + 기본 정리만 먼저 돌려줌
+  const needsAi = sentClusters.length > 0 || disclosures.length > 0;
+  if (mode === "quick" && needsAi) {
+    const alerts = buildAlerts(disclosures, null);
+    const fb = fallbackSummary(alerts, sentClusters, true);
+    const reasons = fb.reason_items ?? [];
+    return {
+      stock_code: stock.stock_code,
+      stock_name: stock.stock_name,
+      sentiment_badge: fb.sentiment_badge,
+      one_line_summary: fb.one_line_summary,
+      three_line_reasons: reasons.length
+        ? reasons.map((r) => r.text)
+        : ["확인된 사실 근거가 부족해요. 아래 기사와 공시 원문을 직접 확인해 주세요."],
+      reason_items: reasons,
+      news_stats: statsFromFilter(filtered),
+      dart_alerts: alerts,
+      news_links: sentClusters.slice(0, MAX_NEWS_LINKS).map((c) => ({
+        title: c.lead.title,
+        press: c.lead.press,
+        published_at: c.lead.published_at,
+        url: c.lead.url,
+        reported_by: c.size,
+      })),
+      ai_generated: false,
+      ai_pending: true,
+      sources: { news: newsStatus, dart: dartStatus, ai: "skipped" },
+      notices: [...new Set(notices)],
+      generated_at: new Date().toISOString(),
+      cached: false,
+      expires_at: null,
+    };
+  }
+
   // 2단계(AI): 기사별 판정 + 근거 번호가 달린 요약 (자료가 없으면 호출하지 않음)
   let ai: IssueSummaryOutput | null = null;
   let aiStatus: SourceStatus = "skipped";
   let aiRetry = false;
-  if (sentClusters.length || disclosures.length) {
+  if (needsAi) {
     try {
-      ai = await summarizeIssue({
+      ai = await timed("gemini", () => summarizeIssue({
         stockName: stock.stock_name,
         stockCode: stock.stock_code,
         // 뉴스는 제목·언론사·시각·보도 매체 수만 전달 (본문은 넣지 않음)
@@ -190,7 +264,7 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
           reported_by: c.size,
         })),
         disclosures: disclosures.map((d, i) => ({ index: i + 1, title: d.report_nm, date: d.rcept_dt })),
-      });
+      }));
       aiStatus = "ok";
     } catch (err) {
       aiStatus = statusOf(err);
@@ -229,8 +303,8 @@ export async function getStockIssue(rawCode: unknown, force: boolean): Promise<S
   }
 
   // 화면에 보일 기사만 구글 중간 링크 → 원문 링크로 풀기 (실패하면 구글 링크 유지)
-  const resolved = await resolveOriginalUrls(
-    links.map((l) => ({ ...l, via_google: isGoogleNewsUrl(l.url) })),
+  const resolved = await timed("google_links", () =>
+    resolveOriginalUrls(links.map((l) => ({ ...l, via_google: isGoogleNewsUrl(l.url) }))),
   );
   const news_links: NewsLink[] = resolved.map(({ title, press, published_at, url, kind, impact, reported_by }) => ({
     title,

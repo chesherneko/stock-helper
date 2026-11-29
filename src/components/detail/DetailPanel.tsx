@@ -2,7 +2,7 @@
 
 import { marketLabel, type StockOverviewResponse, type StockQuote } from "@/types";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "@/components/layout/AppProvider";
 import { CandlestickChart, ClipboardList, MousePointerClick, Newspaper, Star, X } from "lucide-react";
 import { StockAvatar } from "@/components/ui/StockAvatar";
@@ -12,13 +12,16 @@ import { api } from "@/lib/client/api";
 import { useStockResource } from "@/lib/client/useStockResource";
 import { Tabs, TabPanel } from "@/components/ui/Tabs";
 import { IssueTab } from "./IssueTab";
-import { StockInfoTab } from "./stock-info/StockInfoTab";
+import { FINANCIALS_CLIENT_CACHE, StockInfoTab, fetchFinancials } from "./stock-info/StockInfoTab";
+import { cacheKeyOf, prefetchResource } from "@/lib/client/resourceCache";
 import { ChartTab } from "./ChartTab";
 import { WatchNotesBar } from "./WatchNotesBar";
 
 type DetailTab = "issue" | "info" | "chart";
 
 const fetchOverview = (code: string, force: boolean, signal: AbortSignal) => api.getOverview(code, force, signal);
+/** 시세가 들어 있어 브라우저 보관은 1분만 (지나면 보여 주면서 뒤에서 새로 받음) */
+const OVERVIEW_CLIENT_CACHE = { kind: "overview", ttlMs: 60_000 };
 
 /** overview 시세 → 헤더 InlineQuote 모양 */
 function toQuote(o: StockOverviewResponse | null, code: string): StockQuote | null {
@@ -31,7 +34,18 @@ export function DetailPanel({ onClose }: { onClose?: () => void }) {
   const [tab, setTab] = useState<DetailTab>("issue");
   const { quotes, loading: quoteLoading } = useQuotes(selected ? [selected.stock_code] : []);
   // [종목 정보] overview 는 헤더 시세와 종목 정보 탭이 함께 씀 (서버 3분 캐시)
-  const overview = useStockResource<StockOverviewResponse>(selected?.stock_code ?? "", fetchOverview);
+  const overview = useStockResource<StockOverviewResponse>(selected?.stock_code ?? "", fetchOverview, OVERVIEW_CLIENT_CACHE);
+  // 종목을 고르면 [종목 정보] 탭의 재무도 뒤에서 미리 받아 둠 (탭을 열 때 이미 와 있도록)
+  const code = selected?.stock_code ?? "";
+  useEffect(() => {
+    if (!code) return;
+    const t = setTimeout(() => {
+      prefetchResource(cacheKeyOf(FINANCIALS_CLIENT_CACHE.kind, code), FINANCIALS_CLIENT_CACHE.ttlMs, () =>
+        fetchFinancials(code, false, new AbortController().signal),
+      );
+    }, 300); // 종목을 빠르게 넘겨 볼 때 매번 부르지 않도록 잠깐 기다림
+    return () => clearTimeout(t);
+  }, [code]);
 
   if (!selected) {
     return (

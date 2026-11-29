@@ -1,4 +1,5 @@
 import "server-only";
+import { timed } from "@/lib/net/timing";
 import type {
   AnalystConsensus,
   HeatmapItem,
@@ -237,9 +238,9 @@ async function load(code: string): Promise<{ body: StockOverviewResponse; ok: bo
   const master = await getStock(code).catch(() => null);
   // 네이버 3회 + (차트 탭과 공유하는) 일봉 캐시를 함께 기다림
   const [raw, bars, revenueMix] = await Promise.all([
-    fetchNaverOverview(code),
-    getDailyBarsQuiet(code),
-    getRevenueMix(code),
+    timed("naver", () => fetchNaverOverview(code)),
+    timed("bars", () => getDailyBarsQuiet(code)),
+    timed("revenue_mix", () => getRevenueMix(code)),
   ]);
   const notices: string[] = [];
   const wise = raw.wise.ok ? raw.wise.value : null;
@@ -255,13 +256,13 @@ async function load(code: string): Promise<{ body: StockOverviewResponse; ok: bo
   // 수급: integration 의 5거래일 → 없으면 기존 수급 칩 서비스(5분 캐시, trend → frgn 폴백)
   let days: InvestorDay[] = raw.integration.ok ? raw.integration.value.investorDays : [];
   if (days.length === 0) {
-    const flow = await getInvestorFlow(code).catch(() => null);
+    const flow = await timed("investors", () => getInvestorFlow(code)).catch(() => null);
     days = flow?.days ?? [];
   }
   const investorFlow = buildInvestorFlowSummary(days);
   if (!investorFlow) notices.push("최근 외국인·기관 매매 동향을 받지 못했어요.");
 
-  const peers = await buildPeers(code, name, master?.custom_sector ?? null, raw, wise, quote, notices);
+  const peers = await timed("peers", () => buildPeers(code, name, master?.custom_sector ?? null, raw, wise, quote, notices));
   const analyst = buildAnalyst(raw, wise, quote?.price ?? null);
 
   const ok = raw.basic.ok || raw.integration.ok || raw.wise.ok;

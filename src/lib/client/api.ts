@@ -87,9 +87,10 @@ export const api = {
       method: "DELETE",
       pinHash,
     }),
-  getIssue: (code: string, force = false, signal?: AbortSignal) =>
+  /** stage "quick": 캐시가 없으면 AI 요약 전 기사·공시 목록만 먼저 (ai_pending: true) */
+  getIssue: (code: string, force = false, signal?: AbortSignal, stage: "quick" | "full" = "full") =>
     request<StockIssueResponse>(
-      `/api/stocks/${encodeURIComponent(code)}/issue${force ? "?force=true" : ""}`,
+      `/api/stocks/${encodeURIComponent(code)}/issue${force ? "?force=true" : stage === "quick" ? "?stage=quick" : ""}`,
       { signal, pinHash: force ? storedPin() : undefined },
     ),
   readNews: (url: string, signal?: AbortSignal) =>

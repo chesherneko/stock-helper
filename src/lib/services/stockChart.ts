@@ -1,4 +1,5 @@
 import "server-only";
+import { timed } from "@/lib/net/timing";
 import type { ChartAiResponse, ChartAnalysisResponse, ChartPreset, ChartRange, OhlcvBar } from "@/types";
 import { CHART_PRESET_VALUES } from "@/types";
 import { RepoError } from "@/lib/repo/errors";
@@ -80,7 +81,7 @@ async function getBars(rawCode: unknown, force: boolean): Promise<BarsLookup> {
   try {
     let job = inflight.get(code);
     if (!job) {
-      job = fetchDailyBars(code, market)
+      job = timed("bars_fetch", () => fetchDailyBars(code, market))
         .then((r) => {
           const e: BarsEntry = { ...r, fetched_at: Date.now() };
           remember(code, e);

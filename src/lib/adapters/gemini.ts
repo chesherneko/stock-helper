@@ -49,6 +49,30 @@ class AllKeysRestingError extends TransientError {}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** 이 모델이 생각(thinking) 설정을 거부함 → 설정을 빼고 바로 다시 시도 */
+class ThinkingUnsupportedError extends Error {}
+
+/**
+ * 생각(thinking) 단계 줄이기 (light 로 부른 작업만: 지금은 재무 2줄 해설).
+ * 코드가 계산한 사실을 풀어 쓰는 작업은 깊은 생각이 필요 없고, 생각 단계가 응답 시간을 몇 초씩 늘립니다.
+ * 뉴스·공시 요약처럼 기사별 판정이 들어가는 작업은 모델 기본값 그대로 둡니다.
+ *  - Gemini 3 계열: thinkingLevel "low"
+ *  - Gemini 2.5 Flash 계열: thinkingBudget 0 (Pro 는 0 을 허용하지 않아 건드리지 않음)
+ *  - GEMINI_THINKING=default 면 모델 기본값 그대로
+ * 모델이 설정을 거부하면(400) 그 모델은 기억해 두고 설정 없이 다시 부릅니다.
+ */
+const gt = globalThis as unknown as { __geminiNoThinking?: Set<string> };
+const noThinking = (gt.__geminiNoThinking ??= new Set<string>());
+
+export function thinkingConfigFor(model: string): Record<string, unknown> | null {
+  if (process.env.GEMINI_THINKING?.trim().toLowerCase() === "default") return null;
+  if (noThinking.has(model)) return null;
+  const n = model.replace(/^models\//, "");
+  if (/^gemini-[3-9]/.test(n)) return { thinkingLevel: "low" };
+  if (/^gemini-2\.5-flash/.test(n)) return { thinkingBudget: 0 };
+  return null;
+}
+
 /**
  * 모델 자동 선택: 설정한 모델이 404(종료·미지원)면 ListModels 로 지금 쓸 수 있는
  * Flash 계열 모델을 골라 하루 동안 기억합니다. (모델은 자주 종료·교체되므로)
@@ -85,10 +109,10 @@ async function listCandidateModels(key: string, exclude: string): Promise<string
   }
 }
 
-async function callGeminiOnce(system: string, prompt: string, schema: Schema): Promise<unknown> {
+async function callGeminiOnce(system: string, prompt: string, schema: Schema, light: boolean): Promise<unknown> {
   const model = activeModel();
   try {
-    return await callGeminiModel(model, system, prompt, schema);
+    return await callGeminiModel(model, system, prompt, schema, light);
   } catch (err) {
     if (!(err instanceof ModelNotFoundError)) throw err;
   }
@@ -97,7 +121,7 @@ async function callGeminiOnce(system: string, prompt: string, schema: Schema): P
   const candidates = picked.key ? (await listCandidateModels(picked.key, model)).slice(0, 3) : [];
   for (const cand of candidates) {
     try {
-      const out = await callGeminiModel(cand, system, prompt, schema);
+      const out = await callGeminiModel(cand, system, prompt, schema, light);
       console.warn(`[gemini] 모델 ${model} 을(를) 쓸 수 없어 ${cand} 으로 자동 전환했어요.`);
       g.__geminiAutoModel = { at: Date.now(), name: cand };
       return out;
@@ -108,7 +132,7 @@ async function callGeminiOnce(system: string, prompt: string, schema: Schema): P
   throw new UpstreamError("gemini", "error", `Gemini 모델(${model})을 쓸 수 없어요. GEMINI_MODEL 값을 확인해 주세요.`);
 }
 
-async function callGeminiModel(model: string, system: string, prompt: string, schema: Schema): Promise<unknown> {
+async function callGeminiModel(model: string, system: string, prompt: string, schema: Schema, light = false): Promise<unknown> {
   const picked = pickGeminiKey(model);
   if (picked.total === 0) {
     throw new UpstreamError("gemini", "missing_key", "Gemini 키(GEMINI_API_KEY)가 설정되지 않아 AI 요약 대신 기본 정리를 보여드려요.");
@@ -122,6 +146,7 @@ async function callGeminiModel(model: string, system: string, prompt: string, sc
     throw new TransientError(429, "Gemini 무료 사용 한도를 잠시 넘었어요.");
   }
   const { key, index } = picked;
+  const thinking = light ? thinkingConfigFor(model) : null;
   let res: Response;
   try {
     res = await fetchWithTimeout(
@@ -137,6 +162,7 @@ async function callGeminiModel(model: string, system: string, prompt: string, sc
           temperature: 0.2,
           responseMimeType: "application/json",
           responseSchema: schema,
+          ...(thinking ? { thinkingConfig: thinking } : {}),
         },
       }),
     },
@@ -159,6 +185,11 @@ async function callGeminiModel(model: string, system: string, prompt: string, sc
         console.warn(`[gemini] ${index + 1}번 키가 ${model} ${daily ? "하루" : "분당"} 한도에 걸려 다음 키로 넘어가요.`);
         throw new KeySwitchError();
       }
+    }
+    if (res.status === 400 && thinking && /thinking/i.test(body)) {
+      noThinking.add(model);
+      console.warn(`[gemini] ${model} 이(가) 생각 단계 설정을 받지 않아 설정 없이 다시 불러요.`);
+      throw new ThinkingUnsupportedError();
     }
     // 401: 새 형식(AQ.) 키가 잘못됐을 때 Google 이 돌려주는 코드
     const badKey = res.status === 401 || (res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(body));
@@ -233,6 +264,8 @@ async function generateJson<T>(
   prompt: string,
   schema: Schema,
   validate: (raw: unknown) => T,
+  /** true: 생각 단계를 낮춰 빠르게 (코드가 만든 사실을 풀어 쓰기만 하는 작업용) */
+  light = false,
 ): Promise<T> {
   const deadline = Date.now() + TOTAL_BUDGET_MS;
   const primary = activeModel();
@@ -246,13 +279,19 @@ async function generateJson<T>(
       if (Date.now() >= deadline) break;
       try {
         const raw =
-          which === "primary" ? await callGeminiOnce(system, prompt, schema) : await callGeminiModel(which, system, prompt, schema);
+          which === "primary"
+            ? await callGeminiOnce(system, prompt, schema, light)
+            : await callGeminiModel(which, system, prompt, schema, light);
         return { ok: true, value: validate(raw) };
       } catch (err) {
         lastErr = err;
         if (err instanceof KeySwitchError && keySwitches < 5) {
           keySwitches++;
           attempt--; // 다음 키로 즉시 재시도 (백오프 횟수에 넣지 않음)
+          continue;
+        }
+        if (err instanceof ThinkingUnsupportedError) {
+          attempt--; // 설정만 빼고 즉시 다시 (모델별로 한 번만 일어남)
           continue;
         }
         if (err instanceof SchemaError && !schemaRetried) {
@@ -646,7 +685,7 @@ export async function explainFinancials(input: {
       if (got.length === 2 && numbersAreGrounded(got, [...input.facts, ...input.companyFacts!])) intro = got;
     }
     return { lines, intro };
-  });
+  }, true); // 사실 풀어 쓰기라 생각 단계를 낮춰도 손해가 적음
 }
 
 // ─────────────────────────────────────────────────────────────
