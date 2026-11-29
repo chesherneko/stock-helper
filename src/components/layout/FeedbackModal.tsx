@@ -13,13 +13,13 @@ export function FeedbackModal({ open, onClose }: { open: boolean; onClose: () =>
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<null | { emailed: boolean }>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setSent(false);
+    setSent(null);
     setTimeout(() => ref.current?.focus(), 0);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -40,8 +40,8 @@ export function FeedbackModal({ open, onClose }: { open: boolean; onClose: () =>
     setError(null);
     try {
       const context = selected ? `${selected.stock_name}(${selected.stock_code})` : null;
-      await api.sendFeedback(text.trim(), context, pinHash);
-      setSent(true);
+      const res = await api.sendFeedback(text.trim(), context, pinHash);
+      setSent({ emailed: res.emailed });
       setText("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "보내지 못했어요. 잠시 뒤 다시 시도해 주세요.");
@@ -68,11 +68,15 @@ export function FeedbackModal({ open, onClose }: { open: boolean; onClose: () =>
             <h2 id="feedback-title" className="mb-1.5 text-xl font-bold">
               잘 보냈어요
             </h2>
-            <p className="mb-6 text-[0.9375rem] text-muted">읽어 보고 반영할게요. 고맙습니다!</p>
+            <p className="mb-6 text-[0.9375rem] text-muted">
+              {sent.emailed
+                ? "읽어 보고 반영할게요. 고맙습니다!"
+                : "글은 잘 저장됐어요. 메일 알림은 가지 않았으니 따로 한 번 말해 주세요."}
+            </p>
             <div className="flex w-full gap-2">
               <button
                 type="button"
-                onClick={() => setSent(false)}
+                onClick={() => setSent(null)}
                 className="min-h-13 flex-1 rounded-2xl bg-surface-2 text-lg font-semibold"
               >
                 하나 더 쓰기
