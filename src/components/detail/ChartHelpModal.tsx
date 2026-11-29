@@ -359,6 +359,7 @@ function MaContent({ onGuide }: { onGuide: (key: HelpGuideKey) => void }) {
             </>,
           ]}
         />
+        <GuideButton title="6단계로 자세히 보기" sub="네 가지 조합 비교, 진짜 흐름이 바뀌는 순간, 퀴즈까지" onClick={() => onGuide("ma-combo")} />
       </Section>
       <Caution>평균선은 지난 가격으로 만들어서 늘 조금 늦게 따라와요. 신호가 나와도 이미 많이 움직인 뒤일 수 있어요.</Caution>
     </>

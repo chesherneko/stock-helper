@@ -6,8 +6,9 @@ import "./guides/maOrderGuide.css";
 import "./guides/srGuide.css";
 import "./guides/bbGuide.css";
 import "./guides/candleGuide.css";
+import "./guides/maComboGuide.css";
 
-export type HelpGuideKey = "ma-cross" | "ma-order" | "sr" | "bb" | "candle";
+export type HelpGuideKey = "ma-cross" | "ma-order" | "sr" | "bb" | "candle" | "ma-combo";
 
 type Mount = (root: HTMLElement, opts: { onClose: () => void }) => () => void;
 
@@ -18,6 +19,7 @@ const GUIDES: Record<HelpGuideKey, { scope: string; load: () => Promise<Mount> }
   sr: { scope: "sr-guide", load: () => import("./guides/srGuide").then((m) => m.mountSrGuide) },
   bb: { scope: "bb-guide", load: () => import("./guides/bbGuide").then((m) => m.mountBbGuide) },
   candle: { scope: "candle-guide", load: () => import("./guides/candleGuide").then((m) => m.mountCandleGuide) },
+  "ma-combo": { scope: "ma-combo-guide", load: () => import("./guides/maComboGuide").then((m) => m.mountMaComboGuide) },
 };
 
 /**
