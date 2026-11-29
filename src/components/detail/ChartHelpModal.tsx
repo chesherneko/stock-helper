@@ -472,6 +472,13 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
               onClick={() => setGuide("sr")}
             />
           )}
+          {tab === "bb" && (
+            <GuideButton
+              title="볼린저 밴드 6단계로 보기"
+              sub="띠 안과 밖, 좁아졌다 터지는 순간, 속기 쉬운 함정까지"
+              onClick={() => setGuide("bb")}
+            />
+          )}
           {tab === "ma" ? <MaContent onGuide={setGuide} /> : CONTENT[tab]}
           <p className="text-sm text-muted">그림은 설명을 위한 예시이며 실제 시세가 아니에요. 모든 신호는 참고용이에요.</p>
         </div>
