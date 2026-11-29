@@ -1,5 +1,5 @@
 import "server-only";
-import type { ChartAiResponse, ChartAnalysisResponse, ChartPreset, OhlcvBar } from "@/types";
+import type { ChartAiResponse, ChartAnalysisResponse, ChartPreset, ChartRange, OhlcvBar } from "@/types";
 import { CHART_PRESET_VALUES } from "@/types";
 import { RepoError } from "@/lib/repo/errors";
 import { getStock } from "@/lib/repo/stocks";
@@ -86,13 +86,20 @@ async function getBars(rawCode: unknown, force: boolean): Promise<BarsLookup> {
   }
 }
 
-export async function getStockChart(rawCode: unknown, preset: ChartPreset, force: boolean): Promise<ChartAnalysisResponse> {
+/** [Phase 6] range 를 바꿔도 같은 일봉 캐시를 씀 → 외부 요청은 늘지 않음 (주봉은 일봉을 합쳐 계산) */
+export async function getStockChart(
+  rawCode: unknown,
+  preset: ChartPreset,
+  force: boolean,
+  range: ChartRange = "6m",
+): Promise<ChartAnalysisResponse> {
   const { code, name, entry, cached, stale, notices } = await getBars(rawCode, force);
-  const result = analyzePreset(entry.bars, preset);
+  const result = analyzePreset(entry.bars, preset, range);
   return {
     stock_code: code,
     stock_name: name,
     preset,
+    range,
     ...result,
     source: entry.source,
     fetched_at: new Date(entry.fetched_at).toISOString(),

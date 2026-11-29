@@ -12,8 +12,20 @@ import type {
   SeriesMarker,
   Time,
 } from "lightweight-charts";
-import type { ChartAiResponse, ChartAnalysisResponse, ChartPreset, OhlcvBar, StockSearchItem, SummaryPoint } from "@/types";
-import { CHART_PRESETS } from "@/types";
+import type {
+  ChartAiResponse,
+  ChartAnalysisResponse,
+  ChartPreset,
+  ChartRange,
+  OhlcvBar,
+  StockSearchItem,
+  SummaryPoint,
+} from "@/types";
+import { CHART_PRESETS, CHART_RANGES } from "@/types";
+import { useApp } from "@/components/layout/AppProvider";
+import { Segmented } from "@/components/ui/Segmented";
+import { checkTargets, describeStop, describeTarget } from "@/lib/analysis/priceTargets";
+import { weekOfMonthLabel } from "@/lib/analysis/chartTimeframe";
 import { api } from "@/lib/client/api";
 import { useChartTheme, type ChartTheme } from "@/lib/client/chartTheme";
 import { formatKst } from "@/lib/client/useStockResource";
@@ -77,6 +89,31 @@ function hexAlphaSafe(color: string, alpha: number): string {
   return /^#[0-9a-f]{6}$/i.test(color) ? hexAlpha(color, alpha) : color;
 }
 
+const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
+
+/** lightweight-charts 의 Time(문자열·BusinessDay·초 단위 숫자) → "2026년 4월 6일 (월)" */
+function formatChartDate(time: Time, unit: "day" | "week"): string {
+  let y: number, m: number, d: number;
+  if (typeof time === "string") {
+    [y, m, d] = time.split("-").map(Number);
+  } else if (typeof time === "number") {
+    const dt = new Date(time * 1000);
+    [y, m, d] = [dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate()];
+  } else {
+    ({ year: y, month: m, day: d } = time);
+  }
+  if (unit === "week") return weekOfMonthLabel(y, m, d);
+  const wd = WEEKDAY[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  return `${y}년 ${m}월 ${d}일 (${wd})`;
+}
+
+const RANGE_LABEL: Record<ChartRange, string> = {
+  "3m": "최근 3개월 일봉",
+  "6m": "최근 6개월 일봉",
+  "1y": "최근 1년 일봉",
+  weekly: "전체 기간 주봉",
+};
+
 const PRESET_LABEL: Record<ChartPreset, string> = {
   ma: "이동평균선 & 정배열",
   sr: "수평 지지·저항 & 매물대",
@@ -88,6 +125,11 @@ const PRESET_LABEL: Record<ChartPreset, string> = {
 export function ChartTab({ stock }: { stock: StockSearchItem }) {
   const theme = useChartTheme();
   const [preset, setPreset] = useState<ChartPreset>("ma");
+  const [range, setRange] = useState<ChartRange>("6m");
+  const { getWatchItem } = useApp();
+  const watch = getWatchItem(stock.stock_code);
+  const targetPrice = watch?.target_price ?? null;
+  const stopPrice = watch?.stop_price ?? null;
   const [data, setData] = useState<ChartAnalysisResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -99,12 +141,18 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
   const [chartApi, setChartApi] = useState<ChartApi | null>(null);
   const overlayRef = useRef<Overlay>({ lines: [], priceLines: [], profile: null });
   const barsKeyRef = useRef("");
-  /** 같은 종목에서 프리셋을 오갈 때 즉시 보여주기 위한 응답 보관 */
-  const memoRef = useRef(new Map<ChartPreset, ChartAnalysisResponse>());
+  /** [Phase 6] 내 목표가·손절가 점선 (프리셋과 무관하게 항상 표시) */
+  const watchLinesRef = useRef<IPriceLine[]>([]);
+  /** 같은 종목에서 프리셋·기간을 오갈 때 즉시 보여주기 위한 응답 보관 (키: 프리셋:기간) */
+  const memoRef = useRef(new Map<string, ChartAnalysisResponse>());
+  const memoKey = `${preset}:${range}`;
+  /** 십자선 날짜 표기용 (차트는 한 번만 만들기 때문에 ref 로 최신 값을 읽음) */
+  const unitRef = useRef<"day" | "week">("day");
+  unitRef.current = data?.unit ?? "day";
 
-  // ── 데이터: 종목·프리셋이 바뀌면 /api/stocks/[code]/chart?preset= ──
+  // ── 데이터: 종목·프리셋·기간이 바뀌면 /api/stocks/[code]/chart?preset=&range= ──
   useEffect(() => {
-    const memo = memoRef.current.get(preset);
+    const memo = memoRef.current.get(memoKey);
     if (memo && reloadSeq === 0) {
       setData(memo);
       setError(null);
@@ -115,10 +163,10 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
     setLoading(true);
     setError(null);
     api
-      .getChart(stock.stock_code, preset, ctrl.signal)
+      .getChart(stock.stock_code, preset, range, ctrl.signal)
       .then((res) => {
         if (ctrl.signal.aborted) return;
-        memoRef.current.set(preset, res);
+        memoRef.current.set(memoKey, res);
         setData(res);
       })
       .catch((e: unknown) => {
@@ -128,7 +176,7 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [stock.stock_code, preset, reloadSeq]);
+  }, [stock.stock_code, preset, range, memoKey, reloadSeq]);
 
   // ── 차트 생성: 브라우저에서만 lightweight-charts(v5) 를 불러와 초기화 ──
   useEffect(() => {
@@ -151,6 +199,8 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
         localization: {
           locale: "ko-KR",
           priceFormatter: (p: number) => Math.round(p).toLocaleString("ko-KR"),
+          // 십자선 아래 날짜: 기본값 "06 4월 '26" 대신 "2026년 4월 6일 (월)" / 주봉은 "… 주"
+          timeFormatter: (time: Time) => formatChartDate(time, unitRef.current),
         },
       });
       // v5 API: addSeries(정의, 옵션)
@@ -183,6 +233,7 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
       disposed = true;
       ro?.disconnect();
       overlayRef.current = { lines: [], priceLines: [], profile: null };
+      watchLinesRef.current = [];
       barsKeyRef.current = "";
       chart?.remove();
       setChartApi(null);
@@ -201,7 +252,7 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
   // ── 캔들 + 거래량 (일봉이 바뀔 때만 다시 넣음) ──
   useEffect(() => {
     if (!chartApi || !data) return;
-    const key = `${data.stock_code}:${data.fetched_at}:${data.bars.length}`;
+    const key = `${data.stock_code}:${data.range}:${data.fetched_at}:${data.bars.length}`;
     if (barsKeyRef.current === key) return;
     barsKeyRef.current = key;
     chartApi.candle.setData(
@@ -232,7 +283,7 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
     if (!chartApi) return;
     clearOverlay(chartApi);
     // 응답이 아직 이전 프리셋이면 지운 상태로 둠 (잔상 방지)
-    if (!data || data.preset !== preset || data.stock_code !== stock.stock_code) return;
+    if (!data || data.preset !== preset || data.range !== range || data.stock_code !== stock.stock_code) return;
     const { lw, chart, candle, markers } = chartApi;
     const o = overlayRef.current;
     for (const line of data.lines) {
@@ -271,19 +322,46 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
     );
     // theme 는 매물대 생성 시점 색에만 쓰고, 이후 변경은 테마 effect 가 반영
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chartApi, data, preset, stock.stock_code, clearOverlay]);
+  }, [chartApi, data, preset, range, stock.stock_code, clearOverlay]);
+
+  // ── [Phase 6] 내 기준선: 목표가(빨간 점선) · 손절가(파란 점선), 프리셋과 무관하게 항상 ──
+  useEffect(() => {
+    if (!chartApi) return;
+    const { lw, candle } = chartApi;
+    for (const pl of watchLinesRef.current) candle.removePriceLine(pl);
+    watchLinesRef.current = [];
+    const add = (price: number | null, color: string, title: string) => {
+      if (!price) return;
+      watchLinesRef.current.push(
+        candle.createPriceLine({
+          price,
+          color,
+          lineWidth: 2,
+          lineStyle: lw.LineStyle.Dashed,
+          axisLabelVisible: true,
+          title,
+        }),
+      );
+    };
+    add(targetPrice, UP_COLOR, "목표가");
+    add(stopPrice, DOWN_COLOR, "손절가");
+  }, [chartApi, targetPrice, stopPrice]);
 
   const choose = (p: ChartPreset) => {
     setReloadSeq(0);
     setPreset(p);
   };
+  const chooseRange = (r: ChartRange) => {
+    setReloadSeq(0);
+    setRange(r);
+  };
   const retry = () => {
-    memoRef.current.delete(preset);
+    memoRef.current.delete(memoKey);
     setReloadSeq((n) => n + 1);
   };
 
   const showData = data && data.stock_code === stock.stock_code ? data : null;
-  const current = showData && showData.preset === preset ? showData : null;
+  const current = showData && showData.preset === preset && showData.range === range ? showData : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -331,10 +409,19 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
         </button>
       </div>
 
+      {/* [Phase 6] 기간·주봉 전환 (같은 일봉을 다시 계산 → 외부 요청 없음) */}
+      <Segmented<ChartRange> label="차트 기간" value={range} onChange={chooseRange} items={CHART_RANGES} />
+
       <ChartHelpModal open={helpOpen} initial={preset} onClose={closeHelp} />
 
       {/* 자동 해설: 현재가 + 항목별 한 줄씩 (코드 계산) */}
-      <SummaryCard data={current} failed={!!error && !current} preset={preset} />
+      <SummaryCard
+        data={current}
+        failed={!!error && !current}
+        preset={preset}
+        targetPrice={targetPrice}
+        stopPrice={stopPrice}
+      />
 
       {error && !current && <ErrorBox message={error} onRetry={retry} />}
 
@@ -343,13 +430,13 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
         <div
           ref={elRef}
           role="img"
-          aria-label={`${stock.stock_name} 최근 6개월 일봉 차트, ${PRESET_LABEL[preset]}`}
+          aria-label={`${stock.stock_name} ${RANGE_LABEL[range]} 차트, ${PRESET_LABEL[preset]}`}
           className="h-[24rem] w-full overflow-hidden rounded-2xl border border-line"
         />
         {loading && (
           <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
             <span className="rounded-full bg-surface-2 px-3 py-1 text-sm font-semibold text-muted shadow-card">
-              {showData ? "다시 계산하는 중…" : "일봉을 불러오는 중…"}
+              {showData ? "다시 계산하는 중…" : "시세를 불러오는 중…"}
             </span>
           </div>
         )}
@@ -360,7 +447,7 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
       {current && <NoticeList notices={current.notices} />}
       {current && (
         <p className="text-sm leading-relaxed text-muted">
-          최근 6개월 일봉 · {current.source === "naver" ? "네이버 금융" : "Yahoo Finance"} · {formatKst(current.fetched_at)} 받음
+          {RANGE_LABEL[current.range]} · {current.source === "naver" ? "네이버 금융" : "Yahoo Finance"} · {formatKst(current.fetched_at)} 받음
           {current.stale ? " (이전 시세)" : ""}. 선·표시는 정해진 계산 규칙으로 자동으로 그린 것이며 매매 추천이 아니에요.
         </p>
       )}
@@ -433,7 +520,20 @@ function ChartLegend({ data }: { data: ChartAnalysisResponse }) {
 
 const TONE_CLASS: Record<SummaryPoint["tone"], string> = { up: "text-up", down: "text-down", neutral: "text-ink" };
 
-function SummaryCard({ data, failed, preset }: { data: ChartAnalysisResponse | null; failed: boolean; preset: ChartPreset }) {
+function SummaryCard({
+  data,
+  failed,
+  preset,
+  targetPrice,
+  stopPrice,
+}: {
+  data: ChartAnalysisResponse | null;
+  failed: boolean;
+  preset: ChartPreset;
+  targetPrice: number | null;
+  stopPrice: number | null;
+}) {
+  const check = data ? checkTargets(data.last_close, targetPrice, stopPrice) : null;
   return (
     <section role="status" aria-live="polite" aria-label="차트 자동 해설" className="rounded-2xl bg-surface-2 p-4">
       {data ? (
@@ -444,6 +544,32 @@ function SummaryCard({ data, failed, preset }: { data: ChartAnalysisResponse | n
             <ChangeRate rate={data.change_pct} className="text-base" />
             <span className="text-sm text-muted">전일 대비</span>
           </div>
+          {check && (check.targetGapPct !== null || check.stopGapPct !== null) && (
+            <div className="mt-2 flex flex-wrap gap-2 text-[0.9375rem]">
+              {targetPrice && check.targetGapPct !== null && (
+                <span className="flex flex-wrap items-center gap-x-1.5 rounded-lg bg-surface px-2.5 py-1 shadow-card">
+                  <Swatch color={UP_COLOR} dashed />
+                  <span className="text-muted">목표가</span>
+                  <span className="font-semibold tabular-nums">{targetPrice.toLocaleString("ko-KR")}원</span>
+                  <span className="font-bold text-up">
+                    {check.targetHit ? "🎯 " : ""}
+                    {describeTarget(check)}
+                  </span>
+                </span>
+              )}
+              {stopPrice && check.stopGapPct !== null && (
+                <span className="flex flex-wrap items-center gap-x-1.5 rounded-lg bg-surface px-2.5 py-1 shadow-card">
+                  <Swatch color={DOWN_COLOR} dashed />
+                  <span className="text-muted">손절가</span>
+                  <span className="font-semibold tabular-nums">{stopPrice.toLocaleString("ko-KR")}원</span>
+                  <span className="font-bold text-down">
+                    {check.stopHit ? "⚠️ " : ""}
+                    {describeStop(check)}
+                  </span>
+                </span>
+              )}
+            </div>
+          )}
           {data.points.length > 0 ? (
             <dl className="mt-3 divide-y divide-line border-t border-line">
               {data.points.map((p) => (

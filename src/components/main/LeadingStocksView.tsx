@@ -14,9 +14,9 @@ import { MarketFilter, MarketRefresh } from "./MarketCommon";
 
 /** [오늘 돈 몰리는 곳] — /api/heatmap 의 거래대금 상위 정렬 리스트 */
 export function LeadingStocksView() {
-  const { selectStock, selected } = useApp();
+  const { selectStock, selected, autoRefreshTick } = useApp();
   const [market, setMarket] = useState<HeatmapMarketFilter>("ALL");
-  const { data, error, loading, refreshing, refresh, retry } = useHeatmap(market);
+  const { data, error, loading, refreshing, refresh, retry } = useHeatmap(market, autoRefreshTick);
   const list = data?.top_trading ?? [];
 
   return (

@@ -3,6 +3,8 @@ export const STORAGE_KEYS = {
   pinHash: "stock-helper:pin-hash",
   largeText: "stock-helper:large-text",
   theme: "stock-helper:theme",
+  /** [Phase 6] 장중 2분 자동 갱신 ("1" = 켬, 기본 꺼짐) */
+  autoRefresh: "stock-helper:auto-refresh",
 } as const;
 
 export function readStorage(key: string): string | null {

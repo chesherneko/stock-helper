@@ -11,7 +11,7 @@ import { api } from "./api";
 const CLIENT_TTL_MS = 60 * 1000;
 const memo = new Map<HeatmapMarketFilter, { at: number; data: HeatmapResponse }>();
 
-export function useHeatmap(market: HeatmapMarketFilter) {
+export function useHeatmap(market: HeatmapMarketFilter, refreshTick = 0) {
   const [data, setData] = useState<HeatmapResponse | null>(() => memo.get(market)?.data ?? null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!memo.has(market));
@@ -19,9 +19,10 @@ export function useHeatmap(market: HeatmapMarketFilter) {
   const ctrlRef = useRef<AbortController | null>(null);
 
   const load = useCallback(
-    async (force: boolean) => {
+    async (force: boolean, silent = false) => {
       const hit = memo.get(market);
-      if (!force && hit && Date.now() - hit.at < CLIENT_TTL_MS) {
+      // 자동 갱신(silent)은 브라우저 1분 보관을 건너뛰고 서버(2분 캐시)에 다시 물어봄
+      if (!force && !silent && hit && Date.now() - hit.at < CLIENT_TTL_MS) {
         setData(hit.data);
         setError(null);
         setLoading(false);
@@ -41,7 +42,10 @@ export function useHeatmap(market: HeatmapMarketFilter) {
         memo.set(market, { at: Date.now(), data: res });
         setData(res);
       } catch (e) {
-        if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : "시세를 불러오지 못했어요.");
+        // 자동 갱신(silent) 실패는 보던 화면을 그대로 두고 다음 주기에 다시 시도
+        if (!ctrl.signal.aborted && !(silent && hit)) {
+          setError(e instanceof Error ? e.message : "시세를 불러오지 못했어요.");
+        }
       } finally {
         if (!ctrl.signal.aborted) {
           setLoading(false);
@@ -56,6 +60,14 @@ export function useHeatmap(market: HeatmapMarketFilter) {
     void load(false);
     return () => ctrlRef.current?.abort();
   }, [load]);
+
+  // [Phase 6] 장중 자동 갱신: tick 이 오를 때마다 조용히 다시 받음 (서버는 2분 캐시라 외부 요청이 늘지 않음)
+  const lastTick = useRef(refreshTick);
+  useEffect(() => {
+    if (refreshTick === lastTick.current) return;
+    lastTick.current = refreshTick;
+    void load(false, true);
+  }, [refreshTick, load]);
 
   return {
     data,

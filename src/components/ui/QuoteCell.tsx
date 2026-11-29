@@ -12,8 +12,8 @@ export function QuoteCell({
   quote: StockQuote | null | undefined;
   loading: boolean;
 }) {
-  const priceClass = "text-base font-semibold";
-  const rateClass = "text-sm";
+  const priceClass = "text-lg font-semibold";
+  const rateClass = "text-base";
 
   if (quote === undefined && loading) {
     return (

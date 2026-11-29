@@ -11,6 +11,16 @@ export const CHART_PRESETS: { value: Exclude<ChartPreset, "none">; label: string
 
 export const CHART_PRESET_VALUES: readonly ChartPreset[] = ["ma", "sr", "bb", "candle", "none"];
 
+/** [Phase 6] 차트 기간: 일봉 3개월 / 6개월(기본) / 1년, 또는 전체 이력 주봉 */
+export type ChartRange = "3m" | "6m" | "1y" | "weekly";
+
+export const CHART_RANGES: { value: ChartRange; label: string }[] = [
+  { value: "3m", label: "3개월" },
+  { value: "6m", label: "6개월" },
+  { value: "1y", label: "1년" },
+  { value: "weekly", label: "주봉" },
+];
+
 export interface OhlcvBar {
   time: string; // YYYY-MM-DD
   open: number;
@@ -79,7 +89,11 @@ export interface ChartAnalysisResponse {
   stock_code: string;
   stock_name: string;
   preset: ChartPreset;
-  /** 화면에 그릴 최근 6개월 일봉 */
+  /** [Phase 6] 요청한 기간 */
+  range: ChartRange;
+  /** 봉 단위: 일봉 / 주봉 */
+  unit: "day" | "week";
+  /** 화면에 그릴 봉 (선택한 기간만큼) */
   bars: OhlcvBar[];
   lines: ChartLine[];
   markers: ChartMarker[];

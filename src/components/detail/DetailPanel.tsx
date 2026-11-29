@@ -12,11 +12,12 @@ import { Tabs, TabPanel } from "@/components/ui/Tabs";
 import { IssueTab } from "./IssueTab";
 import { FinancialTab } from "./FinancialTab";
 import { ChartTab } from "./ChartTab";
+import { WatchNotesBar } from "./WatchNotesBar";
 
 type DetailTab = "issue" | "financial" | "chart";
 
 export function DetailPanel({ onClose }: { onClose?: () => void }) {
-  const { selected, isInWatchlist, addToWatchlist, removeFromWatchlist, pendingCodes } = useApp();
+  const { selected, isInWatchlist, addToWatchlist, removeFromWatchlist, pendingCodes, getWatchItem } = useApp();
   const [tab, setTab] = useState<DetailTab>("issue");
   const { quotes, loading: quoteLoading } = useQuotes(selected ? [selected.stock_code] : []);
 
@@ -36,6 +37,7 @@ export function DetailPanel({ onClose }: { onClose?: () => void }) {
 
   const inList = isInWatchlist(selected.stock_code);
   const pending = pendingCodes.has(selected.stock_code);
+  const watchItem = getWatchItem(selected.stock_code);
 
   const ic = "size-[1.1rem]";
 
@@ -80,6 +82,8 @@ export function DetailPanel({ onClose }: { onClose?: () => void }) {
           </button>
         )}
       </div>
+
+      {watchItem && <WatchNotesBar key={watchItem.stock_code} item={watchItem} />}
 
       <Tabs<DetailTab>
         ariaLabel="종목 상세"

@@ -4,6 +4,7 @@ import type {
   ChartAiResponse,
   ChartAnalysisResponse,
   ChartPreset,
+  ChartRange,
   FinancialResponse,
   HeatmapMarketFilter,
   HeatmapResponse,
@@ -12,6 +13,7 @@ import type {
   QuotesResponse,
   SearchResponse,
   StockIssueResponse,
+  WatchlistPatchBody,
   WatchlistResponse,
 } from "@/types";
 import { STORAGE_KEYS, readStorage } from "./storage";
@@ -72,6 +74,12 @@ export const api = {
       pinHash,
       body: JSON.stringify({ stock_code }),
     }),
+  patchWatchlist: (pinHash: string, body: WatchlistPatchBody) =>
+    request<WatchlistResponse>("/api/watchlist", {
+      method: "PATCH",
+      pinHash,
+      body: JSON.stringify(body),
+    }),
   removeWatchlist: (pinHash: string, stock_code: string) =>
     request<WatchlistResponse>(`/api/watchlist?code=${encodeURIComponent(stock_code)}`, {
       method: "DELETE",
@@ -93,8 +101,11 @@ export const api = {
     ),
   getHeatmap: (market: HeatmapMarketFilter, force = false, signal?: AbortSignal) =>
     request<HeatmapResponse>(`/api/heatmap?market=${market}${force ? "&force=true" : ""}`, { signal }),
-  getChart: (code: string, preset: ChartPreset, signal?: AbortSignal) =>
-    request<ChartAnalysisResponse>(`/api/stocks/${encodeURIComponent(code)}/chart?preset=${preset}`, { signal }),
+  getChart: (code: string, preset: ChartPreset, range: ChartRange, signal?: AbortSignal) =>
+    request<ChartAnalysisResponse>(
+      `/api/stocks/${encodeURIComponent(code)}/chart?preset=${preset}&range=${range}`,
+      { signal },
+    ),
   getQuotes: (codes: string[], signal?: AbortSignal) =>
     request<QuotesResponse>(`/api/stocks/quotes?codes=${codes.map(encodeURIComponent).join(",")}`, { signal }),
   getChartAi: (code: string, signal?: AbortSignal) =>

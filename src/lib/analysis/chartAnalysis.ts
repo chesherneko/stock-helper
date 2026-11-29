@@ -1,19 +1,22 @@
-import type { ChartLine, ChartMarker, ChartPreset, MaAlignment, OhlcvBar, PriceLevel, SummaryPoint, VolumeProfile } from "@/types";
+import type { ChartLine, ChartMarker, ChartPreset, ChartRange, MaAlignment, OhlcvBar, PriceLevel, SummaryPoint, VolumeProfile } from "@/types";
 import { BB_COLORS, MA_COLORS } from "./chartColors";
 import { MA_PERIODS, bandBreaks, bandMarkers, bollinger, crossMarkers, findCrosses, maAlignment, sma, CROSS_LOOKBACK } from "./chartIndicators";
 import { supportResistanceLevels, volumeProfile } from "./supportResistance";
 import { PATTERN_LABEL, detectCandlePatterns, patternMarkers } from "./candlePatterns";
+import { DEFAULT_RANGE, TIMEFRAMES, barsForRange } from "./chartTimeframe";
 
 /**
  * [Phase 3] 프리셋별 오버레이 + 상단 1줄 해설 (100% 코드, LLM 미사용)
- * - 지표는 6개월보다 긴 이력(최대 약 1년)으로 계산해 120일선도 화면 처음부터 이어지게 하고,
- *   화면에는 최근 6개월만 보냅니다.
+ * - 지표는 화면보다 긴 이력으로 계산해 120일선도 화면 처음부터 이어지게 하고,
+ *   화면에는 고른 기간(3개월/6개월/1년)만 보냅니다.
+ * - [Phase 6] 주봉을 고르면 일봉을 주 단위로 합친 뒤 같은 규칙으로 다시 계산합니다 (5주선·20주선 …).
  */
 
 export const DISPLAY_MONTHS = 6;
 const NEAR_PCT = 2; // 이 % 안이면 "근접"
 
 export interface PresetResult {
+  unit: "day" | "week";
   bars: OhlcvBar[];
   lines: ChartLine[];
   markers: ChartMarker[];
@@ -45,13 +48,14 @@ function md(time: string): string {
   return `${Number(m)}월 ${Number(d)}일`;
 }
 
-function ago(n: number): string {
+function ago(n: number, unit: "day" | "week" = "day"): string {
+  if (unit === "week") return n === 0 ? "이번 주" : `${n}주 전`;
   return n === 0 ? "오늘" : `${n}거래일 전`;
 }
 
-/** 마지막 봉 날짜에서 months 개월 전 이후의 첫 봉 위치 */
-export function displayStartIndex(bars: OhlcvBar[], months = DISPLAY_MONTHS): number {
-  if (!bars.length) return 0;
+/** 마지막 봉 날짜에서 months 개월 전 이후의 첫 봉 위치 (months = null 이면 처음부터) */
+export function displayStartIndex(bars: OhlcvBar[], months: number | null = DISPLAY_MONTHS): number {
+  if (!bars.length || months === null) return 0;
   const last = new Date(`${bars[bars.length - 1].time}T00:00:00Z`);
   last.setUTCMonth(last.getUTCMonth() - months);
   const cutoff = last.toISOString().slice(0, 10);
@@ -61,19 +65,27 @@ export function displayStartIndex(bars: OhlcvBar[], months = DISPLAY_MONTHS): nu
 
 const ALIGN_LABEL: Record<MaAlignment, string> = { BULL: "정배열", BEAR: "역배열", MIXED: "혼조(배열 없음)" };
 
-export function analyzePreset(allBars: OhlcvBar[], preset: ChartPreset): PresetResult {
-  const start = displayStartIndex(allBars);
+export function analyzePreset(daily: OhlcvBar[], preset: ChartPreset, range: ChartRange = DEFAULT_RANGE): PresetResult {
+  const tf = TIMEFRAMES[range];
+  const unit = tf.unit;
+  /** 이평선 이름 단위: 5일선 / 5주선 */
+  const U = unit === "week" ? "주" : "일";
+  const lookbackLabel = unit === "week" ? `최근 ${CROSS_LOOKBACK}주` : `최근 ${CROSS_LOOKBACK}거래일`;
+  const allBars = barsForRange(daily, range);
+  const start = displayStartIndex(allBars, tf.months);
   const bars = allBars.slice(start);
   const firstTime = bars[0]?.time ?? "";
   const inView = <T extends { time: string }>(arr: T[]) => arr.filter((p) => p.time >= firstTime);
 
   const last = allBars[allBars.length - 1];
-  const prev = allBars[allBars.length - 2];
   const lastClose = last?.close ?? 0;
-  const changePct = prev ? Math.round(pctFrom(prev.close, lastClose) * 100) / 100 : 0;
+  // 등락률은 봉 단위와 상관없이 항상 "전일 대비" (주봉이어도 마지막 두 거래일 일봉으로 계산)
+  const dPrev = daily[daily.length - 2];
+  const changePct = dPrev ? Math.round(pctFrom(dPrev.close, lastClose) * 100) / 100 : 0;
   const head = `현재가 ${won(lastClose)}`;
 
   const base: PresetResult = {
+    unit,
     bars,
     lines: [],
     markers: [],
@@ -105,9 +117,11 @@ export function analyzePreset(allBars: OhlcvBar[], preset: ChartPreset): PresetR
       const { alignment, used } = maAlignment(latest);
       const crosses = findCrosses(allBars, series[0].points, series[1].points, CROSS_LOOKBACK);
       const usedPeriods = MA_PERIODS.filter((_, i) => latest[i] !== undefined);
-      const lines: ChartLine[] = series.map((s) => ({
+      const lines: ChartLine[] = series
+        .filter((s) => s.points.length > 0) // 주봉에서 이력이 짧으면 120주선 등은 뺌
+        .map((s) => ({
         id: `ma${s.period}`,
-        name: `${s.period}일선`,
+        name: `${s.period}${U}선`,
         color: MA_COLORS[s.period],
         width: s.period === 5 || s.period === 20 ? 2 : 1,
         style: 0,
@@ -122,7 +136,7 @@ export function analyzePreset(allBars: OhlcvBar[], preset: ChartPreset): PresetR
           value:
             alignment === "MIXED"
               ? ALIGN_LABEL.MIXED
-              : `${ALIGN_LABEL[alignment]} (${usedPeriods.join(alignment === "BULL" ? " > " : " < ")}일선)`,
+              : `${ALIGN_LABEL[alignment]} (${usedPeriods.join(alignment === "BULL" ? " > " : " < ")}${U}선)`,
           tone: alignment === "BULL" ? "up" : alignment === "BEAR" ? "down" : "neutral",
         },
       ];
@@ -130,14 +144,14 @@ export function analyzePreset(allBars: OhlcvBar[], preset: ChartPreset): PresetR
       if (lastCross) {
         points.push({
           label: "최근 신호",
-          value: `${lastCross.kind === "GOLDEN" ? "골든크로스" : "데드크로스"} · ${md(lastCross.time)} (${ago(lastCross.bars_ago)})`,
+          value: `${lastCross.kind === "GOLDEN" ? "골든크로스" : "데드크로스"} · ${md(lastCross.time)} (${ago(lastCross.bars_ago, unit)})`,
           tone: lastCross.kind === "GOLDEN" ? "up" : "down",
         });
       }
       const ma20 = latest[1];
       if (ma20 !== undefined) {
         const gap = pctFrom(ma20, lastClose);
-        points.push({ label: "20일선", value: `${won(ma20)} · 현재가가 ${Math.abs(gap).toFixed(1)}% ${gap >= 0 ? "위" : "아래"}`, tone: dir(gap) });
+        points.push({ label: `20${U}선`, value: `${won(ma20)} · 현재가가 ${Math.abs(gap).toFixed(1)}% ${gap >= 0 ? "위" : "아래"}`, tone: dir(gap) });
       }
       return withPoints({ lines, markers: crossMarkers(crosses) }, points);
     }
@@ -151,7 +165,7 @@ export function analyzePreset(allBars: OhlcvBar[], preset: ChartPreset): PresetR
       const r: Partial<PresetResult> = {
         lines: [
           { id: "bb_upper", name: "상단 밴드", color: BB_COLORS.band, width: 1, style: 0, points: inView(bands.upper) },
-          { id: "bb_middle", name: "중심선(20일)", color: BB_COLORS.middle, width: 1, style: 2, points: inView(bands.middle) },
+          { id: "bb_middle", name: `중심선(20${U})`, color: BB_COLORS.middle, width: 1, style: 2, points: inView(bands.middle) },
           { id: "bb_lower", name: "하단 밴드", color: BB_COLORS.band, width: 1, style: 0, points: inView(bands.lower) },
         ],
         markers: bandMarkers(events),
@@ -185,10 +199,10 @@ export function analyzePreset(allBars: OhlcvBar[], preset: ChartPreset): PresetR
       const points: SummaryPoint[] = [
         r1
           ? { label: "1차 저항", value: `${won(r1.price)} (${signedPct(r1.distance_pct)})${near(r1)}`, tone: "up" }
-          : { label: "저항선", value: `뚜렷한 선 없음 · 6개월 최고가 ${won(hi)} (${signedPct(pctFrom(lastClose, hi))})`, tone: "neutral" },
+          : { label: "저항선", value: `뚜렷한 선 없음 · ${tf.periodLabel} 최고가 ${won(hi)} (${signedPct(pctFrom(lastClose, hi))})`, tone: "neutral" },
         s1
           ? { label: "1차 지지", value: `${won(s1.price)} (${signedPct(s1.distance_pct)})${near(s1)}`, tone: "down" }
-          : { label: "지지선", value: `뚜렷한 선 없음 · 6개월 최저가 ${won(lo)} (${signedPct(pctFrom(lastClose, lo))})`, tone: "neutral" },
+          : { label: "지지선", value: `뚜렷한 선 없음 · ${tf.periodLabel} 최저가 ${won(lo)} (${signedPct(pctFrom(lastClose, lo))})`, tone: "neutral" },
       ];
       if (profile) {
         const poc = profile.buckets[profile.max_index];
@@ -205,12 +219,12 @@ export function analyzePreset(allBars: OhlcvBar[], preset: ChartPreset): PresetR
         ? [
             {
               label: "최근 패턴",
-              value: `${PATTERN_LABEL[latestHit.pattern]} · ${md(latestHit.time)} (${ago(latestHit.bars_ago)})`,
+              value: `${PATTERN_LABEL[latestHit.pattern]} · ${md(latestHit.time)} (${ago(latestHit.bars_ago, unit)})`,
               tone: latestHit.pattern === "BEARISH_ENGULFING" ? "down" : "up",
             },
-            { label: "최근 30거래일", value: `${recent.length}회 나타남`, tone: "neutral" },
+            { label: lookbackLabel, value: `${recent.length}회 나타남`, tone: "neutral" },
           ]
-        : [{ label: "최근 30거래일", value: "핵심 캔들 패턴 없음", tone: "neutral" }];
+        : [{ label: lookbackLabel, value: "핵심 캔들 패턴 없음", tone: "neutral" }];
       return withPoints({ markers: patternMarkers(hits) }, points);
     }
 

@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, KeyRound, MessageSquareText, Moon, RotateCw, Sun, Type } from "lucide-react";
+import { ChevronDown, KeyRound, MessageSquareText, Moon, RotateCw, Sun, Timer, Type } from "lucide-react";
 import type { BriefingTodayResponse, MarketIndexQuote, MoodLevel } from "@/types";
 import { api } from "@/lib/client/api";
-import { kstTime } from "@/lib/briefing/kst";
+import { type MarketStatus, kstTime } from "@/lib/briefing/kst";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { ChangeRate } from "@/components/ui/ChangeRate";
 import { SearchBox } from "./SearchBox";
@@ -16,6 +16,39 @@ const MOOD: Record<MoodLevel, { tone: BadgeTone; icon: string; label: string }> 
   NEUTRAL: { tone: "neutral", icon: "🟡", label: "보합" },
   CAUTION: { tone: "danger", icon: "🔴", label: "주의" },
 };
+
+/** [Phase 6] 상단 장 상태 배지 */
+const MARKET_BADGE: Record<MarketStatus, { label: string; className: string; dot: boolean }> = {
+  MARKET_OPEN: {
+    label: "장중",
+    className: "bg-red-50 text-up dark:bg-red-500/15",
+    dot: true,
+  },
+  PRE_MARKET: {
+    label: "장 시작 전",
+    className: "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200",
+    dot: false,
+  },
+  MARKET_CLOSED: {
+    label: "장 마감 · 직전 종가",
+    className: "bg-surface-2 text-muted",
+    dot: false,
+  },
+};
+
+function MarketStatusBadge({ status }: { status: MarketStatus }) {
+  const b = MARKET_BADGE[status];
+  return (
+    <span
+      role="status"
+      aria-label={`시장 상태: ${b.label}`}
+      className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-semibold whitespace-nowrap ${b.className}`}
+    >
+      {b.dot && <span className="size-2 animate-pulse rounded-full bg-up" aria-hidden />}
+      {b.label}
+    </span>
+  );
+}
 
 /** 탭을 다시 열었을 때 이만큼 지났으면 브리핑을 새로 받음 */
 const BRIEFING_STALE_MS = 15 * 60_000;
@@ -122,6 +155,9 @@ export function TopBriefingBar() {
     refreshWatchlist,
     watchlistLoading,
     lastUpdated,
+    marketStatus,
+    autoRefresh,
+    toggleAutoRefresh,
   } = useApp();
   const [open, setOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -169,6 +205,7 @@ export function TopBriefingBar() {
                 </svg>
               </span>
               <h1 className="text-lg font-bold tracking-tight">주식 도우미</h1>
+              <MarketStatusBadge status={marketStatus} />
             </div>
 
             <div className="min-w-0 flex-1 wide:max-w-2xl">
@@ -186,6 +223,20 @@ export function TopBriefingBar() {
               >
                 <span>새로고침</span>
                 <span className="font-normal text-muted tabular-nums">{updated}</span>
+              </ToolButton>
+              <ToolButton
+                pressed={autoRefresh}
+                onClick={toggleAutoRefresh}
+                icon={<Timer className="size-[1.15rem]" aria-hidden />}
+              >
+                <span title="켜 두면 장중(평일 08:55~15:35)에 화면이 보일 때만 2분마다 히트맵·관심종목 시세를 새로 받아요">
+                  자동 갱신
+                </span>
+                {autoRefresh && (
+                  <span className="font-normal tabular-nums opacity-80">
+                    {marketStatus === "MARKET_OPEN" ? "2분" : "장중만"}
+                  </span>
+                )}
               </ToolButton>
               <span className="mx-1 h-6 w-px shrink-0 bg-line" aria-hidden />
               <ToolButton

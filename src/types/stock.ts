@@ -43,7 +43,27 @@ export type StockSearchItem = Pick<
 export interface WatchlistItem extends StockSearchItem {
   sort_order: number;
   created_at: string;
+  /** [Phase 6] 나만의 기준선 (원). 없으면 null */
+  target_price: number | null;
+  stop_price: number | null;
+  /** [Phase 6] 한 줄 메모 (최대 120자) */
+  memo: string | null;
 }
+
+/** [Phase 6] PATCH /api/watchlist 본문: 기준선·메모 수정, 순서 이동, 또는 전체 순서(끌어다 놓기) */
+export interface WatchlistPatchBody {
+  stock_code?: string;
+  /** 끌어다 놓기로 정한 전체 순서 (종목코드 목록, 지금 담긴 종목과 똑같아야 함) */
+  order?: string[];
+  /** 값을 보낸 항목만 바꿈. null = 지우기 */
+  target_price?: number | null;
+  stop_price?: number | null;
+  memo?: string | null;
+  /** 바로 위/아래 종목과 순서를 맞바꿈 */
+  direction?: "up" | "down";
+}
+
+export const WATCHLIST_MEMO_MAX = 120;
 
 /** 데이터 저장소 종류: 실제 Supabase 또는 데모용 서버 메모리 */
 export type DataSource = "supabase" | "memory";
@@ -64,6 +84,7 @@ export interface ApiErrorBody {
   code:
     | "INVALID_PIN_HASH"
     | "INVALID_STOCK_CODE"
+    | "INVALID_INPUT"
     | "STOCK_NOT_FOUND"
     | "DUPLICATE"
     | "LIMIT_EXCEEDED"

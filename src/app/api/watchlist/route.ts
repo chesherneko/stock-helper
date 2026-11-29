@@ -7,6 +7,8 @@ import {
   assertStockCode,
   currentSource,
   listWatchlist,
+  parseWatchlistPatch,
+  patchWatchlist,
   removeFromWatchlist,
 } from "@/lib/repo/watchlist";
 import { errorResponse } from "@/lib/repo/http";
@@ -52,6 +54,22 @@ export async function POST(req: NextRequest) {
     const code = assertStockCode(await readCode(req));
     await addToWatchlist(pinHash, code);
     return await respondWithList(pinHash, 201);
+  } catch (err) {
+    return errorResponse(err);
+  }
+}
+
+/**
+ * [Phase 6] PATCH /api/watchlist
+ * body: { stock_code, target_price?, stop_price?, memo? } — 보낸 항목만 수정 (null = 지우기)
+ *       { stock_code, direction: "up" | "down" }           — 바로 위/아래 종목과 순서 맞바꿈
+ */
+export async function PATCH(req: NextRequest) {
+  try {
+    const pinHash = assertPinHash(req.headers.get(PIN_HEADER));
+    const raw: unknown = await req.json().catch(() => null);
+    await patchWatchlist(pinHash, parseWatchlistPatch(raw));
+    return await respondWithList(pinHash);
   } catch (err) {
     return errorResponse(err);
   }

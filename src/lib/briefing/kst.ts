@@ -24,3 +24,39 @@ export function kstTime(at: Date = new Date()): string {
     hour12: false,
   }).format(at);
 }
+
+// ─────────────────────────────────────────────────────────────
+// [Phase 6] 장 운영 시간 판별 (KST, 평일 기준 · 공휴일은 구분하지 않음)
+// ─────────────────────────────────────────────────────────────
+
+/** MARKET_OPEN 평일 08:55~15:35 · PRE_MARKET 평일 08:00~08:54 · 그 외·주말 MARKET_CLOSED */
+export type MarketStatus = "MARKET_OPEN" | "PRE_MARKET" | "MARKET_CLOSED";
+
+const KST_PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Seoul",
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** KST 요일(0=일 … 6=토)과 자정부터 지난 분 */
+export function kstClock(at: Date = new Date()): { weekday: number; minutes: number } {
+  const parts = KST_PARTS.formatToParts(at);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday"));
+  const hour = Number(get("hour")) % 24;
+  return { weekday, minutes: hour * 60 + Number(get("minute")) };
+}
+
+const OPEN_FROM = 8 * 60 + 55; // 08:55
+const OPEN_UNTIL = 15 * 60 + 35; // 15:35 (이 분까지 포함)
+const PRE_FROM = 8 * 60; // 08:00
+
+export function kstMarketStatus(at: Date = new Date()): MarketStatus {
+  const { weekday, minutes } = kstClock(at);
+  if (weekday < 1 || weekday > 5) return "MARKET_CLOSED";
+  if (minutes >= OPEN_FROM && minutes <= OPEN_UNTIL) return "MARKET_OPEN";
+  if (minutes >= PRE_FROM && minutes < OPEN_FROM) return "PRE_MARKET";
+  return "MARKET_CLOSED";
+}

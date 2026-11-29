@@ -342,7 +342,8 @@ export function MarketHeatmap() {
   const isWide = useMediaQuery(WIDE_QUERY, true);
   const [sizeBy, setSizeBy] = useState<HeatmapSizeBy>("trading_value");
   const [market, setMarket] = useState<HeatmapMarketFilter>("ALL");
-  const { data, error, loading, refreshing, refresh, retry } = useHeatmap(market);
+  const { autoRefreshTick } = useApp();
+  const { data, error, loading, refreshing, refresh, retry } = useHeatmap(market, autoRefreshTick);
   const by = data ? effectiveSizeBy(data, sizeBy) : sizeBy;
 
   return (

@@ -287,8 +287,11 @@ export async function fetchMarketSnapshot(): Promise<SnapshotResult> {
 // 일봉 OHLCV: 네이버 금융 일봉 → 실패 시 Yahoo Finance
 // ─────────────────────────────────────────────────────────────
 
-/** 지표(120일선 등) 계산용으로 화면(6개월)보다 길게 받는 기간 */
-export const HISTORY_DAYS = 400;
+/**
+ * 지표(120일선 등) 계산용으로 화면보다 길게 받는 기간 (달력 기준 일수, 요청은 여전히 1건).
+ * [Phase 6] 1년 화면에서도 120일선이 처음부터 이어지고, 주봉이 약 80주 나오도록 400 → 560일.
+ */
+export const HISTORY_DAYS = 560;
 const MIN_BARS = 20;
 
 function kstYmd(d: Date): string {
@@ -382,7 +385,7 @@ async function fetchNaverDaily(code: string): Promise<OhlcvBar[]> {
 async function fetchYahooDaily(symbol: string): Promise<OhlcvBar[]> {
   const text = await getText(
     "Yahoo Finance",
-    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1y&interval=1d`,
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=2y&interval=1d`,
   );
   let json: unknown;
   try {

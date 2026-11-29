@@ -7,11 +7,15 @@ import { SEED_STOCKS } from "@/lib/data/seedStocks";
  * 개발 서버의 핫 리로드에도 값이 유지되도록 globalThis 에 보관합니다.
  * (서버를 재시작하면 관심종목은 초기화됩니다.)
  */
-interface MemoryWatchRow {
+export interface MemoryWatchRow {
   pin_hash: string;
   stock_code: string;
   sort_order: number;
   created_at: string;
+  /** [Phase 6] 나만의 기준선·메모 (예전 행에는 없을 수 있음) */
+  target_price?: number | null;
+  stop_price?: number | null;
+  memo?: string | null;
 }
 
 /** 캐시 테이블(stock_issue_cache, financial_cache, heatmap_cache)의 인메모리 대체 */
