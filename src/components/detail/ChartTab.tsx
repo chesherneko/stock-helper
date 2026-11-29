@@ -491,7 +491,11 @@ function AiExplain({ code }: { code: string }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-lg font-bold">AI 쉬운 해설</h3>
-            <p className="text-[0.9375rem] text-muted">위 계산 결과 4가지를 묶어 쉬운 말 3줄로 풀어 드려요.</p>
+            <p className="text-[0.9375rem] text-muted break-keep">
+              이동평균선, 지지·저항, 볼린저 밴드, 캔들 패턴을 한꺼번에 살펴보고
+              <br />
+              지금 흐름, 눈여겨볼 가격, 주의할 점을 쉬운 말 3줄로 정리해 드려요.
+            </p>
           </div>
           <button
             type="button"
