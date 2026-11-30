@@ -211,7 +211,8 @@ curl.exe -H "x-admin-secret: 내비밀값" https://내도메인/api/health/keys
 
 ## 공시·테마 레이더 (4번째 메인 탭)
 
-`SPEC_RADAR.md` 기준. DART 공시 레이더 · 키워드 뉴스 · 3년 고성장주.
+`SPEC_RADAR.md` 기준. DART 공시 레이더(칩: 3년 고성장주 · 조 단위 계약 등) · 키워드 뉴스.
+3년 고성장주는 월 배치로 고른 회사들의 최근 30일 눈여겨볼 공시를 레이더 카드와 같은 형식으로 보여 줘요.
 
 1. Supabase SQL Editor 에서 `supabase/migrations/005_radar.sql` 실행
 2. GitHub Secrets 에 `OPENDART_API_KEY` 가 있는지 확인 (아침 브리핑 워크플로가 전일 공시 스캔에도 씀)
@@ -221,3 +222,4 @@ curl.exe -H "x-admin-secret: 내비밀값" https://내도메인/api/health/keys
 Open DART IP 차단 방지: 모든 레이더 DART 요청은 `src/lib/adapters/dartRateLimiter.ts`(동시성 2·250ms, 배치는 1·400ms)를 거치고,
 status 020·HTTP 429/403 이 오면 즉시 멈춘 뒤 1시간 쉽니다(`radar_meta.dart_breaker`). 화면 요청 1번에 원문은 최대 15건·20초,
 오늘 공시는 3분 쿨다운, 스캔 커서·락은 모두 DB(`dart_radar_scans`)에 둡니다.
+AI 해설(Gemini)은 그날 대기열을 다 훑은 뒤에만, 해설 없는 공시를 최대 20건씩 묶어 1번 보내고 같은 날짜는 10분에 한 번만 부릅니다.

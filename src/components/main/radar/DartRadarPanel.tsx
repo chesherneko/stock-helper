@@ -14,7 +14,7 @@ import { SkeletonLines } from "@/components/ui/PhaseNotice";
 import { ErrorBox, NoticeList } from "@/components/detail/DetailCommon";
 import { EmptyBox, HintLine, ImpactBadge, ScrollChips, SyncBar, hhmm, monthDay, useRadarData } from "./radarCommon";
 
-type TagFilter = RadarTag | "ALL";
+type TagFilter = RadarTag | "ALL" | "GROWTH";
 const QUOTE_LIMIT = 45;
 /** 남은 공시 자동 이어받기: 한 번 끝나고 잠깐 쉬었다가 다음 묶음 (서버가 한 번에 15건·20초씩만 처리) */
 const AUTO_GAP_MS = 2_500;
@@ -81,8 +81,18 @@ export function DartRadarPanel() {
     void refresh();
   };
 
+  // [3년 고성장주] 칩: 고성장주들의 최근 30일 눈여겨볼 공시 (오늘·전일과 따로, 서버 3시간 저장)
+  const growth = useRadarData(
+    "growth-notable",
+    (force, signal) => api.getRadarGrowthDisclosures(force, signal),
+    10 * 60_000,
+  );
+  const growthCodes = useMemo(() => new Set(growth.data?.codes ?? []), [growth.data]);
+  const growthItems = useMemo(() => growth.data?.items ?? [], [growth.data]);
+  const isGrowth = tag === "GROWTH";
+
   const items = useMemo(() => data?.items ?? [], [data]);
-  const shown = tag === "ALL" ? items : items.filter((i) => i.tags.includes(tag));
+  const shown = isGrowth ? growthItems : tag === "ALL" ? items : items.filter((i) => i.tags.includes(tag));
   const { quotes, loading: quotesLoading } = useQuotes(
     shown.slice(0, QUOTE_LIMIT).map((i) => i.stock.stock_code),
     autoRefreshTick,
@@ -90,26 +100,42 @@ export function DartRadarPanel() {
 
   const chips = [
     { id: "ALL" as TagFilter, label: "전체", count: items.length },
+    { id: "GROWTH" as TagFilter, label: "3년 고성장주", count: growth.data ? growthItems.length : undefined },
     ...RADAR_TAGS.map((t) => ({ id: t as TagFilter, label: RADAR_TAG_LABEL[t], count: items.filter((i) => i.tags.includes(t)).length })),
   ];
-  const syncedLabel = data?.synced_at ? `${hhmm(data.synced_at)} 기준` : null;
+  const syncedLabel = isGrowth
+    ? growth.data?.synced_at
+      ? `${hhmm(growth.data.synced_at)} 확인`
+      : null
+    : data?.synced_at
+      ? `${hhmm(data.synced_at)} 기준`
+      : null;
+  const view = isGrowth
+    ? { data: growth.data, error: growth.error, loading: growth.loading, retry: growth.retry }
+    : { data, error, loading, retry };
   const dayLabel = day === "today" ? "오늘" : "전일";
 
   return (
     <div className="flex flex-col gap-3">
-      <SyncBar syncedLabel={syncedLabel} refreshing={refreshing} onRefresh={refresh}>
-        <Segmented<RadarDay>
-          label="공시 날짜"
-          value={day}
-          onChange={setDay}
-          items={[
-            { value: "today", label: "오늘 공시" },
-            { value: "prev", label: "전일 공시" },
-          ]}
-        />
+      <SyncBar
+        syncedLabel={syncedLabel}
+        refreshing={isGrowth ? growth.refreshing : refreshing}
+        onRefresh={isGrowth ? growth.refresh : refresh}
+      >
+        {!isGrowth && (
+          <Segmented<RadarDay>
+            label="공시 날짜"
+            value={day}
+            onChange={setDay}
+            items={[
+              { value: "today", label: "오늘 공시" },
+              { value: "prev", label: "전일 공시" },
+            ]}
+          />
+        )}
       </SyncBar>
 
-      {data && pending > 0 && (autoRunning ? (
+      {!isGrowth && data && pending > 0 && (autoRunning ? (
         <p
           role="status"
           className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 text-base font-semibold text-muted"
@@ -129,28 +155,37 @@ export function DartRadarPanel() {
         </button>
       ))}
 
-      <HintLine>
-        코스피·코스닥 {dayLabel} 공시{data && day === "prev" ? `(${monthDay(data.target_date)})` : ""} 가운데 큰 계약, 자사주,
-        제3자 유상증자, 기술이전처럼 눈여겨볼 것만 골랐어요.
-        {data && data.scanned_count > 0 ? ` 지금까지 ${data.scanned_count.toLocaleString("ko-KR")}건을 훑었어요.` : ""}
-      </HintLine>
+      {isGrowth ? (
+        <HintLine>
+          3년 고성장주 {growthCodes.size || ""}곳이 최근 {growth.data?.days ?? 30}일 동안 낸 공시 가운데 큰 계약, 자사주, 기술이전처럼
+          눈여겨볼 것만 모았어요. 오늘·전일 공시와 따로 3시간마다 새로 확인해요.
+        </HintLine>
+      ) : (
+        <HintLine>
+          코스피·코스닥 {dayLabel} 공시{data && day === "prev" ? `(${monthDay(data.target_date)})` : ""} 가운데 큰 계약, 자사주,
+          제3자 유상증자, 기술이전처럼 눈여겨볼 것만 골랐어요.
+          {data && data.scanned_count > 0 ? ` 지금까지 ${data.scanned_count.toLocaleString("ko-KR")}건을 훑었어요.` : ""}
+        </HintLine>
+      )}
 
-      {data && <NoticeList notices={data.notices} />}
+      {view.data && <NoticeList notices={view.data.notices} />}
 
       <ScrollChips<TagFilter> label="공시 종류 고르기" items={chips} value={tag} onChange={setTag} />
 
-      {loading && !data ? (
+      {view.loading && !view.data ? (
         <div className="rounded-2xl border border-line p-5" aria-busy="true">
           <p className="mb-3 text-[0.9375rem] text-muted">
-            {dayLabel} 공시를 훑어보고 있어요… 처음에는 30초쯤 걸릴 수 있어요.
+            {isGrowth ? "고성장주 공시를 모으고 있어요…" : `${dayLabel} 공시를 훑어보고 있어요…`} 처음에는 30초쯤 걸릴 수 있어요.
           </p>
           <SkeletonLines rows={5} />
         </div>
-      ) : error && !data ? (
-        <ErrorBox message={error} onRetry={retry} />
+      ) : view.error && !view.data ? (
+        <ErrorBox message={view.error} onRetry={view.retry} />
       ) : shown.length === 0 ? (
         <EmptyBox>
-          {items.length === 0
+          {isGrowth
+            ? `최근 ${growth.data?.days ?? 30}일 동안 고성장주에서 눈여겨볼 공시가 없어요.`
+            : items.length === 0
             ? data?.synced_at
               ? `${dayLabel} 아직 레이더에 걸린 공시가 없어요.`
               : "아직 공시를 확인하지 못했어요. 잠시 뒤 [새로고침]을 눌러 주세요."
@@ -162,7 +197,8 @@ export function DartRadarPanel() {
             <DartCard
               key={it.rcept_no}
               item={it}
-              day={day}
+              day={isGrowth ? "prev" : day}
+              growth={!isGrowth && growthCodes.has(it.stock.stock_code)}
               quote={quotes[it.stock.stock_code]}
               quotesLoading={quotesLoading}
               selected={selected?.stock_code === it.stock.stock_code}
@@ -171,7 +207,7 @@ export function DartRadarPanel() {
           ))}
         </ul>
       )}
-      {data && error && <p className="text-sm text-muted">새로고침 실패: {error}</p>}
+      {view.data && view.error && <p className="text-sm text-muted">새로고침 실패: {view.error}</p>}
     </div>
   );
 }
@@ -179,6 +215,7 @@ export function DartRadarPanel() {
 function DartCard({
   item,
   day,
+  growth,
   quote,
   quotesLoading,
   selected,
@@ -186,6 +223,8 @@ function DartCard({
 }: {
   item: RadarDartItem;
   day: RadarDay;
+  /** 3년 고성장주에 드는 회사 */
+  growth: boolean;
   quote: StockQuote | null | undefined;
   quotesLoading: boolean;
   selected: boolean;
@@ -207,6 +246,7 @@ function DartCard({
             </Badge>
           ))}
           <ImpactBadge impact={item.impact} />
+          {growth && <Badge tone="up">3년 고성장주</Badge>}
         </span>
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="truncate text-lg font-bold">{item.stock.stock_name}</span>
