@@ -298,10 +298,7 @@ export async function runScan(locked: ScanRow, key: string, budget: ScanBudget, 
     if (!(err instanceof DartCircuitOpenError)) throw err;
     tripped = true;
     notices.push(err.message);
-    await saveMeta("dart_breaker", { reason: err.reason, at: new Date().toISOString() }, {
-      touch: true,
-      lockedUntil: new Date(Date.now() + BREAKER_REST_MS).toISOString(),
-    });
+    await restDartBreaker(err.reason);
   } finally {
     await upsertItems(newItems);
     // 목록을 다시 훑었을 때만 "마지막 동기화" 시각을 바꿈 (대기열만 처리한 경우는 그대로)
@@ -407,7 +404,15 @@ function needsScan(day: RadarDay, scan: ScanRow | null, now = Date.now()): boole
 /** 휴일로 보이는 날(목록을 끝까지 봤는데 코스피·코스닥 공시가 0건)인지 */
 const looksLikeHoliday = (scan: ScanRow | null) => !!scan && scan.listed_complete && scan.scanned_count === 0 && scan.pending_queue.length === 0;
 
-async function breakerActive(): Promise<string | null> {
+/** 차단 신호를 받았을 때 1시간 동안 DART 를 다시 부르지 않도록 DB 에 기록 (모든 서버 인스턴스 공유) */
+export async function restDartBreaker(reason: string): Promise<void> {
+  await saveMeta("dart_breaker", { reason, at: new Date().toISOString() }, {
+    touch: true,
+    lockedUntil: new Date(Date.now() + BREAKER_REST_MS).toISOString(),
+  });
+}
+
+export async function breakerActive(): Promise<string | null> {
   const m = await getMeta("dart_breaker");
   if (m?.locked_until && new Date(m.locked_until).getTime() > Date.now()) {
     const t = new Date(m.locked_until);

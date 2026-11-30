@@ -552,21 +552,62 @@ export async function fetchInvestorTrend(code: string): Promise<InvestorDay[]> {
 
 /** m.stock.naver.com basic JSON → 시가총액(원). 없으면 null */
 export function parseNaverMarketCap(json: unknown): number | null {
-  const s = json as NaverMobileStock | null;
+  const s = json as (NaverMobileStock & { totalInfos?: { code?: string; key?: string; value?: string }[] }) | null;
   if (!s || typeof s !== "object") return null;
   const hangeul = parseHangeulKrw(s.marketValueHangeul);
   if (Number.isFinite(hangeul) && hangeul > 0) return hangeul;
   const eok = parseNum(s.marketValue);
-  return Number.isFinite(eok) && eok > 0 ? eok * 1e8 : null;
+  if (Number.isFinite(eok) && eok > 0) return eok * 1e8;
+  // integration 응답: totalInfos 안의 "시총" 항목 (예: "1조 2,345억")
+  const info = Array.isArray(s.totalInfos) ? s.totalInfos.find((t) => t?.code === "marketValue" || t?.key === "시총") : undefined;
+  const fromInfo = parseHangeulKrw(info?.value);
+  return Number.isFinite(fromInfo) && fromInfo > 0 ? fromInfo : null;
 }
 
-export async function fetchNaverMarketCap(code: string): Promise<number | null> {
-  const text = await getText("네이버 금융", `https://m.stock.naver.com/api/stock/${encodeURIComponent(code)}/basic`, {
-    referer: "https://m.stock.naver.com/",
-  });
-  try {
-    return parseNaverMarketCap(JSON.parse(text));
-  } catch {
-    return null;
+/**
+ * [3년 고성장주] 종목 여러 개의 시가총액 (원). 배치 스크립트용.
+ * 1) 히트맵에서 쓰는 시가총액 순위 목록(코스피·코스닥)을 100개씩 넘기며 찾고
+ * 2) 목록에서 못 찾은 종목만 종목별 요약(integration)으로 채웁니다. 요청 사이 200ms.
+ */
+export async function fetchNaverMarketCaps(
+  codes: string[],
+  { maxPages = 30, gapMs = 200 }: { maxPages?: number; gapMs?: number } = {},
+): Promise<{ caps: Map<string, number>; errors: string[] }> {
+  const want = new Set(codes);
+  const caps = new Map<string, number>();
+  const errors: string[] = [];
+  const pause = () => new Promise((r) => setTimeout(r, gapMs));
+  for (const { market } of MARKETS) {
+    for (let page = 1; page <= maxPages && caps.size < want.size; page++) {
+      let items: MarketSnapshotItem[] = [];
+      try {
+        const text = await getText(
+          "네이버 금융",
+          `https://m.stock.naver.com/api/stocks/marketValue/${market}?page=${page}&pageSize=${LIST_SIZE}`,
+          { referer: "https://m.stock.naver.com/" },
+        );
+        items = parseNaverMarketValue(JSON.parse(text), market);
+      } catch (err) {
+        errors.push(`${market} ${page}쪽: ${err instanceof Error ? err.message : String(err)}`);
+        break;
+      }
+      for (const it of items) if (want.has(it.stock_code) && it.market_cap > 0) caps.set(it.stock_code, it.market_cap);
+      await pause();
+      if (items.length === 0) break;
+    }
   }
+  for (const code of codes) {
+    if (caps.has(code)) continue;
+    try {
+      const text = await getText("네이버 금융", `https://m.stock.naver.com/api/stock/${encodeURIComponent(code)}/integration`, {
+        referer: "https://m.stock.naver.com/",
+      });
+      const cap = parseNaverMarketCap(JSON.parse(text));
+      if (cap) caps.set(code, cap);
+    } catch (err) {
+      if (errors.length < 5) errors.push(`${code}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    await pause();
+  }
+  return { caps, errors };
 }

@@ -191,6 +191,12 @@ async function syncRadar() {
     warn(`전일 공시 레이더 동기화 실패(무시): ${err instanceof Error ? err.message : String(err)}`);
   }
   try {
+    const { syncGrowthDisclosures } = await import("../src/lib/services/radarGrowth");
+    console.log(`  📈 고성장주 최근 공시: ${await syncGrowthDisclosures()}`);
+  } catch (err) {
+    warn(`고성장주 공시 동기화 실패(무시): ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
     const { syncKeywordNews } = await import("../src/lib/services/radarNews");
     console.log(`  📰 키워드 뉴스: ${await syncKeywordNews()}`);
   } catch (err) {
