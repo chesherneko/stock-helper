@@ -2,7 +2,6 @@ import "server-only";
 import type { NewsSummaryResponse } from "@/types";
 import { summarizeArticle } from "@/lib/adapters/gemini";
 import { UpstreamError, isRetryableAi } from "@/lib/adapters/upstream";
-import { readArticle } from "./reader";
 
 /**
  * 읽기 모드 기사 요약: 사용자가 기사를 열었을 때만, 그 순간 가져온 본문을 Gemini 에 보내 2~4줄로 요약합니다.
@@ -22,7 +21,15 @@ export async function summarizeNewsArticle(url: string): Promise<NewsSummaryResp
   const hit = memo.get(url);
   if (hit && hit.expires > Date.now()) return { ok: true, lines: hit.lines };
 
-  const article = await readArticle(url);
+  let article: Awaited<ReturnType<typeof import("./reader").readArticle>>;
+  try {
+    // 본문 추출기(jsdom)는 필요할 때만 불러옴 (불러오기 실패가 요약 API 전체를 500 으로 만들지 않게)
+    const { readArticle } = await import("./reader");
+    article = await readArticle(url);
+  } catch (err) {
+    console.error("[news/summary] 본문 추출 실패", err);
+    return { ok: false, message: "본문을 가져오지 못해 요약할 수 없어요." };
+  }
   if (!article.ok) return { ok: false, message: "본문을 가져오지 못해 요약할 수 없어요." };
 
   const text = article.blocks
