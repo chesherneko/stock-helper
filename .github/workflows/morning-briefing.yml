@@ -19,7 +19,8 @@ permissions:
 jobs:
   generate:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # 브리핑(1분 안팎) + 전일 공시 레이더 스캔(최대 4분) + 키워드 뉴스
+    timeout-minutes: 10
     env:
       TZ: Asia/Seoul
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
@@ -29,6 +30,8 @@ jobs:
       GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
       GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
       GEMINI_FALLBACK_MODEL: ${{ secrets.GEMINI_FALLBACK_MODEL }}
+      # [공시·테마 레이더] 전일 공시 전수 스캔용 (없으면 공시 스캔만 건너뛰고 브리핑은 그대로)
+      OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
       # 뉴스는 구글 뉴스 RSS 라 키가 필요 없어요 (네이버 키 불필요)
     steps:
       - uses: actions/checkout@v5

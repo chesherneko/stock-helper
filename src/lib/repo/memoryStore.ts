@@ -31,6 +31,20 @@ interface MemoryDb {
   issueCache: Map<string, MemoryCacheRow>;
   financialCache: Map<string, MemoryCacheRow>;
   heatmapCache: Map<string, MemoryCacheRow>;
+  /** [공시·테마 레이더] 테이블별 행 (키 = 기본키). 값 모양은 repo/radar.ts 가 정함 */
+  radar: Record<RadarTable, Map<string, Record<string, unknown>>>;
+}
+
+export type RadarTable = "dart_radar_scans" | "dart_radar_items" | "keyword_news_items" | "high_growth_stocks" | "radar_meta";
+
+function emptyRadar(): MemoryDb["radar"] {
+  return {
+    dart_radar_scans: new Map(),
+    dart_radar_items: new Map(),
+    keyword_news_items: new Map(),
+    high_growth_stocks: new Map(),
+    radar_meta: new Map(),
+  };
 }
 
 const g = globalThis as unknown as { __stockHelperMemDb?: MemoryDb };
@@ -46,11 +60,13 @@ export function memDb(): MemoryDb {
       issueCache: new Map(),
       financialCache: new Map(),
       heatmapCache: new Map(),
+      radar: emptyRadar(),
     };
   }
   // 예전 버전에서 만들어진 객체(핫 리로드)에도 캐시 맵을 보충
   g.__stockHelperMemDb.issueCache ??= new Map();
   g.__stockHelperMemDb.financialCache ??= new Map();
   g.__stockHelperMemDb.heatmapCache ??= new Map();
+  g.__stockHelperMemDb.radar ??= emptyRadar();
   return g.__stockHelperMemDb;
 }

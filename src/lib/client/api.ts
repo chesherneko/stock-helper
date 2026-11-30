@@ -7,11 +7,15 @@ import type {
   ChartRange,
   FinancialResponse,
   HeatmapMarketFilter,
+  HighGrowthResponse,
   HeatmapResponse,
   InvestorFlowResponse,
   NewsReadResponse,
   NewsSummaryResponse,
   QuotesResponse,
+  RadarDartResponse,
+  RadarDay,
+  RadarNewsResponse,
   SearchResponse,
   StockIssueResponse,
   StockOverviewResponse,
@@ -117,4 +121,9 @@ export const api = {
     request<StockOverviewResponse>(`/api/stocks/${encodeURIComponent(code)}/overview${force ? "?force=true" : ""}`, { signal }),
   getChartAi: (code: string, signal?: AbortSignal) =>
     request<ChartAiResponse>(`/api/stocks/${encodeURIComponent(code)}/chart/ai`, { signal, pinHash: storedPin() }),
+  /** [공시·테마 레이더] */
+  getRadarDart: (day: RadarDay, signal?: AbortSignal) => request<RadarDartResponse>(`/api/radar/dart?day=${day}`, { signal }),
+  getRadarNews: (force = false, signal?: AbortSignal) =>
+    request<RadarNewsResponse>(`/api/radar/news${force ? "?force=true" : ""}`, { signal }),
+  getRadarGrowth: (signal?: AbortSignal) => request<HighGrowthResponse>("/api/radar/growth", { signal }),
 };

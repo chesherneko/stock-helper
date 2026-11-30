@@ -1,0 +1,45 @@
+name: 3년 고성장주 스크리닝
+
+on:
+  schedule:
+    # 매월 1일 10:00 KST (= 01:00 UTC)
+    - cron: "0 1 1 * *"
+    # 실적 시즌(3·5·8·11월) 20일 10:00 KST 한 번 더 — 사업보고서·정정 반영
+    - cron: "0 1 20 3,5,8,11 *"
+  workflow_dispatch: # Actions 탭의 "Run workflow" 버튼으로 수동 실행
+
+concurrency:
+  group: scan-high-growth
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TZ: Asia/Seoul
+      OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 필수 Secrets 확인
+        run: |
+          missing=""
+          for name in OPENDART_API_KEY NEXT_PUBLIC_SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::GitHub Secrets 에 다음 값이 없어요:$missing (Settings → Secrets and variables → Actions)"
+            exit 1
+          fi
+      # 100개 묶음 × 2개 연도 ≈ 54회를 순차 + 400ms 간격으로 (Open DART IP 차단 방지)
+      - run: npm run radar:growth

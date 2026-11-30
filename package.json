@@ -9,7 +9,9 @@
     "lint": "eslint",
     "test": "vitest run",
     "seed:dart": "tsx scripts/seed-stock-master.ts",
-    "briefing:generate": "tsx --conditions=react-server scripts/generate-morning-briefing.ts"
+    "briefing:generate": "tsx --conditions=react-server scripts/generate-morning-briefing.ts",
+    "radar:growth": "tsx --conditions=react-server scripts/scan-high-growth.ts",
+    "radar:sync": "tsx --conditions=react-server scripts/generate-morning-briefing.ts --radar-only"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",

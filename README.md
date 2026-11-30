@@ -208,3 +208,16 @@ curl.exe -H "x-admin-secret: 내비밀값" https://내도메인/api/health/keys
 
 ### 영문 섞인 종목코드
 2024년 이후 신규 상장 종목은 `0004V0`처럼 영문이 섞인 코드를 받습니다. 종목코드 검사는 모두 `/^[0-9A-Z]{6}$/`(대문자로 맞춘 뒤)로 통일했어요(`src/lib/stockCode.ts`).
+
+## 공시·테마 레이더 (4번째 메인 탭)
+
+`SPEC_RADAR.md` 기준. DART 공시 레이더 · 키워드 뉴스 · 3년 고성장주.
+
+1. Supabase SQL Editor 에서 `supabase/migrations/005_radar.sql` 실행
+2. GitHub Secrets 에 `OPENDART_API_KEY` 가 있는지 확인 (아침 브리핑 워크플로가 전일 공시 스캔에도 씀)
+3. Actions → **3년 고성장주 스크리닝** → Run workflow (이후 매월 1일·실적 시즌 자동)
+4. 필요하면 로컬에서 `npm run radar:sync` (전일 공시 + 키워드 뉴스만), `npm run radar:growth -- --dry-run`
+
+Open DART IP 차단 방지: 모든 레이더 DART 요청은 `src/lib/adapters/dartRateLimiter.ts`(동시성 2·250ms, 배치는 1·400ms)를 거치고,
+status 020·HTTP 429/403 이 오면 즉시 멈춘 뒤 1시간 쉽니다(`radar_meta.dart_breaker`). 화면 요청 1번에 원문은 최대 15건·20초,
+오늘 공시는 3분 쿨다운, 스캔 커서·락은 모두 DB(`dart_radar_scans`)에 둡니다.
