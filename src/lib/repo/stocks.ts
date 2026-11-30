@@ -190,32 +190,6 @@ export async function getStocksByCodes(codes: string[]): Promise<Map<string, Sto
   return out;
 }
 
-/** [3년 고성장주 → 최근 공시] 종목코드 여러 개 → DART 고유번호(corp_code). 없는 종목은 빠짐 */
-export async function getCorpCodes(codes: string[]): Promise<Map<string, string>> {
-  const uniq = [...new Set(codes)].filter((c) => STOCK_CODE_RE.test(c));
-  const out = new Map<string, string>();
-  if (!uniq.length) return out;
-  const sb = getSupabaseServer();
-  if (!sb) {
-    for (const c of uniq) {
-      const corp = memDb().stocks.get(c)?.corp_code;
-      if (corp) out.set(c, corp);
-    }
-    return out;
-  }
-  for (let i = 0; i < uniq.length; i += 200) {
-    const { data, error } = await sb.from("stock_master").select("stock_code, corp_code").in("stock_code", uniq.slice(i, i + 200));
-    if (error) {
-      console.warn("[stock_master] corp_code 조회 실패", error.message);
-      continue;
-    }
-    for (const r of (data ?? []) as { stock_code: string; corp_code: string | null }[]) {
-      if (r.corp_code && /^\d{8}$/.test(r.corp_code)) out.set(r.stock_code, r.corp_code);
-    }
-  }
-  return out;
-}
-
 /**
  * [공시·테마 레이더] 상장 종목 전체 (키워드 뉴스 종목 태깅용). 서버 메모리에 6시간 보관.
  * Supabase 는 한 번에 1,000행까지라 나눠 받습니다.

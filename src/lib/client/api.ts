@@ -13,7 +13,6 @@ import type {
   NewsReadResponse,
   NewsSummaryResponse,
   QuotesResponse,
-  GrowthDisclosuresResponse,
   RadarDartResponse,
   RadarDay,
   RadarNewsResponse,
@@ -127,6 +126,4 @@ export const api = {
   getRadarNews: (force = false, signal?: AbortSignal) =>
     request<RadarNewsResponse>(`/api/radar/news${force ? "?force=true" : ""}`, { signal }),
   getRadarGrowth: (signal?: AbortSignal) => request<HighGrowthResponse>("/api/radar/growth", { signal }),
-  getRadarGrowthDisclosures: (force = false, signal?: AbortSignal) =>
-    request<GrowthDisclosuresResponse>(`/api/radar/growth/disclosures${force ? "?force=true" : ""}`, { signal }),
 };

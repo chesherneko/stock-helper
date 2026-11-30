@@ -252,7 +252,7 @@ export async function fetchTotalShares(limiter: DartRateLimiter, key: string, co
  * 판정 + (자사주인데 금액 기준은 못 넘었고 본문에 발행주식총수가 없어 비율을 못 구했으면) 주식 총수를 받아 한 번 더.
  * 주식 총수 조회가 실패해도 첫 판정을 그대로 돌려줌 (차단 신호는 위로 던짐).
  */
-export async function judgeWithShares(limiter: DartRateLimiter, key: string, corpCode: string, input: JudgeInput): Promise<JudgeResult> {
+async function judgeWithShares(limiter: DartRateLimiter, key: string, corpCode: string, input: JudgeInput): Promise<JudgeResult> {
   const first = judgeDisclosure(input);
   const needShares =
     first.meta.buybackType !== null && !first.tags.includes("BIG_BUYBACK") && first.meta.sharesRatioPct === null && (first.buybackShares ?? 0) > 0;
@@ -448,7 +448,7 @@ function marketOf(corpCls: string): StockSearchItem["market"] {
   return corpCls === "Y" ? "KOSPI" : corpCls === "K" ? "KOSDAQ" : "UNKNOWN";
 }
 
-export function toDartItem(r: RadarItemRow, stock: StockSearchItem | undefined): RadarDartItem {
+function toDartItem(r: RadarItemRow, stock: StockSearchItem | undefined): RadarDartItem {
   const meta = r.extracted_meta;
   return {
     rcept_no: r.rcept_no,
@@ -504,14 +504,14 @@ function needsScan(day: RadarDay, scan: ScanRow | null, now = Date.now()): boole
 const looksLikeHoliday = (scan: ScanRow | null) => !!scan && scan.listed_complete && scan.scanned_count === 0 && scan.pending_queue.length === 0;
 
 /** 차단 신호를 받았을 때 1시간 동안 DART 를 다시 부르지 않도록 DB 에 기록 (모든 서버 인스턴스 공유) */
-export async function restDartBreaker(reason: string): Promise<void> {
+async function restDartBreaker(reason: string): Promise<void> {
   await saveMeta("dart_breaker", { reason, at: new Date().toISOString() }, {
     touch: true,
     lockedUntil: new Date(Date.now() + BREAKER_REST_MS).toISOString(),
   });
 }
 
-export async function breakerActive(): Promise<string | null> {
+async function breakerActive(): Promise<string | null> {
   const m = await getMeta("dart_breaker");
   if (m?.locked_until && new Date(m.locked_until).getTime() > Date.now()) {
     const t = new Date(m.locked_until);

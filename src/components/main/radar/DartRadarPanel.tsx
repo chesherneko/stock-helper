@@ -26,8 +26,6 @@ export function DartRadarPanel() {
   const { selectStock, selected, autoRefreshTick } = useApp();
   const [day, setDay] = useState<RadarDay>("today");
   const [tag, setTag] = useState<TagFilter>("ALL");
-  /** [3년 고성장주] 칩에서만 쓰는 "최근 30일" 보기 (아니면 오늘·전일 버튼을 그대로 따름) */
-  const [growthRecent, setGrowthRecent] = useState(false);
   const { data, error, loading, refreshing, refresh, retry } = useRadarData(
     `dart:${day}`,
     (_force, signal) => api.getRadarDart(day, signal),
@@ -83,28 +81,14 @@ export function DartRadarPanel() {
     void refresh();
   };
 
-  // [3년 고성장주] 칩: 고성장주들의 최근 30일 눈여겨볼 공시 (오늘·전일과 따로, 서버 3시간 저장)
-  const growth = useRadarData(
-    "growth-notable",
-    (force, signal) => api.getRadarGrowthDisclosures(force, signal),
-    10 * 60_000,
-  );
-  const growthCodes = useMemo(() => new Set(growth.data?.codes ?? []), [growth.data]);
-  const growthItems = useMemo(() => growth.data?.items ?? [], [growth.data]);
+  // [3년 고성장주] 칩: 고른 날(오늘/전일) 레이더 공시 가운데 고성장주 종목 것만 (목록은 DB 조회뿐, 추가 DART 호출 없음)
+  const growth = useRadarData("growth-codes", (_force, signal) => api.getRadarGrowth(signal), 60 * 60_000);
+  const growthCodes = useMemo(() => new Set((growth.data?.items ?? []).map((g) => g.stock.stock_code)), [growth.data]);
   const isGrowth = tag === "GROWTH";
 
   const items = useMemo(() => data?.items ?? [], [data]);
-  // 고성장주 + 오늘/전일: 그날 레이더에 걸린 고성장주 공시 + 30일 모음 중 그날 접수분 (같은 공시는 한 번만)
-  const growthDayItems = useMemo(() => {
-    const out = items.filter((i) => growthCodes.has(i.stock.stock_code));
-    const seen = new Set(out.map((i) => i.rcept_no));
-    if (data?.target_date) {
-      for (const g of growthItems) if (g.rcept_dt === data.target_date && !seen.has(g.rcept_no)) out.push(g);
-    }
-    return out;
-  }, [items, growthItems, growthCodes, data?.target_date]);
-  const growthShown = growthRecent ? growthItems : growthDayItems;
-  const shown = isGrowth ? growthShown : tag === "ALL" ? items : items.filter((i) => i.tags.includes(tag));
+  const growthItems = useMemo(() => items.filter((i) => growthCodes.has(i.stock.stock_code)), [items, growthCodes]);
+  const shown = isGrowth ? growthItems : tag === "ALL" ? items : items.filter((i) => i.tags.includes(tag));
   const { quotes, loading: quotesLoading } = useQuotes(
     shown.slice(0, QUOTE_LIMIT).map((i) => i.stock.stock_code),
     autoRefreshTick,
@@ -112,48 +96,31 @@ export function DartRadarPanel() {
 
   const chips = [
     { id: "ALL" as TagFilter, label: "전체", count: items.length },
-    { id: "GROWTH" as TagFilter, label: "3년 고성장주", count: growth.data ? growthShown.length : undefined },
+    { id: "GROWTH" as TagFilter, label: "3년 고성장주", count: growth.data ? growthItems.length : undefined },
     ...RADAR_TAGS.map((t) => ({ id: t as TagFilter, label: RADAR_TAG_LABEL[t], count: items.filter((i) => i.tags.includes(t)).length })),
   ];
-  const growthRecentView = isGrowth && growthRecent;
-  const syncedLabel = growthRecentView
-    ? growth.data?.synced_at
-      ? `${hhmm(growth.data.synced_at)} 확인`
-      : null
-    : data?.synced_at
-      ? `${hhmm(data.synced_at)} 기준`
-      : null;
-  const view = growthRecentView
-    ? { data: growth.data, error: growth.error, loading: growth.loading, retry: growth.retry }
-    : { data, error, loading, retry };
+  const syncedLabel = data?.synced_at ? `${hhmm(data.synced_at)} 기준` : null;
   const dayLabel = day === "today" ? "오늘" : "전일";
 
   return (
     <div className="flex flex-col gap-3">
       <SyncBar
         syncedLabel={syncedLabel}
-        refreshing={growthRecentView ? growth.refreshing : refreshing}
-        onRefresh={growthRecentView ? growth.refresh : refresh}
+        refreshing={refreshing}
+        onRefresh={refresh}
       >
-        <Segmented<RadarDay | "recent">
+        <Segmented<RadarDay>
           label="공시 날짜"
-          value={growthRecentView ? "recent" : day}
-          onChange={(v) => {
-            if (v === "recent") setGrowthRecent(true);
-            else {
-              setGrowthRecent(false);
-              setDay(v);
-            }
-          }}
+          value={day}
+          onChange={setDay}
           items={[
             { value: "today", label: "오늘 공시" },
             { value: "prev", label: "전일 공시" },
-            ...(isGrowth ? [{ value: "recent" as const, label: "최근 30일" }] : []),
           ]}
         />
       </SyncBar>
 
-      {!growthRecentView && data && pending > 0 && (autoRunning ? (
+      {data && pending > 0 && (autoRunning ? (
         <p
           role="status"
           className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 text-base font-semibold text-muted"
@@ -173,15 +140,10 @@ export function DartRadarPanel() {
         </button>
       ))}
 
-      {growthRecentView ? (
-        <HintLine>
-          3년 고성장주 {growthCodes.size || ""}곳이 최근 {growth.data?.days ?? 30}일 동안 낸 공시 가운데 큰 계약, 자사주, 기술이전처럼
-          눈여겨볼 것만 모았어요. 오늘·전일 공시와 따로 3시간마다 새로 확인해요.
-        </HintLine>
-      ) : isGrowth ? (
+      {isGrowth ? (
         <HintLine>
           3년 고성장주 {growthCodes.size || ""}곳이 {dayLabel}{data && day === "prev" ? `(${monthDay(data.target_date)})` : ""} 낸 공시
-          가운데 눈여겨볼 것만 모았어요. 최근 30일치는 [최근 30일]을 눌러 보세요.
+          가운데 눈여겨볼 것만 모았어요.
         </HintLine>
       ) : (
         <HintLine>
@@ -191,25 +153,23 @@ export function DartRadarPanel() {
         </HintLine>
       )}
 
-      {view.data && <NoticeList notices={view.data.notices} />}
+      {data && <NoticeList notices={isGrowth && growth.data ? [...data.notices, ...growth.data.notices] : data.notices} />}
 
       <ScrollChips<TagFilter> label="공시 종류 고르기" items={chips} value={tag} onChange={setTag} />
 
-      {view.loading && !view.data ? (
+      {loading && !data ? (
         <div className="rounded-2xl border border-line p-5" aria-busy="true">
           <p className="mb-3 text-[0.9375rem] text-muted">
-            {growthRecentView ? "고성장주 공시를 모으고 있어요…" : `${dayLabel} 공시를 훑어보고 있어요…`} 처음에는 30초쯤 걸릴 수 있어요.
+            {dayLabel} 공시를 훑어보고 있어요… 처음에는 30초쯤 걸릴 수 있어요.
           </p>
           <SkeletonLines rows={5} />
         </div>
-      ) : view.error && !view.data ? (
-        <ErrorBox message={view.error} onRetry={view.retry} />
+      ) : error && !data ? (
+        <ErrorBox message={error} onRetry={retry} />
       ) : shown.length === 0 ? (
         <EmptyBox>
-          {growthRecentView
-            ? `최근 ${growth.data?.days ?? 30}일 동안 고성장주에서 눈여겨볼 공시가 없어요.`
-            : isGrowth
-            ? `${dayLabel} 고성장주에서 눈여겨볼 공시가 없어요. [최근 30일]을 눌러 보세요.`
+          {isGrowth
+            ? `${dayLabel} 고성장주에서 눈여겨볼 공시가 없어요.`
             : items.length === 0
             ? data?.synced_at
               ? `${dayLabel} 아직 레이더에 걸린 공시가 없어요.`
@@ -222,7 +182,7 @@ export function DartRadarPanel() {
             <DartCard
               key={it.rcept_no}
               item={it}
-              day={growthRecentView ? "prev" : day}
+              day={day}
               growth={!isGrowth && growthCodes.has(it.stock.stock_code)}
               quote={quotes[it.stock.stock_code]}
               quotesLoading={quotesLoading}
@@ -232,7 +192,7 @@ export function DartRadarPanel() {
           ))}
         </ul>
       )}
-      {view.data && view.error && <p className="text-sm text-muted">새로고침 실패: {view.error}</p>}
+      {data && error && <p className="text-sm text-muted">새로고침 실패: {error}</p>}
     </div>
   );
 }
