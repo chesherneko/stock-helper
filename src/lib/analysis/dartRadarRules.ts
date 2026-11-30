@@ -247,9 +247,9 @@ const KB = "(?<![가-힣])";
 const KA = "(?![가-힣])";
 
 export const BIG_TECH: Entity[] = [
-  { name: "삼성전자", re: /삼성전자(?!우)/ },
-  { name: "삼성디스플레이", re: /삼성디스플레이/ },
-  { name: "삼성SDI", re: /삼성\s*SDI|삼성에스디아이/i },
+  { name: "삼성전자", re: /삼성전자(?!우)|Samsung\s*Electronics/i },
+  { name: "삼성디스플레이", re: /삼성디스플레이|Samsung\s*Display/i },
+  { name: "삼성SDI", re: /삼성\s*SDI|삼성에스디아이|Samsung\s*SDI/i },
   { name: "애플", re: /\bApple\b|애플(?!리케이|리캐이)/ },
   { name: "아마존", re: /\bAmazon\b|아마존|\bAWS\b/ },
 ];
@@ -324,18 +324,22 @@ export interface JudgeInput {
   stock_name: string;
   /** xmlToText / extractDocumentText 결과 */
   text: string;
+  /** 본문에 발행주식총수가 없을 때 쓸 값 (자사주 비율 계산용, 정기보고서 기준) */
+  totalShares?: number | null;
 }
 
 export interface JudgeResult {
   tags: RadarTag[];
   meta: RadarExtractedMeta;
+  /** 자사주 공시의 취득·소각 예정 주식 수 (발행주식총수를 따로 찾아 다시 판정할 때 씀) */
+  buybackShares: number | null;
 }
 
 function maxOrNull(values: number[]): number | null {
   return values.length ? Math.max(...values) : null;
 }
 
-export function judgeDisclosure({ report_nm, stock_name, text }: JudgeInput): JudgeResult {
+export function judgeDisclosure({ report_nm, stock_name, text, totalShares = null }: JudgeInput): JudgeResult {
   const title = compact(cleanReportName(report_nm));
   const lines = text.split("\n");
   const flat = compact(text);
@@ -363,6 +367,7 @@ export function judgeDisclosure({ report_nm, stock_name, text }: JudgeInput): Ju
     correction: isCorrection(report_nm),
   };
   const tags = new Set<RadarTag>();
+  let buybackShares: number | null = null;
 
   // 1·2) 계약
   if (isContract) {
@@ -397,7 +402,8 @@ export function judgeDisclosure({ report_nm, stock_name, text }: JudgeInput): Ju
       buybackType === "CANCEL"
         ? findNumber(lines, /소각할주식의(종류와)?수|소각할주식수|소각주식수/)
         : findNumber(lines, /취득예정주식/);
-    const total = findNumber(lines, /발행주식총수/);
+    buybackShares = shares;
+    const total = findNumber(lines, /발행주식총수/) ?? totalShares;
     if (shares !== null && total !== null && total > 0 && shares > 0 && shares <= total) {
       meta.sharesRatioPct = Math.round((shares / total) * 10000) / 100;
     }
@@ -419,7 +425,7 @@ export function judgeDisclosure({ report_nm, stock_name, text }: JudgeInput): Ju
   meta.partners = findPartners(lines, stock_name, allowFull);
   if (meta.partners.length) tags.add("BIG_TECH_PHARMA");
 
-  return { tags: [...tags], meta };
+  return { tags: [...tags], meta, buybackShares };
 }
 
 // ─────────────────────────────────────────────────────────────

@@ -13,10 +13,10 @@ import { dartApiKey, geminiApiKeys } from "@/lib/adapters/env";
 import { DartCircuitOpenError, dartLimitedDocument, dartLimitedJson, radarDartLimiter } from "@/lib/adapters/dartRateLimiter";
 import { explainRadarDisclosures } from "@/lib/adapters/gemini";
 import { UpstreamError } from "@/lib/adapters/upstream";
-import { extractDocumentText, isRadarCandidate, judgeDisclosure, radarFacts } from "@/lib/analysis/dartRadarRules";
+import { extractDocumentText, isRadarCandidate, radarFacts } from "@/lib/analysis/dartRadarRules";
 import { getMeta, listGrowth, listItemsByRceptNos, saveMeta, tryLockMeta, type GrowthRow, type RadarItemRow } from "@/lib/repo/radar";
 import { getCorpCodes } from "@/lib/repo/stocks";
-import { breakerActive, restDartBreaker, toDartItem } from "@/lib/services/radarDart";
+import { RADAR_RULES_VERSION, breakerActive, judgeWithShares, restDartBreaker, toDartItem } from "@/lib/services/radarDart";
 import { getSupabaseServer } from "@/lib/supabase/server";
 
 /**
@@ -104,6 +104,8 @@ interface StoredValue {
   total?: number;
   /** 받을 때의 고성장주 종목코드 (월 배치로 목록이 바뀌었는지 보기용) */
   codes?: string[];
+  /** 판정 규칙 버전 (다르면 원문을 다시 판정) */
+  rules?: number;
 }
 
 function ymdKst(at: number): string {
@@ -129,7 +131,7 @@ async function collectGrowthNotables(
   const deadline = Date.now() + DISC_DEADLINE_MS;
   const end = ymdKst(Date.now());
   const bgn = ymdKst(Date.now() - (GROWTH_DISC_DAYS - 1) * 86_400_000);
-  const prevBy = new Map((prev.items ?? []).map((i) => [i.rcept_no, i]));
+  const prevBy = new Map(prev.rules === RADAR_RULES_VERSION ? (prev.items ?? []).map((i) => [i.rcept_no, i]) : []);
   const found: StoredNotable[] = [];
   let covered = 0;
   let late = 0;
@@ -207,7 +209,11 @@ async function collectGrowthNotables(
       try {
         const zip = await dartLimitedDocument(limiter, key, f.rcept_no);
         if (!zip) continue;
-        const judged = judgeDisclosure({ report_nm: f.report_nm, stock_name: f.stock_name, text: extractDocumentText(zip) });
+        const judged = await judgeWithShares(limiter, key, f.corp_code, {
+          report_nm: f.report_nm,
+          stock_name: f.stock_name,
+          text: extractDocumentText(zip),
+        });
         f.tags = judged.tags;
         f.meta = judged.meta;
       } catch (err) {
@@ -249,7 +255,7 @@ async function collectGrowthNotables(
   const unjudged = found.filter((f) => !f.tags).length;
   if (unjudged > 0) notices.push(`원문을 아직 못 본 공시 ${unjudged}건은 다음 새로고침 때 이어서 확인해요.`);
   found.sort((a, b) => b.rcept_no.localeCompare(a.rcept_no));
-  return { value: { items: found, covered, total: codes.length, codes: [...codes].sort() }, notices };
+  return { value: { items: found, covered, total: codes.length, codes: [...codes].sort(), rules: RADAR_RULES_VERSION }, notices };
 }
 
 async function refreshGrowthNotables(growth: HighGrowthItem[]): Promise<{ notices: string[]; busy: boolean }> {
@@ -305,7 +311,7 @@ export async function getGrowthDisclosures(force = false): Promise<GrowthDisclos
   const age = meta ? Date.now() - new Date(meta.updated_at).getTime() : Infinity;
   const prev = (meta?.value ?? {}) as StoredValue;
   // 고성장주 목록이 바뀌었으면(월 배치 뒤) 쿨다운만 지나면 다시 받음
-  const listChanged = (prev.codes ?? []).join(",") !== [...codes].sort().join(",");
+  const listChanged = (prev.codes ?? []).join(",") !== [...codes].sort().join(",") || prev.rules !== RADAR_RULES_VERSION;
   if (codes.length && age >= (force || listChanged ? DISC_FORCE_TTL_MS : DISC_TTL_MS)) {
     const r = await refreshGrowthNotables(growth.items);
     notices.push(...r.notices);
