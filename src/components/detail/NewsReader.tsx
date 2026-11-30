@@ -91,14 +91,14 @@ function Block({ block }: { block: ArticleBlock }) {
  * 읽기 모드: 서버가 그 순간 원문에서 뽑은 본문을 패널 안에서 보여줍니다.
  * 본문은 저장하지 않고, 큰 글씨 모드(rem 단위)를 그대로 따릅니다.
  */
-export function NewsReader({ news, onBack }: { news: NewsLink; onBack: () => void }) {
+export function NewsReader({ news, onBack, inSheet = false }: { news: NewsLink; onBack: () => void; inSheet?: boolean }) {
   const [data, setData] = useState<NewsReadResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<NewsSummaryResponse | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    topRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (!inSheet) topRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
     const ctrl = new AbortController();
     setData(null);
     setError(null);
@@ -107,7 +107,7 @@ export function NewsReader({ news, onBack }: { news: NewsLink; onBack: () => voi
       .then((r) => !ctrl.signal.aborted && setData(r))
       .catch((e: unknown) => !ctrl.signal.aborted && setError(e instanceof Error ? e.message : "본문을 불러오지 못했어요."));
     return () => ctrl.abort();
-  }, [news.url]);
+  }, [news.url, inSheet]);
 
   // 기사 요약은 본문과 따로, 동시에 요청 (요약이 늦어도 본문은 먼저 보임)
   const summaryCtrl = useRef<AbortController | null>(null);
@@ -155,14 +155,16 @@ export function NewsReader({ news, onBack }: { news: NewsLink; onBack: () => voi
 
   return (
     <article ref={topRef} className="flex flex-col gap-4 scroll-mt-4">
-      <button
-        type="button"
-        onClick={onBack}
-        className="flex min-h-12 items-center gap-1.5 self-start rounded-xl bg-surface-2 px-4 font-semibold hover:bg-surface-3"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        이슈 요약으로 돌아가기
-      </button>
+      {!inSheet && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex min-h-12 items-center gap-1.5 self-start rounded-xl bg-surface-2 px-4 font-semibold hover:bg-surface-3"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+          이슈 요약으로 돌아가기
+        </button>
+      )}
 
       <header className="border-b border-line pb-4">
         <p className="mb-1 text-sm font-semibold text-muted">
