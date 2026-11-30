@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronsDown, ExternalLink } from "lucide-react";
 import type { RadarDartItem, RadarDay, RadarTag, StockQuote } from "@/types";
 import { RADAR_TAGS, RADAR_TAG_LABEL } from "@/types";
@@ -16,6 +16,10 @@ import { EmptyBox, HintLine, ImpactBadge, ScrollChips, SyncBar, hhmm, monthDay, 
 
 type TagFilter = RadarTag | "ALL";
 const QUOTE_LIMIT = 45;
+/** 남은 공시 자동 이어받기: 한 번 끝나고 잠깐 쉬었다가 다음 묶음 (서버가 한 번에 15건·20초씩만 처리) */
+const AUTO_GAP_MS = 2_500;
+const AUTO_BUSY_GAP_MS = 8_000;
+const AUTO_MAX_ROUNDS = 40;
 
 /** [DART 공시 레이더] 오늘/전일 공시 중 큰 계약·자사주·제3자 유증·기술이전·빅테크/빅파마만 */
 export function DartRadarPanel() {
@@ -27,6 +31,43 @@ export function DartRadarPanel() {
     (_force, signal) => api.getRadarDart(day, signal),
     60_000,
   );
+
+  // 남은 공시가 있으면 [이어서 더 불러오기]를 누르지 않아도 알아서 다음 묶음을 받음.
+  // 같은 개수에서 세 번 연속 줄지 않거나(차단·쉬는 중) 오류가 나면 멈추고 버튼을 보여 줌.
+  const auto = useRef({ last: -1, same: 0, rounds: 0 });
+  const [autoStopped, setAutoStopped] = useState(false);
+  useEffect(() => {
+    auto.current = { last: -1, same: 0, rounds: 0 };
+    setAutoStopped(false);
+  }, [day]);
+  const pending = data?.pending_count ?? 0;
+  const busy = data?.busy ?? false;
+  useEffect(() => {
+    if (!data || loading || refreshing || error || autoStopped) return;
+    if (pending <= 0 && !busy) {
+      auto.current = { last: -1, same: 0, rounds: 0 };
+      return;
+    }
+    const a = auto.current;
+    a.same = pending === a.last ? a.same + 1 : 0;
+    a.last = pending;
+    a.rounds += 1;
+    if (a.same >= 3 || a.rounds > AUTO_MAX_ROUNDS) {
+      setAutoStopped(true);
+      return;
+    }
+    const t = setTimeout(() => {
+      if (document.visibilityState === "visible") void refresh();
+      else setAutoStopped(true);
+    }, busy ? AUTO_BUSY_GAP_MS : AUTO_GAP_MS);
+    return () => clearTimeout(t);
+  }, [data, pending, busy, loading, refreshing, error, autoStopped, refresh]);
+  const autoRunning = pending > 0 && !error && !autoStopped;
+  const continueNow = () => {
+    auto.current = { last: -1, same: 0, rounds: 0 };
+    setAutoStopped(false);
+    void refresh();
+  };
 
   const items = useMemo(() => data?.items ?? [], [data]);
   const shown = tag === "ALL" ? items : items.filter((i) => i.tags.includes(tag));
@@ -56,17 +97,25 @@ export function DartRadarPanel() {
         />
       </SyncBar>
 
-      {data && data.pending_count > 0 && !data.busy && (
+      {data && pending > 0 && (autoRunning ? (
+        <p
+          role="status"
+          className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 text-base font-semibold text-muted"
+        >
+          <ChevronsDown className="size-5 animate-bounce" aria-hidden />
+          남은 공시 {pending}건을 알아서 이어서 확인하고 있어요…
+        </p>
+      ) : (
         <button
           type="button"
-          onClick={refresh}
+          onClick={continueNow}
           disabled={refreshing}
           className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 text-base font-semibold transition-colors hover:bg-surface-2 disabled:opacity-60"
         >
           <ChevronsDown className={`size-5 ${refreshing ? "animate-bounce" : ""}`} aria-hidden />
-          {refreshing ? "공시 원문을 확인하는 중…" : `이어서 더 불러오기 (남은 공시 ${data.pending_count}건)`}
+          {refreshing ? "공시 원문을 확인하는 중…" : `이어서 더 불러오기 (남은 공시 ${pending}건)`}
         </button>
-      )}
+      ))}
 
       <HintLine>
         코스피·코스닥 {dayLabel} 공시{data && day === "prev" ? `(${monthDay(data.target_date)})` : ""} 가운데 큰 계약, 자사주,
