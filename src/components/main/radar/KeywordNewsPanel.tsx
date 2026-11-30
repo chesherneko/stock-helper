@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { BookOpen } from "lucide-react";
 import type { NewsKeyword, RadarNewsItem } from "@/types";
 import { NEWS_KEYWORDS, NEWS_KEYWORD_LABEL } from "@/types";
@@ -10,7 +10,7 @@ import { timeAgo } from "@/lib/client/useStockResource";
 import { Badge } from "@/components/ui/Badge";
 import { SkeletonLines } from "@/components/ui/PhaseNotice";
 import { ErrorBox, NoticeList } from "@/components/detail/DetailCommon";
-import { NewsReader } from "@/components/detail/NewsReader";
+import { NewsReaderSheet } from "@/components/detail/NewsReaderSheet";
 import { EmptyBox, HintLine, ScrollChips, SyncBar, hhmm, useRadarData } from "./radarCommon";
 
 type KeywordFilter = NewsKeyword | "ALL";
@@ -28,14 +28,7 @@ export function KeywordNewsPanel() {
   const items = useMemo(() => data?.items ?? [], [data]);
   const shown = kw === "ALL" ? items : items.filter((i) => i.keyword === kw);
 
-  if (reading) {
-    return (
-      <NewsReader
-        news={{ title: reading.title, press: reading.press, published_at: reading.published_at, url: reading.url }}
-        onBack={() => setReading(null)}
-      />
-    );
-  }
+  const closeReader = useCallback(() => setReading(null), []);
 
   const chips = [
     { id: "ALL" as KeywordFilter, label: "전체", count: items.length },
@@ -118,6 +111,10 @@ export function KeywordNewsPanel() {
         </ul>
       )}
       {data && error && <p className="text-sm text-muted">새로고침 실패: {error}</p>}
+      <NewsReaderSheet
+        news={reading && { title: reading.title, press: reading.press, published_at: reading.published_at, url: reading.url }}
+        onClose={closeReader}
+      />
     </div>
   );
 }
