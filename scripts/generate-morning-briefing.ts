@@ -15,7 +15,11 @@
  * 4) briefing_date = 한국 시간(Asia/Seoul) 기준 날짜로 upsert
  *    예약 실행(schedule)은 오늘 브리핑이 이미 있으면 아무것도 하지 않고 끝냅니다 (늦게 돈 실행이 덮어쓰지 않도록).
  *
+ * 5) [공시·테마 레이더] 브리핑 뒤에 직전 평일 DART 공시 전수 스캔 + 키워드 뉴스 1회 갱신 (실패해도 무시)
+ *    npm run radar:sync 로 이 단계만 따로 돌릴 수 있어요 (--radar-only).
+ *
  * 필요한 환경 변수: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY (선택 GEMINI_MODEL, GEMINI_FALLBACK_MODEL)
+ *   레이더 단계는 OPENDART_API_KEY 도 필요 (없으면 공시 스캔만 건너뜀)
  * server-only 모듈을 함께 쓰므로 package.json 에서 tsx --conditions=react-server 로 실행합니다.
  */
 import { loadEnvConfig } from "@next/env";
@@ -24,6 +28,7 @@ import { createClient } from "@supabase/supabase-js";
 loadEnvConfig(process.cwd());
 
 const DRY_RUN = process.argv.includes("--dry-run");
+const RADAR_ONLY = process.argv.includes("--radar-only");
 const IN_ACTIONS = process.env.GITHUB_ACTIONS === "true";
 const DB_TIMEOUT_MS = 10_000;
 
@@ -39,7 +44,7 @@ function envValue(name: string): string {
   return v && !v.includes("your-") ? v : "";
 }
 
-async function main() {
+async function makeBriefing() {
   // env 를 읽은 뒤에 불러와야 GEMINI_* 값이 반영됩니다.
   const { kstDate, kstTime } = await import("../src/lib/briefing/kst");
   const { fetchBriefingIndices, indexFact, FX_SYMBOL, BRIEFING_SYMBOLS } = await import("../src/lib/briefing/marketIndices");
@@ -167,6 +172,35 @@ async function main() {
   console.log(`  환율: ${briefing.fx_summary}`);
   console.log(`  테마: ${briefing.hot_themes.join(", ") || "(없음)"}`);
   console.log(`✅ morning_briefings(${briefingDate}) 저장 완료${aiGenerated ? "" : " — AI 해설 없이 수치만"}`);
+}
+
+/**
+ * [공시·테마 레이더] 직전 평일 DART 공시 전수 스캔 + 키워드 뉴스. 어떤 오류가 나도 브리핑 실행을 실패로 만들지 않습니다.
+ * DART 요청은 앱과 같은 속도 제한기(동시성 2, 250ms)와 차단 신호 즉시 중단 규칙을 따릅니다.
+ */
+async function syncRadar() {
+  if (DRY_RUN) return;
+  if (!envValue("NEXT_PUBLIC_SUPABASE_URL") || !envValue("SUPABASE_SERVICE_ROLE_KEY")) {
+    warn("Supabase 값이 없어 레이더 동기화를 건너뛰어요.");
+    return;
+  }
+  try {
+    const { syncPrevDayDart } = await import("../src/lib/services/radarDart");
+    console.log(`  📡 전일 공시 레이더: ${await syncPrevDayDart()}`);
+  } catch (err) {
+    warn(`전일 공시 레이더 동기화 실패(무시): ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    const { syncKeywordNews } = await import("../src/lib/services/radarNews");
+    console.log(`  📰 키워드 뉴스: ${await syncKeywordNews()}`);
+  } catch (err) {
+    warn(`키워드 뉴스 동기화 실패(무시): ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function main() {
+  if (!RADAR_ONLY) await makeBriefing();
+  await syncRadar();
 }
 
 main().catch((err) => fail(err instanceof Error ? (err.stack ?? err.message) : String(err)));

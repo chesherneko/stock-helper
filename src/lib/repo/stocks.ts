@@ -162,3 +162,60 @@ export async function listStocksBySector(sector: string, limit = 60): Promise<St
   }
   return (data ?? []) as StockSearchItem[];
 }
+
+/** [공시·테마 레이더] 종목코드 여러 개 → 종목 정보 (DB 왕복 1회, 없는 코드는 빠짐) */
+export async function getStocksByCodes(codes: string[]): Promise<Map<string, StockSearchItem>> {
+  const uniq = [...new Set(codes)].filter((c) => STOCK_CODE_RE.test(c));
+  const out = new Map<string, StockSearchItem>();
+  if (!uniq.length) return out;
+  const sb = getSupabaseServer();
+  if (!sb) {
+    for (const c of uniq) {
+      const s = memDb().stocks.get(c);
+      if (s) out.set(c, { stock_code: s.stock_code, stock_name: s.stock_name, market: s.market, custom_sector: s.custom_sector });
+    }
+    return out;
+  }
+  for (let i = 0; i < uniq.length; i += 200) {
+    const { data, error } = await sb
+      .from("stock_master")
+      .select("stock_code, stock_name, market, custom_sector")
+      .in("stock_code", uniq.slice(i, i + 200));
+    if (error) {
+      console.warn("[stock_master] 여러 종목 조회 실패", error.message);
+      continue;
+    }
+    for (const r of (data ?? []) as StockSearchItem[]) out.set(r.stock_code, { ...r, custom_sector: r.custom_sector || "기타" });
+  }
+  return out;
+}
+
+/**
+ * [공시·테마 레이더] 상장 종목 전체 (키워드 뉴스 종목 태깅용). 서버 메모리에 6시간 보관.
+ * Supabase 는 한 번에 1,000행까지라 나눠 받습니다.
+ */
+const gAll = globalThis as unknown as { __allStocks?: { at: number; rows: StockSearchItem[] } };
+export async function listAllStocks(): Promise<StockSearchItem[]> {
+  const sb = getSupabaseServer();
+  if (!sb) {
+    return [...memDb().stocks.values()].map(({ stock_code, stock_name, market, custom_sector }) => ({ stock_code, stock_name, market, custom_sector }));
+  }
+  const hit = gAll.__allStocks;
+  if (hit && Date.now() - hit.at < STOCK_TTL_MS) return hit.rows;
+  const rows: StockSearchItem[] = [];
+  for (let from = 0; from < 10_000; from += 1000) {
+    const { data, error } = await sb
+      .from("stock_master")
+      .select("stock_code, stock_name, market, custom_sector")
+      .order("stock_code")
+      .range(from, from + 999);
+    if (error) {
+      console.warn("[stock_master] 전체 종목 조회 실패", error.message);
+      break;
+    }
+    rows.push(...((data ?? []) as StockSearchItem[]));
+    if (!data || data.length < 1000) break;
+  }
+  if (rows.length) gAll.__allStocks = { at: Date.now(), rows };
+  return rows;
+}

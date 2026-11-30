@@ -1,0 +1,260 @@
+import { describe, expect, it } from "vitest";
+import { strToU8, zipSync } from "fflate";
+import {
+  buildChips,
+  buildHeadline,
+  codeSummary,
+  defaultImpact,
+  extractDocumentText,
+  formatKrwCompact,
+  isRadarCandidate,
+  judgeDisclosure,
+  xmlToText,
+} from "@/lib/analysis/dartRadarRules";
+import { buildOpSeries, defaultBaseYear, evaluateGrowth, opProfitsByCorp } from "@/lib/analysis/highGrowth";
+import { buildStockMatcher, clusterKeywordNews } from "@/lib/analysis/keywordNews";
+import { DartCircuitOpenError, DartRateLimiter } from "@/lib/adapters/dartRateLimiter";
+
+/** DART XML 표 흉내: [["이름", "값", ...], ...] → <TABLE> */
+function table(rows: string[][]): string {
+  return `<TABLE>${rows.map((r) => `<TR>${r.map((c) => `<TD>${c}</TD>`).join("")}</TR>`).join("")}</TABLE>`;
+}
+function doc(...parts: string[]): string {
+  return xmlToText(`<?xml version="1.0" encoding="utf-8"?><DOCUMENT><BODY>${parts.join("")}</BODY></DOCUMENT>`);
+}
+
+describe("1차 제목 후보 선별", () => {
+  const row = (report_nm: string, corp_cls = "Y", stock_code = "005930") => ({ report_nm, corp_cls, stock_code });
+
+  it("코스피·코스닥의 핵심 제목만 후보로 올린다", () => {
+    expect(isRadarCandidate(row("단일판매ㆍ공급계약체결"))).toBe(true);
+    expect(isRadarCandidate(row("[기재정정]단일판매ㆍ공급계약체결", "K"))).toBe(true);
+    expect(isRadarCandidate(row("주요사항보고서(유상증자결정)"))).toBe(true);
+    expect(isRadarCandidate(row("주요사항보고서(자기주식취득결정)"))).toBe(true);
+    expect(isRadarCandidate(row("주식소각결정"))).toBe(true);
+    expect(isRadarCandidate(row("투자판단관련주요경영사항(기술이전계약체결)"))).toBe(true);
+  });
+
+  it("코넥스·비상장, 첨부정정·결과보고·처분·해지는 뺀다", () => {
+    expect(isRadarCandidate(row("단일판매ㆍ공급계약체결", "N"))).toBe(false);
+    expect(isRadarCandidate(row("단일판매ㆍ공급계약체결", "Y", ""))).toBe(false);
+    expect(isRadarCandidate(row("[첨부정정]단일판매ㆍ공급계약체결"))).toBe(false);
+    expect(isRadarCandidate(row("자기주식취득결과보고서"))).toBe(false);
+    expect(isRadarCandidate(row("주요사항보고서(자기주식처분결정)"))).toBe(false);
+    expect(isRadarCandidate(row("단일판매ㆍ공급계약해지"))).toBe(false);
+    expect(isRadarCandidate(row("임원ㆍ주요주주특정증권등소유상황보고서"))).toBe(false);
+    expect(isRadarCandidate(row("분기보고서 (2026.09)"))).toBe(false);
+  });
+});
+
+describe("계약금액 단위 환산 · 조 단위 계약", () => {
+  it("백만원 단위 표를 원으로 바꿔 1조 이상이면 조 단위 + 단일 공급계약", () => {
+    const text = doc(
+      table([
+        ["1. 판매ㆍ공급계약 내용", "LNG 운반선 4척 건조"],
+        ["2. 계약내역", "계약금액(백만원)", "1,234,500"],
+        ["", "최근매출액(백만원)", "2,561,000"],
+        ["", "매출액대비(%)", "48.2"],
+        ["3. 계약상대", "Qatar Energy"],
+      ]),
+    );
+    const r = judgeDisclosure({ report_nm: "단일판매ㆍ공급계약체결", stock_name: "한화오션", text });
+    expect(r.meta.amountKrw).toBe(1_234_500_000_000);
+    expect(r.meta.salesRatioPct).toBe(48.2);
+    expect(r.meta.counterparty).toBe("Qatar Energy");
+    expect(r.tags).toEqual(expect.arrayContaining(["TRILLION_CONTRACT", "SUPPLY_CONTRACT"]));
+    expect(formatKrwCompact(r.meta.amountKrw!)).toBe("1.2조원");
+    expect(buildHeadline("단일판매ㆍ공급계약체결", r.meta)).toBe("단일판매ㆍ공급계약체결 (1.2조원 · 매출 대비 48.2%)");
+    expect(defaultImpact(r.tags)).toBe("POSITIVE");
+  });
+
+  it("'단위 : 억원' 선언과 원 단위 표기도 읽는다", () => {
+    const eok = doc("<P>(단위 : 억원)</P>", table([["확정 계약금액", "12,000"]]));
+    expect(judgeDisclosure({ report_nm: "수주공시", stock_name: "가", text: eok }).meta.amountKrw).toBe(1.2e12);
+    const won = doc(table([["계약금액 총액(원)", "15,000,000,000"], ["매출액대비(%)", "3.1"]]));
+    const r = judgeDisclosure({ report_nm: "단일판매ㆍ공급계약체결", stock_name: "가", text: won });
+    expect(r.meta.amountKrw).toBe(15_000_000_000);
+    expect(r.tags).toEqual(["SUPPLY_CONTRACT"]); // 100억 이상이라 비율 3.1% 여도 통과
+  });
+
+  it("소액·저비율 계약과 외화 표기 줄은 걸러진다", () => {
+    const small = doc(table([["계약금액(원)", "900,000,000"], ["매출액대비(%)", "2.5"]]));
+    expect(judgeDisclosure({ report_nm: "단일판매ㆍ공급계약체결", stock_name: "가", text: small }).tags).toEqual([]);
+    const usd = doc(table([["계약금액(USD)", "2,000,000,000"]]));
+    expect(judgeDisclosure({ report_nm: "단일판매ㆍ공급계약체결", stock_name: "가", text: usd }).meta.amountKrw).toBeNull();
+  });
+});
+
+describe("제3자배정 유상증자", () => {
+  const capital = table([
+    ["4. 자금조달의 목적", "시설자금 (원)", "5,000,000,000"],
+    ["", "운영자금 (원)", "7,000,000,000"],
+    ["", "채무상환자금 (원)", "-"],
+  ]);
+  it("증자방식이 제3자배정이면 태그 + 조달 금액 합계", () => {
+    const text = doc(table([["5. 증자방식", "제3자배정증자"]]), capital);
+    const r = judgeDisclosure({ report_nm: "주요사항보고서(유상증자결정)", stock_name: "가", text });
+    expect(r.tags).toEqual(["THIRD_PARTY_CAP"]);
+    expect(r.meta.amountKrw).toBe(12_000_000_000);
+    expect(r.meta.allotmentType).toBe("제3자배정증자");
+    expect(defaultImpact(r.tags)).toBe("NEUTRAL");
+    expect(codeSummary(r.tags, r.meta)).toContain("120억원");
+  });
+  it("주주배정·일반공모는 제외", () => {
+    const text = doc(table([["5. 증자방식", "주주배정후 실권주 일반공모"]]), capital);
+    expect(judgeDisclosure({ report_nm: "주요사항보고서(유상증자결정)", stock_name: "가", text }).tags).toEqual([]);
+  });
+});
+
+describe("대규모 자사주", () => {
+  it("취득 예정 금액 100억 이상", () => {
+    const text = doc(table([["1. 취득예정주식(주)", "보통주식", "1,000,000"], ["2. 취득예정금액(원)", "보통주식", "30,000,000,000"]]));
+    const r = judgeDisclosure({ report_nm: "주요사항보고서(자기주식취득결정)", stock_name: "가", text });
+    expect(r.tags).toEqual(["BIG_BUYBACK"]);
+    expect(r.meta.buybackType).toBe("ACQUIRE");
+    expect(buildChips(r.meta)[0]).toEqual({ label: "취득 금액", value: "300억원" });
+  });
+  it("금액이 작아도 발행주식총수 대비 1.5% 이상이면 통과", () => {
+    const text = doc(table([["취득예정주식(주)", "보통주식", "200,000"], ["취득예정금액(원)", "보통주식", "2,000,000,000"], ["발행주식총수", "10,000,000"]]));
+    const r = judgeDisclosure({ report_nm: "주요사항보고서(자기주식취득결정)", stock_name: "가", text });
+    expect(r.meta.sharesRatioPct).toBe(2);
+    expect(r.tags).toEqual(["BIG_BUYBACK"]);
+  });
+  it("소각은 50억 이상이면 통과, 30억 취득은 탈락", () => {
+    const cancel = doc(table([["1. 소각할 주식의 종류와 수", "보통주식(주)", "300,000"], ["2. 발행주식총수", "보통주식(주)", "100,000,000"], ["4. 소각예정금액(원)", "6,000,000,000"]]));
+    const r = judgeDisclosure({ report_nm: "주식소각결정", stock_name: "가", text: cancel });
+    expect(r.meta.buybackType).toBe("CANCEL");
+    expect(r.tags).toEqual(["BIG_BUYBACK"]);
+    const small = doc(table([["2. 취득예정금액(원)", "보통주식", "3,000,000,000"]]));
+    expect(judgeDisclosure({ report_nm: "주요사항보고서(자기주식취득결정)", stock_name: "가", text: small }).tags).toEqual([]);
+  });
+});
+
+describe("바이오 기술이전 · 빅테크/빅파마", () => {
+  it("빅파마 상대방 기술이전 계약은 두 태그 모두", () => {
+    const text = doc(
+      table([
+        ["1. 제목", "기술이전 계약 체결"],
+        ["2. 주요내용", "당사는 Eli Lilly and Company 와 비만 치료제 후보물질의 글로벌 라이선스 아웃 계약을 체결함. 마일스톤 포함"],
+      ]),
+    );
+    const r = judgeDisclosure({ report_nm: "투자판단관련주요경영사항(기술이전계약체결)", stock_name: "가바이오", text });
+    expect(r.tags).toEqual(expect.arrayContaining(["BIO_TECH", "BIG_TECH_PHARMA"]));
+    expect(r.meta.partners).toEqual(["일라이릴리"]);
+  });
+  it("임상 중단 공시는 바이오 태그 없음", () => {
+    const text = doc(table([["주요내용", "임상시험계획승인 받은 과제의 임상 중단"]]));
+    expect(judgeDisclosure({ report_nm: "투자판단관련주요경영사항(임상시험중단)", stock_name: "가", text }).tags).not.toContain("BIO_TECH");
+  });
+  it("애플리케이션은 애플이 아니고, 자기 회사 이름은 상대방이 아님", () => {
+    const app = doc(table([["계약상대", "국내 모바일 애플리케이션 개발사"], ["계약금액(원)", "20,000,000,000"]]));
+    expect(judgeDisclosure({ report_nm: "단일판매ㆍ공급계약체결", stock_name: "가", text: app }).meta.partners).toEqual([]);
+    const own = doc(table([["계약상대", "삼성전자 미국법인"], ["계약금액(원)", "20,000,000,000"]]));
+    expect(judgeDisclosure({ report_nm: "단일판매ㆍ공급계약체결", stock_name: "삼성전자", text: own }).meta.partners).toEqual([]);
+    const sup = judgeDisclosure({ report_nm: "단일판매ㆍ공급계약체결", stock_name: "가부품", text: own });
+    expect(sup.meta.partners).toEqual(["삼성전자"]);
+    expect(sup.tags).toEqual(expect.arrayContaining(["SUPPLY_CONTRACT", "BIG_TECH_PHARMA"]));
+  });
+  it("BMS 는 계약상대 칸에서만 인정 (배터리 관리 시스템 오탐 방지)", () => {
+    const battery = doc(table([["판매ㆍ공급계약 내용", "BMS 모듈 공급"], ["계약상대", "국내 완성차"], ["계약금액(원)", "20,000,000,000"]]));
+    expect(judgeDisclosure({ report_nm: "단일판매ㆍ공급계약체결", stock_name: "가", text: battery }).meta.partners).toEqual([]);
+  });
+});
+
+describe("document.xml ZIP 풀기", () => {
+  it("본문 XML 을 먼저, 표 칸을 | 로 남긴다", () => {
+    const zip = zipSync({
+      "20261130000123.xml": strToU8(`<?xml version="1.0" encoding="utf-8"?><BODY>${table([["계약금액(원)", "1,000"]])}</BODY>`),
+      "20261130000123_00760.xml": strToU8("<BODY><P>첨부 &amp; 참고</P></BODY>"),
+    });
+    expect(extractDocumentText(zip)).toBe("계약금액(원) | 1,000\n첨부 & 참고");
+    expect(extractDocumentText(new Uint8Array([1, 2, 3]))).toBe("");
+  });
+});
+
+describe("3년 연속 영업이익 +25% 판정", () => {
+  const series = (...amounts: number[]) => amounts.map((amount, i) => ({ year: 2022 + i, amount }));
+
+  it("3구간 모두 25% 이상이면 통과하고 연평균 성장률을 낸다", () => {
+    const v = evaluateGrowth(series(100, 131, 194, 289));
+    expect(v.qualified).toBe(true);
+    expect(v.growth_rates).toEqual([31, 48.09, 48.97]);
+    expect(v.cagr_pct).toBeCloseTo(42.47, 1);
+  });
+  it("한 해라도 25% 미만이거나 적자가 끼면 탈락", () => {
+    expect(evaluateGrowth(series(100, 130, 160, 250)).reason).toBe("SLOW_GROWTH");
+    expect(evaluateGrowth(series(-50, 100, 200, 400)).reason).toBe("NOT_PROFITABLE");
+    expect(evaluateGrowth(series(100, 130, 170)).reason).toBe("MISSING_YEARS");
+  });
+  it("fnlttMultiAcnt 두 해 응답을 연결(CFS) 우선으로 4개년에 맞춘다", () => {
+    const y2025 = opProfitsByCorp(
+      [
+        { corp_code: "00000001", account_nm: "영업이익", fs_div: "CFS", thstrm_amount: "289", frmtrm_amount: "194", bfefrmtrm_amount: "131" },
+        { corp_code: "00000001", account_nm: "영업이익", fs_div: "OFS", thstrm_amount: "10", frmtrm_amount: "9", bfefrmtrm_amount: "8" },
+        { corp_code: "00000001", account_nm: "매출액", fs_div: "CFS", thstrm_amount: "9,999" },
+      ],
+      2025,
+    );
+    const y2024 = opProfitsByCorp([{ corp_code: "00000001", account_nm: "영업이익(손실)", fs_div: "CFS", thstrm_amount: "194", frmtrm_amount: "131", bfefrmtrm_amount: "100" }], 2024);
+    const s = buildOpSeries("00000001", y2025.get("00000001"), y2024.get("00000001"), 2025);
+    expect(s?.fs_div).toBe("CFS");
+    expect(s?.op_profits).toEqual(series(100, 131, 194, 289).map((p) => ({ ...p })));
+    expect(buildOpSeries("00000001", y2025.get("00000001"), undefined, 2025)).toBeNull();
+  });
+  it("기준 사업연도는 4월부터 작년", () => {
+    expect(defaultBaseYear(2026, 11)).toBe(2025);
+    expect(defaultBaseYear(2026, 3)).toBe(2024);
+  });
+});
+
+describe("키워드 뉴스 종목 태깅", () => {
+  const stocks = [
+    { stock_code: "005380", stock_name: "현대자동차", market: "KOSPI" as const, custom_sector: "자동차" },
+    { stock_code: "001500", stock_name: "현대차증권", market: "KOSPI" as const, custom_sector: "금융·지주" },
+    { stock_code: "001680", stock_name: "대상", market: "KOSPI" as const, custom_sector: "유통·소비재" },
+    { stock_code: "000270", stock_name: "기아", market: "KOSPI" as const, custom_sector: "자동차" },
+  ];
+  const m = buildStockMatcher(stocks, [["005380", ["현대차"]]]);
+  it("긴 이름부터 찾고 일반 낱말 2글자는 빼되 기아는 인정", () => {
+    expect(m.match("트럼프 관세 대상서 빠진 현대차증권").map((s) => s.stock_code)).toEqual(["001500"]);
+    expect(m.match("트럼프 관세에 현대차·기아 비상").map((s) => s.stock_code)).toEqual(["005380", "000270"]);
+  });
+  it("키워드가 제목에 없거나 시황·광고 기사는 빼고, 같은 기사는 묶는다", () => {
+    const n = (title: string, h: number) => ({ title, press: `P${h}`, published_at: `2026-11-30T0${h}:00:00Z`, url: `https://x/${h}` });
+    const c = clusterKeywordNews([
+      { keyword: "TRUMP", items: [n("트럼프 반도체 관세 발표…삼성전자 영향", 3), n("트럼프 반도체 관세 발표, 삼성전자 영향은", 2), n("[마감시황] 코스피 상승 마감", 4), n("관세 협상 타결", 1)] },
+    ]);
+    expect(c).toHaveLength(1);
+    expect(c[0].size).toBe(2);
+  });
+});
+
+describe("DART 속도 제한기", () => {
+  it("동시성·최소 간격을 지키고, 하한(동시성 2·250ms)보다 빠르게 설정해도 고정된다", async () => {
+    const lim = new DartRateLimiter({ concurrency: 5, minIntervalMs: 10 });
+    expect(lim.concurrency).toBe(2);
+    expect(lim.minIntervalMs).toBe(250);
+    let active = 0;
+    let peak = 0;
+    const starts: number[] = [];
+    const job = () =>
+      lim.run(async () => {
+        starts.push(Date.now());
+        active++;
+        peak = Math.max(peak, active);
+        await new Promise((r) => setTimeout(r, 30));
+        active--;
+      });
+    await Promise.all([job(), job(), job()]);
+    expect(peak).toBeLessThanOrEqual(2);
+    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(240);
+    expect(starts[2] - starts[1]).toBeGreaterThanOrEqual(240);
+  });
+  it("회로가 끊기면 이후 요청을 보내지 않는다", async () => {
+    const lim = new DartRateLimiter({ concurrency: 1, minIntervalMs: 250 });
+    lim.trip("status 020");
+    let called = false;
+    await expect(lim.run(async () => (called = true))).rejects.toBeInstanceOf(DartCircuitOpenError);
+    expect(called).toBe(false);
+  });
+});

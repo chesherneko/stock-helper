@@ -545,3 +545,28 @@ export async function fetchInvestorTrend(code: string): Promise<InvestorDay[]> {
     throw err instanceof MarketDataError ? err : new MarketDataError("네이버 금융 투자자 동향을 읽지 못했어요.", { cause: firstErr ?? err });
   }
 }
+
+// ─────────────────────────────────────────────────────────────
+// [공시·테마 레이더] 고성장주 배치: 종목 1개 시가총액 (요청 1회)
+// ─────────────────────────────────────────────────────────────
+
+/** m.stock.naver.com basic JSON → 시가총액(원). 없으면 null */
+export function parseNaverMarketCap(json: unknown): number | null {
+  const s = json as NaverMobileStock | null;
+  if (!s || typeof s !== "object") return null;
+  const hangeul = parseHangeulKrw(s.marketValueHangeul);
+  if (Number.isFinite(hangeul) && hangeul > 0) return hangeul;
+  const eok = parseNum(s.marketValue);
+  return Number.isFinite(eok) && eok > 0 ? eok * 1e8 : null;
+}
+
+export async function fetchNaverMarketCap(code: string): Promise<number | null> {
+  const text = await getText("네이버 금융", `https://m.stock.naver.com/api/stock/${encodeURIComponent(code)}/basic`, {
+    referer: "https://m.stock.naver.com/",
+  });
+  try {
+    return parseNaverMarketCap(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}

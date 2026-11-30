@@ -27,3 +27,8 @@ export function stockNames(stockCode: string, stockName: string): string[] {
   const all = [stockName, ...(ALIASES[stockCode] ?? [])].map((s) => s.trim()).filter(Boolean);
   return [...new Set(all)].sort((a, b) => b.length - a.length);
 }
+
+/** [공시·테마 레이더] 약칭이 있는 종목 전체 (코드, 이름들) */
+export function aliasEntries(): [string, string[]][] {
+  return Object.entries(ALIASES);
+}

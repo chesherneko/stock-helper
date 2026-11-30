@@ -1,0 +1,198 @@
+/**
+ * [공시·테마 레이더] 3년 연속 영업이익 +25% 고성장주 스크리닝 (SPEC_RADAR 3.3).
+ *
+ *   npm run radar:growth                 # 전 상장사 스크리닝 → Supabase high_growth_stocks 교체
+ *   npm run radar:growth -- --dry-run    # DB 에 쓰지 않고 결과만 출력
+ *   npm run radar:growth -- --year=2025  # 기준 사업연도 직접 지정
+ *
+ * Open DART IP 차단 방지
+ *  - stock_master 코스피·코스닥 종목(corp_code 있는 것)을 100개씩 묶어 fnlttMultiAcnt.json 호출
+ *  - 묶음 × 2개 연도(기준연도, 기준연도-1) ≈ 54회를 동시성 1(순차) + 호출 사이 400ms 로 (약 30~40초)
+ *  - status 020 · HTTP 429/403 이 오면 즉시 멈추고 DB 는 건드리지 않음 (지난번 결과 유지)
+ *
+ * 판정 (100% 코드, src/lib/analysis/highGrowth.ts)
+ *  1) 연결(CFS) 우선, 없으면 개별(OFS) — 두 보고서는 같은 구분만 섞음
+ *  2) 최근 4개 사업연도 영업이익이 모두 0 초과
+ *  3) 3개 구간 성장률이 모두 +25% 이상
+ * 통과 종목만 네이버 시가총액을 1건씩(200ms 간격) 받아 [시가총액순] 정렬에 씁니다.
+ *
+ * 필요한 환경 변수: OPENDART_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+ */
+import { loadEnvConfig } from "@next/env";
+import { createClient } from "@supabase/supabase-js";
+
+loadEnvConfig(process.cwd());
+
+const DRY_RUN = process.argv.includes("--dry-run");
+const YEAR_ARG = Number(process.argv.find((a) => a.startsWith("--year="))?.slice("--year=".length));
+const IN_ACTIONS = process.env.GITHUB_ACTIONS === "true";
+const CHUNK = 100;
+const DB_TIMEOUT_MS = 15_000;
+
+function warn(msg: string) {
+  console.warn(IN_ACTIONS ? `::warning::${msg}` : `⚠️  ${msg}`);
+}
+function fail(msg: string): never {
+  console.error(IN_ACTIONS ? `::error::${msg}` : `❌ ${msg}`);
+  process.exit(1);
+}
+function envValue(name: string): string {
+  const v = (process.env[name] ?? "").trim();
+  return v && !v.includes("your-") ? v : "";
+}
+
+interface StockRow {
+  stock_code: string;
+  corp_code: string;
+  stock_name: string;
+  market: string;
+  custom_sector: string | null;
+}
+
+async function main() {
+  const { DartRateLimiter, DartCircuitOpenError, dartLimitedJson } = await import("../src/lib/adapters/dartRateLimiter");
+  const { opProfitsByCorp, buildOpSeries, evaluateGrowth, defaultBaseYear } = await import("../src/lib/analysis/highGrowth");
+  const { fetchNaverMarketCap } = await import("../src/lib/adapters/marketData");
+  type MultiAcntRow = import("../src/lib/analysis/highGrowth").MultiAcntRow;
+
+  const dartKey = envValue("OPENDART_API_KEY");
+  const url = envValue("NEXT_PUBLIC_SUPABASE_URL");
+  const serviceKey = envValue("SUPABASE_SERVICE_ROLE_KEY");
+  if (!dartKey) fail("OPENDART_API_KEY 가 없어요.");
+  if (!url || !serviceKey) fail("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 가 없어 종목 목록을 읽을 수 없어요.");
+
+  const fetchWithTimeout: typeof fetch = (input, init) => {
+    const timeout = AbortSignal.timeout(DB_TIMEOUT_MS);
+    return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
+  };
+  const db = createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: fetchWithTimeout },
+  });
+
+  // 1) 상장사 목록
+  const stocks: StockRow[] = [];
+  for (let from = 0; from < 10_000; from += 1000) {
+    const { data, error } = await db
+      .from("stock_master")
+      .select("stock_code, corp_code, stock_name, market, custom_sector")
+      .in("market", ["KOSPI", "KOSDAQ"])
+      .not("corp_code", "is", null)
+      .order("stock_code")
+      .range(from, from + 999);
+    if (error) fail(`stock_master 조회 실패: ${error.message}`);
+    stocks.push(...((data ?? []) as StockRow[]));
+    if (!data || data.length < 1000) break;
+  }
+  const byCorp = new Map(stocks.filter((s) => /^\d{8}$/.test(s.corp_code)).map((s) => [s.corp_code, s]));
+  const corpCodes = [...byCorp.keys()];
+  if (!corpCodes.length) fail("corp_code 가 있는 종목이 없어요. 먼저 npm run seed:dart 를 실행해 주세요.");
+
+  const kstNow = new Date(Date.now() + 9 * 3600_000);
+  let baseYear = Number.isInteger(YEAR_ARG) && YEAR_ARG > 2000 ? YEAR_ARG : defaultBaseYear(kstNow.getUTCFullYear(), kstNow.getUTCMonth() + 1);
+  const chunks: string[][] = [];
+  for (let i = 0; i < corpCodes.length; i += CHUNK) chunks.push(corpCodes.slice(i, i + CHUNK));
+  console.log(`📈 고성장주 스크리닝 — 종목 ${corpCodes.length}개, 묶음 ${chunks.length}개, 기준 사업연도 ${baseYear}${DRY_RUN ? " [dry-run]" : ""}`);
+
+  // 2) DART 다중회사 주요계정 (동시성 1, 400ms)
+  const limiter = new DartRateLimiter({ concurrency: 1, minIntervalMs: 400 });
+  const fetchYear = async (year: number): Promise<MultiAcntRow[]> => {
+    const rows: MultiAcntRow[] = [];
+    for (const [i, chunk] of chunks.entries()) {
+      const json = await dartLimitedJson(limiter, dartKey, "fnlttMultiAcnt.json", {
+        corp_code: chunk.join(","),
+        bsns_year: String(year),
+        reprt_code: "11011",
+      });
+      rows.push(...((json.list ?? []) as MultiAcntRow[]));
+      if ((i + 1) % 10 === 0) console.log(`  · ${year}년 ${i + 1}/${chunks.length} 묶음`);
+    }
+    return rows;
+  };
+
+  let latestRows: MultiAcntRow[];
+  let previousRows: MultiAcntRow[];
+  try {
+    latestRows = await fetchYear(baseYear);
+    const coverage = opProfitsByCorp(latestRows, baseYear).size / corpCodes.length;
+    // 사업보고서가 아직 대부분 안 나왔으면(예: 4월 초) 한 해 앞을 기준으로 (연도를 직접 지정하면 그대로)
+    if (coverage < 0.3 && !(Number.isInteger(YEAR_ARG) && YEAR_ARG > 2000)) {
+      warn(`${baseYear}년 사업보고서가 ${Math.round(coverage * 100)}%만 있어 ${baseYear - 1}년을 기준으로 다시 봐요.`);
+      baseYear -= 1;
+      latestRows = await fetchYear(baseYear);
+    }
+    previousRows = await fetchYear(baseYear - 1);
+  } catch (err) {
+    if (err instanceof DartCircuitOpenError) {
+      fail(`Open DART 가 요청 제한 신호(${err.reason})를 보내 바로 멈췄어요. DB 는 바꾸지 않았어요. 몇 시간 뒤 다시 실행해 주세요.`);
+    }
+    throw err;
+  }
+  console.log(`  DART 요청 ${limiter.sent}회`);
+
+  // 3) 판정
+  const latest = opProfitsByCorp(latestRows, baseYear);
+  const previous = opProfitsByCorp(previousRows, baseYear - 1);
+  const now = new Date().toISOString();
+  const qualified: Record<string, unknown>[] = [];
+  let withSeries = 0;
+  for (const [corp, stock] of byCorp) {
+    const series = buildOpSeries(corp, latest.get(corp), previous.get(corp), baseYear);
+    if (!series) continue;
+    withSeries++;
+    const v = evaluateGrowth(series.op_profits);
+    if (!v.qualified || v.cagr_pct === null) continue;
+    qualified.push({
+      stock_code: stock.stock_code,
+      stock_name: stock.stock_name,
+      market: stock.market,
+      custom_sector: stock.custom_sector || "기타",
+      base_year: baseYear,
+      fs_div: series.fs_div,
+      op_profits: series.op_profits,
+      growth_rates: v.growth_rates,
+      cagr_pct: v.cagr_pct,
+      market_cap: null,
+      updated_at: now,
+    });
+  }
+  console.log(`  4개년 영업이익이 있는 종목 ${withSeries}개 → 통과 ${qualified.length}개`);
+
+  // 4) 시가총액 (통과 종목만, 순차 200ms)
+  let capOk = 0;
+  for (const row of qualified) {
+    try {
+      const cap = await fetchNaverMarketCap(String(row.stock_code));
+      if (cap) {
+        row.market_cap = Math.round(cap);
+        capOk++;
+      }
+    } catch {
+      /* 시가총액은 덤: 실패하면 비워 둠 */
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  console.log(`  시가총액 ${capOk}/${qualified.length}개 받음`);
+
+  const top = [...qualified].sort((a, b) => Number(b.cagr_pct) - Number(a.cagr_pct)).slice(0, 10);
+  for (const r of top) console.log(`   ${r.stock_name} (${r.stock_code}) 연평균 +${r.cagr_pct}% [${(r.growth_rates as number[]).join("% → ")}%]`);
+
+  if (DRY_RUN) {
+    console.log("✅ dry-run: DB 에는 저장하지 않았어요.");
+    return;
+  }
+  if (!qualified.length && withSeries < corpCodes.length * 0.3) {
+    fail("재무 데이터를 충분히 받지 못해 지난번 결과를 그대로 둡니다.");
+  }
+
+  // 5) 저장: 이번 결과 upsert → 이번에 빠진 옛 종목 삭제
+  for (let i = 0; i < qualified.length; i += 500) {
+    const { error } = await db.from("high_growth_stocks").upsert(qualified.slice(i, i + 500), { onConflict: "stock_code" });
+    if (error) fail(`high_growth_stocks 저장 실패: ${error.message} (005_radar.sql 을 실행했는지 확인해 주세요)`);
+  }
+  const { error: delError } = await db.from("high_growth_stocks").delete().lt("updated_at", now);
+  if (delError) warn(`이번에 빠진 종목 정리 실패: ${delError.message}`);
+  console.log(`✅ high_growth_stocks 갱신 완료 (기준 ${baseYear}년, ${qualified.length}종목)`);
+}
+
+main().catch((err) => fail(err instanceof Error ? (err.stack ?? err.message) : String(err)));

@@ -266,8 +266,12 @@ async function generateJson<T>(
   validate: (raw: unknown) => T,
   /** true: 생각 단계를 낮춰 빠르게 (코드가 만든 사실을 풀어 쓰기만 하는 작업용) */
   light = false,
+  /** 전체 재시도 시간 예산 (기본 45초). 앞 단계에서 시간을 쓴 라우트는 더 짧게 줍니다 */
+  budgetMs = TOTAL_BUDGET_MS,
+  /** true: 대체 모델(기본 flash-lite)을 먼저 써서 무료 한도를 아낌 (레이더 묶음 해설용) */
+  preferLite = false,
 ): Promise<T> {
-  const deadline = Date.now() + TOTAL_BUDGET_MS;
+  const deadline = Date.now() + budgetMs;
   const primary = activeModel();
   const fallback = geminiFallbackModel();
   let lastErr: unknown;
@@ -310,14 +314,16 @@ async function generateJson<T>(
     return { ok: false };
   };
 
-  const first = await runModel("primary", BACKOFF_MS.length);
-  if (first.ok) return first.value;
   // 키 문제는 다른 모델로 바꿔도 같으므로 바로 중단
   const keyProblem = () => lastErr instanceof UpstreamError && lastErr.kind === "missing_key";
+  const liteFirst = preferLite && !!fallback && fallback !== primary;
+
+  const first = await runModel(liteFirst ? fallback! : "primary", BACKOFF_MS.length);
+  if (first.ok) return first.value;
 
   if (!keyProblem() && fallback && fallback !== primary) {
-    console.warn(`[gemini] ${primary} 실패 → 대체 모델 ${fallback} 로 다시 시도`);
-    const second = await runModel(fallback, BACKOFF_MS.length);
+    console.warn(`[gemini] ${liteFirst ? fallback : primary} 실패 → ${liteFirst ? primary : `대체 모델 ${fallback}`} 로 다시 시도`);
+    const second = await runModel(liteFirst ? "primary" : fallback, BACKOFF_MS.length);
     if (second.ok) return second.value;
   }
 
@@ -867,4 +873,154 @@ export async function generateBriefingText(input: BriefingInput): Promise<Briefi
     }
     return { mood_level: mood as MoodLevel, mood_one_line: one, fx_summary: fx, hot_themes: themes, detail_bullets: bullets };
   });
+}
+
+// ─────────────────────────────────────────────────────────────
+// ⑤ [공시·테마 레이더] 새로 걸린 공시·키워드 기사를 한 번에 묶어 1줄씩 (판정·수치는 코드가 이미 계산)
+// ─────────────────────────────────────────────────────────────
+
+export type RadarImpactLevel = "POSITIVE" | "CAUTION" | "NEUTRAL";
+const RADAR_IMPACTS: RadarImpactLevel[] = ["POSITIVE", "CAUTION", "NEUTRAL"];
+
+const RADAR_DART_SCHEMA: Schema = {
+  type: "OBJECT",
+  properties: {
+    items: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          index: { type: "INTEGER" },
+          summary: { type: "STRING", description: "이 공시가 무슨 뜻인지 쉬운 한국어 1문장, 60자 이내" },
+          impact: {
+            type: "STRING",
+            enum: RADAR_IMPACTS,
+            description: "단기 영향. POSITIVE=호재, CAUTION=악재주의(주식 수 증가로 몫이 줄어듦·과열 등), NEUTRAL=중립",
+          },
+        },
+        required: ["index", "summary", "impact"],
+        propertyOrdering: ["index", "summary", "impact"],
+      },
+    },
+  },
+  required: ["items"],
+};
+
+const RADAR_DART_SYSTEM = [
+  "너는 국내 주식 공시를 주식 초보자에게 한 줄로 쉽게 풀어 주는 도우미다.",
+  "각 공시의 '사실' 문장에 있는 숫자·이름·판정만 쓴다. 새로운 숫자, 목표가, 전망을 만들지 않는다.",
+  "매수·매도를 권하거나 주가를 예측하지 않는다. 계약·자사주·증자·기술이전이 회사에 어떤 의미인지만 말한다.",
+  "제3자배정 유상증자는 누가 투자하는지에 따라 다르지만 주식 수가 늘어 기존 주주 몫이 줄 수 있다는 점을 짚는다.",
+  "읽는 사람을 나이나 호칭(어르신 등)으로 부르지 않고 쉬운 존댓말(~해요)로 쓴다.",
+].join("\n");
+
+export interface RadarExplainInput {
+  index: number;
+  stockName: string;
+  facts: string[];
+}
+
+/** 공시 여러 건을 1번 호출로 해설. 형식이 맞는 건만 돌려줌 (하나도 없으면 오류) */
+export async function explainRadarDisclosures(
+  items: RadarExplainInput[],
+  budgetMs = 15_000,
+): Promise<Map<number, { summary: string; impact: RadarImpactLevel }>> {
+  const prompt = [
+    "## 새로 확인된 공시 (판정과 수치는 코드로 계산한 값)",
+    ...items.map((it) => `[${it.index}] ${it.stockName}\n${it.facts.map((f) => `- ${f}`).join("\n")}`),
+    "",
+    "공시마다 1문장 해설(summary)과 단기 영향(impact)을 JSON 으로 써 주세요.",
+  ].join("\n");
+  const byIndex = new Map(items.map((it) => [it.index, it]));
+  return generateJson(
+    RADAR_DART_SYSTEM,
+    prompt,
+    RADAR_DART_SCHEMA,
+    (raw) => {
+      if (!isObj(raw) || !Array.isArray(raw.items)) throw new SchemaError("items");
+      const out = new Map<number, { summary: string; impact: RadarImpactLevel }>();
+      for (const r of raw.items) {
+        if (!isObj(r) || typeof r.index !== "number") continue;
+        const src = byIndex.get(r.index);
+        const summary = str(r.summary, 90);
+        if (!src || !summary || !RADAR_IMPACTS.includes(r.impact as RadarImpactLevel)) continue;
+        if (!numbersAreGrounded([summary], [...src.facts, src.stockName])) continue;
+        out.set(r.index, { summary, impact: r.impact as RadarImpactLevel });
+      }
+      if (!out.size) throw new SchemaError("쓸 수 있는 해설 없음");
+      return out;
+    },
+    true,
+    budgetMs,
+    true,
+  );
+}
+
+const RADAR_NEWS_SCHEMA: Schema = {
+  type: "OBJECT",
+  properties: {
+    items: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          index: { type: "INTEGER" },
+          summary: { type: "STRING", description: "이 기사가 국내 증시·관련 종목에 어떤 의미인지 쉬운 한국어 1문장, 60자 이내" },
+        },
+        required: ["index", "summary"],
+        propertyOrdering: ["index", "summary"],
+      },
+    },
+  },
+  required: ["items"],
+};
+
+const RADAR_NEWS_SYSTEM = [
+  "너는 국내 주식 투자자에게 뉴스 제목 한 건이 증시에 어떤 의미인지 한 줄로 알려 주는 도우미다.",
+  "기사 제목과 '연관 종목'만 근거로 쓴다. 제목에 없는 숫자·사건·전망을 지어내지 않는다.",
+  "매수·매도를 권하거나 주가를 예측하지 않는다. '~와 관련된 종목에 관심이 모일 수 있어요'처럼 관찰 포인트로 말한다.",
+  "읽는 사람을 나이나 호칭(어르신 등)으로 부르지 않고 쉬운 존댓말(~해요)로 쓴다.",
+].join("\n");
+
+export interface RadarNewsInput {
+  index: number;
+  keyword: string;
+  title: string;
+  press: string;
+  stocks: string[];
+}
+
+export async function summarizeKeywordNews(items: RadarNewsInput[], budgetMs = 20_000): Promise<Map<number, string>> {
+  const prompt = [
+    "## 기사 목록",
+    ...items.map(
+      (it) =>
+        `[${it.index}] (${it.keyword}) ${it.title} — ${it.press}${it.stocks.length ? ` / 연관 종목: ${it.stocks.join(", ")}` : ""}`,
+    ),
+    "",
+    "기사마다 증시 영향 1문장(summary)을 JSON 으로 써 주세요.",
+  ].join("\n");
+  const byIndex = new Map(items.map((it) => [it.index, it]));
+  return generateJson(
+    RADAR_NEWS_SYSTEM,
+    prompt,
+    RADAR_NEWS_SCHEMA,
+    (raw) => {
+      if (!isObj(raw) || !Array.isArray(raw.items)) throw new SchemaError("items");
+      const out = new Map<number, string>();
+      for (const r of raw.items) {
+        if (!isObj(r) || typeof r.index !== "number") continue;
+        const src = byIndex.get(r.index);
+        const summary = str(r.summary, 90);
+        if (!src || !summary) continue;
+        if (!numbersAreGrounded([summary], [src.title, ...src.stocks])) continue;
+        out.set(r.index, summary);
+      }
+      if (!out.size) throw new SchemaError("쓸 수 있는 요약 없음");
+      return out;
+    },
+    true,
+    budgetMs,
+    true,
+  );
 }
