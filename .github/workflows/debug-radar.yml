@@ -11,8 +11,9 @@ permissions:
 jobs:
   debug:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
+      TZ: Asia/Seoul
       OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
     steps:
       - uses: actions/checkout@v5
@@ -21,4 +22,4 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx --conditions=react-server scripts/debug-radar-docs.ts '20261130901220=[기재정정]단일판매ㆍ공급계약체결' '20261130800764=단일판매ㆍ공급계약체결' '20261130801084=단일판매ㆍ공급계약체결' '20261130900425=단일판매ㆍ공급계약체결' '20261130901068=[기재정정]단일판매ㆍ공급계약체결' '20261130900467=단일판매ㆍ공급계약체결' '20261130001064=주요사항보고서(유상증자결정)' '20261130001410=주요사항보고서(유상증자결정)' '20261130001433=주요사항보고서(유상증자결정)' '20261130800410=주식소각결정' '20261130801089=[기재정정]주식소각결정' '20261130901070=주식소각결정' '20261130001241=주요사항보고서(자기주식취득결정)' '20261130000374=주요사항보고서(자기주식취득신탁계약체결결정)' '20261130000162=주요사항보고서(자기주식취득신탁계약체결결정)' '20261130900423=투자판단관련주요경영사항'
+      - run: npx tsx --conditions=react-server scripts/debug-radar-docs.ts
