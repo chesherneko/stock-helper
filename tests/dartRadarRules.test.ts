@@ -258,3 +258,76 @@ describe("DART 속도 제한기", () => {
     expect(called).toBe(false);
   });
 });
+
+describe("실제 원문처럼 태그 사이에 줄바꿈이 있는 서식", () => {
+  it("거래소 HTML 서식(소문자 태그·span·줄바꿈)에서 계약금액·매출액 대비를 읽음", () => {
+    const html = `<html>
+<head><style>.xforms td { padding:0 }</style></head>
+<body><table>
+<tr>
+  <td width="147">
+    <span style="width:147px">확정 계약금액</span>
+  </td>
+  <td width="295">
+    <span class="xforms_input">12,380,000,000</span>
+  </td>
+</tr>
+<tr>
+  <td><span>최근 매출액(원)</span></td>
+  <td><span>87,055,847,267</span></td>
+</tr>
+<tr>
+  <td><span>매출액 대비(%)</span></td>
+  <td><span>14.22</span></td>
+</tr>
+</table></body></html>`;
+    const r = judgeDisclosure({ report_nm: "[기재정정]단일판매ㆍ공급계약체결", stock_name: "예스티", text: xmlToText(html) });
+    expect(r.meta.amountKrw).toBe(12_380_000_000);
+    expect(r.meta.salesRatioPct).toBe(14.22);
+    expect(r.tags).toContain("SUPPLY_CONTRACT");
+  });
+
+  it("정정 공시는 맨 위 정정 전·후 표가 아니라 본문(정정 후) 값을 씀 (리메드·CNT85 실제 형태)", () => {
+    const remed = [
+      "2. 계약내역 매출액 대비(%) | 8.34 | 21.8",
+      "2. 계약내역 계약금액 총액(원) | 3,638,508,000 | 4,043,885,250",
+      "확정 계약금액 | 4,043,885,250",
+      "계약금액 총액(원) | 4,043,885,250",
+      "최근 매출액(원) | 18,550,238,032",
+      "매출액 대비(%) | 21.8",
+    ].join("\n");
+    const a = judgeDisclosure({ report_nm: "[기재정정]단일판매ㆍ공급계약체결(자율공시)", stock_name: "리메드", text: remed });
+    expect(a.meta.salesRatioPct).toBe(21.8);
+    expect(a.meta.amountKrw).toBe(4_043_885_250);
+    expect(a.tags).toContain("SUPPLY_CONTRACT");
+
+    const cnt = [
+      "2.계약내역 - 확정 계약금액 - 계약금액 총액(원) - 매출액 대비(%) | 7,466,130,137 7,466,130,137 14.88 | 6,900,722,350 6,900,722,350 13.75",
+      "확정 계약금액 | 6,900,722,350",
+      "계약금액 총액(원) | 6,900,722,350",
+      "매출액 대비(%) | 13.75",
+    ].join("\n");
+    const b = judgeDisclosure({ report_nm: "[기재정정]단일판매ㆍ공급계약체결", stock_name: "CNT85", text: cnt });
+    expect(b.meta.salesRatioPct).toBe(13.75);
+    expect(b.meta.amountKrw).toBe(6_900_722_350);
+  });
+
+  it("주요사항 XML 서식(TD·TE 사이 줄바꿈, 칸 안 P)에서 자사주 금액을 읽음", () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+<DOCUMENT><BODY><TABLE><TBODY>
+<TR ACOPY="N">
+<TD ROWSPAN="2">2. 취득예정금액(원)</TD>
+<TD>보통주식</TD>
+<TE ALIGN="RIGHT" ACODE="ACQ_AMT">13,003,000,000</TE>
+</TR>
+<TR>
+<TD><P>1. 취득예정주식(주)</P></TD>
+<TD>보통주식</TD>
+<TE>1,560,000</TE>
+</TR>
+</TBODY></TABLE></BODY></DOCUMENT>`;
+    const r = judgeDisclosure({ report_nm: "주요사항보고서(자기주식취득결정)", stock_name: "동방선기", text: xmlToText(xml) });
+    expect(r.meta.amountKrw).toBe(13_003_000_000);
+    expect(r.tags).toContain("BIG_BUYBACK");
+  });
+});

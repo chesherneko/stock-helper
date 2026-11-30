@@ -13,6 +13,8 @@ import { explainRadarDisclosures } from "@/lib/adapters/gemini";
 import { UpstreamError } from "@/lib/adapters/upstream";
 import {
   type DartListRow,
+  type JudgeInput,
+  type JudgeResult,
   buildChips,
   buildHeadline,
   codeSummary,
@@ -211,6 +213,96 @@ function toItemRow(p: PendingEntry, date: string, judged: ReturnType<typeof judg
   };
 }
 
+// ─────────────────────────────────────────────────────────────
+// 자사주 비율: 본문에 발행주식총수가 없으면 정기보고서의 주식 총수로 계산
+// ─────────────────────────────────────────────────────────────
+
+const gShares = globalThis as unknown as { __radarTotalShares?: Map<string, { at: number; v: number | null }> };
+const SHARES_TTL_MS = 12 * 60 * 60_000;
+
+/** 최근 정기보고서(3분기 → 반기 → 1분기 → 지난해 사업보고서)의 보통주 발행주식 총수. 못 찾으면 null */
+export async function fetchTotalShares(limiter: DartRateLimiter, key: string, corpCode: string, now = new Date()): Promise<number | null> {
+  const cache = (gShares.__radarTotalShares ??= new Map());
+  const hit = cache.get(corpCode);
+  if (hit && Date.now() - hit.at < SHARES_TTL_MS) return hit.v;
+  const year = Number(kstYmd(now).slice(0, 4));
+  const tries: [number, string][] = [
+    [year, "11014"],
+    [year, "11012"],
+    [year, "11013"],
+    [year - 1, "11011"],
+  ];
+  let found: number | null = null;
+  for (const [y, code] of tries) {
+    const json = await dartLimitedJson(limiter, key, "stockTotqySttus.json", { corp_code: corpCode, bsns_year: String(y), reprt_code: code });
+    const list = (json.list ?? []) as Record<string, unknown>[];
+    if (!list.length) continue;
+    const pick = list.find((r) => /보통/.test(String(r.se ?? ""))) ?? list.find((r) => /합계/.test(String(r.se ?? "")));
+    const v = Number(String(pick?.istc_totqy ?? "").replace(/,/g, ""));
+    if (Number.isFinite(v) && v > 0) {
+      found = v;
+      break;
+    }
+  }
+  cache.set(corpCode, { at: Date.now(), v: found });
+  return found;
+}
+
+/**
+ * 판정 + (자사주인데 금액 기준은 못 넘었고 본문에 발행주식총수가 없어 비율을 못 구했으면) 주식 총수를 받아 한 번 더.
+ * 주식 총수 조회가 실패해도 첫 판정을 그대로 돌려줌 (차단 신호는 위로 던짐).
+ */
+export async function judgeWithShares(limiter: DartRateLimiter, key: string, corpCode: string, input: JudgeInput): Promise<JudgeResult> {
+  const first = judgeDisclosure(input);
+  const needShares =
+    first.meta.buybackType !== null && !first.tags.includes("BIG_BUYBACK") && first.meta.sharesRatioPct === null && (first.buybackShares ?? 0) > 0;
+  if (!needShares || !/^\d{8}$/.test(corpCode)) return first;
+  try {
+    const total = await fetchTotalShares(limiter, key, corpCode);
+    return total ? judgeDisclosure({ ...input, totalShares: total }) : first;
+  } catch (err) {
+    if (err instanceof DartCircuitOpenError) throw err;
+    return first;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// 판정 규칙 버전: 규칙을 고치면 올려서, 이미 훑은 날짜도 처음부터 다시 판정
+// ─────────────────────────────────────────────────────────────
+
+/** 2: 원문 줄바꿈 때문에 금액·비율을 못 읽던 문제 수정, 자사주 비율에 정기보고서 주식 총수 사용 */
+export const RADAR_RULES_VERSION = 3;
+
+async function rulesVersionOf(date: string): Promise<number | null> {
+  const v = (await getMeta("radar_rules"))?.value?.[date];
+  return typeof v === "number" ? v : null;
+}
+
+async function markRulesVersion(date: string): Promise<void> {
+  const prev = ((await getMeta("radar_rules"))?.value ?? {}) as Record<string, number>;
+  const keep = Object.fromEntries(Object.entries(prev).filter(([d]) => d >= shiftYmd(date, -RETAIN_DAYS)));
+  await saveMeta("radar_rules", { ...keep, [date]: RADAR_RULES_VERSION }, { touch: true });
+}
+
+/** 락을 잡고, 예전 규칙으로 훑은 날짜면 커서·대기열을 비워 처음부터 다시 훑게 함 (결과는 같은 접수번호로 덮어씀) */
+async function lockScanCurrent(date: string): Promise<ScanRow | null> {
+  const locked = await tryLockScan(date, LOCK_MS);
+  if (!locked) return null;
+  if ((await rulesVersionOf(date)) === RADAR_RULES_VERSION) return locked;
+  const started = locked.listed_complete || !!locked.last_rcept_no || locked.done_rcept_nos.length > 0 || locked.pending_queue.length > 0;
+  await markRulesVersion(date);
+  if (!started) return locked;
+  return {
+    ...locked,
+    last_rcept_no: null,
+    pending_queue: [],
+    done_rcept_nos: [],
+    listed_complete: false,
+    scanned_count: 0,
+    matched_count: 0,
+  };
+}
+
 /**
  * 락을 쥔 상태에서 1회 스캔. 커서·대기열·결과를 저장하고 락을 풉니다 (AI 해설은 호출 측에서).
  */
@@ -272,7 +364,11 @@ export async function runScan(locked: ScanRow, key: string, budget: ScanBudget, 
             else retry.set(p.rcept_no, { ...p, attempts: p.attempts + 1 });
             continue;
           }
-          const judged = judgeDisclosure({ report_nm: p.report_nm, stock_name: p.corp_name, text: extractDocumentText(zip) });
+          const judged = await judgeWithShares(limiter, key, p.corp_code, {
+            report_nm: p.report_nm,
+            stock_name: p.corp_name,
+            text: extractDocumentText(zip),
+          });
           if (judged.tags.length) newItems.push(toItemRow(p, date, judged));
           done.add(p.rcept_no);
         } catch (err) {
@@ -483,7 +579,9 @@ export async function getDartRadar(day: RadarDay, opts: { now?: Date } = {}): Pr
     notices.push("Open DART 키(OPENDART_API_KEY)가 설정되지 않아 새 공시를 확인할 수 없어요.");
     return buildResponse(day, scan, date, await listItems(date), false, notices);
   }
-  if (!needsScan(day, scan)) {
+  // 예전 판정 규칙으로 훑은 날짜는 다시 훑어야 함
+  const stale = !!scan && (await rulesVersionOf(date)) !== RADAR_RULES_VERSION;
+  if (!stale && !needsScan(day, scan)) {
     // DART 는 부르지 않지만, 다 훑고 나서 미뤄 둔 AI 해설이 있으면 이때 묶어서
     const rows = await listItems(date);
     await maybeFillAi(date, scan, rows, deadline);
@@ -498,7 +596,7 @@ export async function getDartRadar(day: RadarDay, opts: { now?: Date } = {}): Pr
 
   let newItems: RadarItemRow[] = [];
   for (let hop = 0; hop < 3; hop++) {
-    const locked = await tryLockScan(date, LOCK_MS);
+    const locked = await lockScanCurrent(date);
     if (!locked) {
       notices.push("다른 화면에서 공시를 불러오는 중이에요. 잠시 뒤 새로고침하면 함께 보여요.");
       return buildResponse(day, scan, date, await listItems(date), true, notices);
@@ -544,7 +642,7 @@ export async function syncPrevDayDart(totalBudgetMs = 4 * 60_000): Promise<strin
   let rounds = 0;
   for (let holidayHops = 0; holidayHops < 4; ) {
     if (Date.now() > end - 30_000) break;
-    const locked = await tryLockScan(date, LOCK_MS);
+    const locked = await lockScanCurrent(date);
     if (!locked) return `다른 곳에서 ${dashed(date)} 공시를 스캔하는 중이라 건너뛰었어요.`;
     const out = await runScan(locked, key, {
       maxDocs: 40,

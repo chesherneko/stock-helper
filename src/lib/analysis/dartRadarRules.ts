@@ -79,10 +79,19 @@ export function xmlToText(xml: string): string {
   const s = xml
     .replace(/<\?xml[^>]*\?>/gi, "")
     .replace(/<!--[\s\S]*?-->/g, "")
+    // 거래소 공시(HTML 서식)의 스타일·스크립트는 글자가 아님
+    .replace(/<(style|script|head)\b[\s\S]*?<\/\1\s*>/gi, "")
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    // 원문 XML·HTML 은 태그 사이에 줄바꿈이 들어 있어 표의 칸이 줄마다 흩어짐 → 먼저 공백 하나로 모은 뒤,
+    // 표 줄(TR)·문단(P) 같은 구조 태그에서만 줄을 나눔 (예전에는 "계약금액" 과 금액이 다른 줄이 되어 못 읽었음)
+    .replace(/\s+/g, " ")
+    // 칸 안의 문단·줄바꿈은 칸을 쪼개지 않도록 공백으로
+    .replace(/<(TD|TE|TU|TH)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi, (_m, tag: string, attrs: string, inner: string) =>
+      `<${tag}${attrs}>${inner.replace(/<\/?(P|BR|DIV)\b[^>]*>/gi, " ")}</${tag}>`,
+    )
     .replace(/<\/(TD|TE|TU|TH)\s*>/gi, " | ")
     .replace(/<(BR)\s*\/?>/gi, "\n")
-    .replace(/<\/(TR|P|TITLE|TABLE|TABLE-GROUP|SECTION-\d|LIBRARY|COVER-TITLE|PGBRK)\s*>/gi, "\n")
+    .replace(/<\/(TR|P|DIV|H\d|LI|TITLE|TABLE|TABLE-GROUP|SECTION-\d|LIBRARY|COVER-TITLE|PGBRK)\s*>/gi, "\n")
     .replace(/<[^>]+>/g, "");
   return decodeEntities(s)
     .replace(/ /g, " ")
@@ -184,10 +193,20 @@ function findLabeled(lines: string[], labelRe: RegExp): LabeledCell[] {
   return out;
 }
 
+/**
+ * 정정 공시는 맨 위에 "정정 전 | 정정 후" 표가 먼저 나와서, 그대로 읽으면 정정 전 값이 잡힘.
+ * 본문 표의 줄(이름 칸 뒤에 값 칸이 하나뿐)이 있으면 그 줄만 씀.
+ */
+function preferMainRows(hits: LabeledCell[]): LabeledCell[] {
+  const main = hits.filter((h) => h.rest.filter((c) => c.trim() !== "").length === 1);
+  return main.length ? main : hits;
+}
+
 /** 이름 칸 뒤 첫 숫자 칸을 원으로 환산한 값들 (외화 단위 줄은 건너뜀) */
-export function findMoneyValues(lines: string[], labelRe: RegExp): number[] {
+export function findMoneyValues(lines: string[], labelRe: RegExp, opts: { correction?: boolean } = {}): number[] {
   const out: number[] = [];
-  for (const hit of findLabeled(lines, labelRe)) {
+  const hits = findLabeled(lines, labelRe);
+  for (const hit of opts.correction ? preferMainRows(hits) : hits) {
     const mult = detectUnitMultiplier(hit.label, hit.line, lines.slice(Math.max(0, hit.index - 4), hit.index));
     if (mult === null) continue;
     for (const c of hit.rest) {
@@ -209,6 +228,17 @@ export function findNumber(lines: string[], labelRe: RegExp): number | null {
       const v = parseNumberCell(c);
       if (v !== null) return v;
     }
+  }
+  return null;
+}
+
+/** 매출액 대비(%) — 정정 공시면 본문 표(정정 후) 값을 쓰고, 말이 안 되게 큰 값(금액이 잘못 잡힘)은 버림 */
+export function findSalesRatio(lines: string[], correction = false): number | null {
+  const hits = findLabeled(lines, /매출액대비/);
+  const ok = (v: number | null): v is number => v !== null && v >= 0 && v <= 100_000;
+  for (const hit of preferMainRows(hits)) {
+    const vals = hit.rest.map(parseNumberCell).filter(ok);
+    if (vals.length) return correction ? vals[vals.length - 1] : vals[0];
   }
   return null;
 }
@@ -238,9 +268,9 @@ const KB = "(?<![가-힣])";
 const KA = "(?![가-힣])";
 
 export const BIG_TECH: Entity[] = [
-  { name: "삼성전자", re: /삼성전자(?!우)/ },
-  { name: "삼성디스플레이", re: /삼성디스플레이/ },
-  { name: "삼성SDI", re: /삼성\s*SDI|삼성에스디아이/i },
+  { name: "삼성전자", re: /삼성전자(?!우)|Samsung\s*Electronics/i },
+  { name: "삼성디스플레이", re: /삼성디스플레이|Samsung\s*Display/i },
+  { name: "삼성SDI", re: /삼성\s*SDI|삼성에스디아이|Samsung\s*SDI/i },
   { name: "애플", re: /\bApple\b|애플(?!리케이|리캐이)/ },
   { name: "아마존", re: /\bAmazon\b|아마존|\bAWS\b/ },
 ];
@@ -315,18 +345,22 @@ export interface JudgeInput {
   stock_name: string;
   /** xmlToText / extractDocumentText 결과 */
   text: string;
+  /** 본문에 발행주식총수가 없을 때 쓸 값 (자사주 비율 계산용, 정기보고서 기준) */
+  totalShares?: number | null;
 }
 
 export interface JudgeResult {
   tags: RadarTag[];
   meta: RadarExtractedMeta;
+  /** 자사주 공시의 취득·소각 예정 주식 수 (발행주식총수를 따로 찾아 다시 판정할 때 씀) */
+  buybackShares: number | null;
 }
 
 function maxOrNull(values: number[]): number | null {
   return values.length ? Math.max(...values) : null;
 }
 
-export function judgeDisclosure({ report_nm, stock_name, text }: JudgeInput): JudgeResult {
+export function judgeDisclosure({ report_nm, stock_name, text, totalShares = null }: JudgeInput): JudgeResult {
   const title = compact(cleanReportName(report_nm));
   const lines = text.split("\n");
   const flat = compact(text);
@@ -354,11 +388,12 @@ export function judgeDisclosure({ report_nm, stock_name, text }: JudgeInput): Ju
     correction: isCorrection(report_nm),
   };
   const tags = new Set<RadarTag>();
+  let buybackShares: number | null = null;
 
   // 1·2) 계약
   if (isContract) {
-    meta.amountKrw = maxOrNull(findMoneyValues(lines, CONTRACT_AMOUNT_RE));
-    meta.salesRatioPct = findNumber(lines, /매출액대비/);
+    meta.amountKrw = maxOrNull(findMoneyValues(lines, CONTRACT_AMOUNT_RE, { correction: meta.correction }));
+    meta.salesRatioPct = findSalesRatio(lines, meta.correction);
     meta.counterparty = findText(lines, /^(\d+\.)?(계약상대방?|거래상대방?)/);
     if (meta.amountKrw !== null && meta.amountKrw >= TRILLION_KRW) tags.add("TRILLION_CONTRACT");
     if (
@@ -383,12 +418,13 @@ export function judgeDisclosure({ report_nm, stock_name, text }: JudgeInput): Ju
 
   // 4) 자사주 취득·신탁·소각
   if (buybackType) {
-    meta.amountKrw = maxOrNull(findMoneyValues(lines, BUYBACK_AMOUNT_RE));
+    meta.amountKrw = maxOrNull(findMoneyValues(lines, BUYBACK_AMOUNT_RE, { correction: meta.correction }));
     const shares =
       buybackType === "CANCEL"
         ? findNumber(lines, /소각할주식의(종류와)?수|소각할주식수|소각주식수/)
         : findNumber(lines, /취득예정주식/);
-    const total = findNumber(lines, /발행주식총수/);
+    buybackShares = shares;
+    const total = findNumber(lines, /발행주식총수/) ?? totalShares;
     if (shares !== null && total !== null && total > 0 && shares > 0 && shares <= total) {
       meta.sharesRatioPct = Math.round((shares / total) * 10000) / 100;
     }
@@ -410,7 +446,7 @@ export function judgeDisclosure({ report_nm, stock_name, text }: JudgeInput): Ju
   meta.partners = findPartners(lines, stock_name, allowFull);
   if (meta.partners.length) tags.add("BIG_TECH_PHARMA");
 
-  return { tags: [...tags], meta };
+  return { tags: [...tags], meta, buybackShares };
 }
 
 // ─────────────────────────────────────────────────────────────
