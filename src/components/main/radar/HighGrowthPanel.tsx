@@ -14,14 +14,35 @@ import { StockAvatar } from "@/components/ui/StockAvatar";
 import { SkeletonLines } from "@/components/ui/PhaseNotice";
 import { ErrorBox, NoticeList } from "@/components/detail/DetailCommon";
 import { EmptyBox, HintLine, useRadarData } from "./radarCommon";
+import { GrowthDisclosures } from "./GrowthDisclosures";
 
 type SortKey = "growth" | "cap";
+type GrowthView = "stocks" | "disclosures";
 const PAGE = 20;
 
 const signed = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v)}%`;
 
-/** [3년 고성장주] 4년 연속 흑자 + 영업이익 3년 연속 +25% (월 1회 배치 결과) */
+/** [3년 고성장주] 종목 목록 ↔ 그 회사들의 최근 공시 */
 export function HighGrowthPanel() {
+  const [view, setView] = useState<GrowthView>("stocks");
+  return (
+    <div className="flex flex-col gap-3">
+      <Segmented<GrowthView>
+        label="고성장주 보기 방식"
+        value={view}
+        onChange={setView}
+        items={[
+          { value: "stocks", label: "종목 보기" },
+          { value: "disclosures", label: "최근 공시 보기" },
+        ]}
+      />
+      {view === "stocks" ? <GrowthStocks /> : <GrowthDisclosures />}
+    </div>
+  );
+}
+
+/** 4년 연속 흑자 + 영업이익 3년 연속 +25% (월 1회 배치 결과) */
+function GrowthStocks() {
   const { selectStock, selected, autoRefreshTick } = useApp();
   const [sort, setSort] = useState<SortKey>("growth");
   const [limit, setLimit] = useState(PAGE);

@@ -52,7 +52,7 @@ interface StockRow {
 async function main() {
   const { DartRateLimiter, DartCircuitOpenError, dartLimitedJson } = await import("../src/lib/adapters/dartRateLimiter");
   const { opProfitsByCorp, buildOpSeries, evaluateGrowth, defaultBaseYear } = await import("../src/lib/analysis/highGrowth");
-  const { fetchNaverMarketCap } = await import("../src/lib/adapters/marketData");
+  const { fetchNaverMarketCaps } = await import("../src/lib/adapters/marketData");
   type MultiAcntRow = import("../src/lib/analysis/highGrowth").MultiAcntRow;
 
   const dartKey = envValue("OPENDART_API_KEY");
@@ -158,19 +158,21 @@ async function main() {
   }
   console.log(`  4개년 영업이익이 있는 종목 ${withSeries}개 → 통과 ${qualified.length}개`);
 
-  // 4) 시가총액 (통과 종목만, 순차 200ms)
+  // 4) 시가총액 (통과 종목만: 시가총액 순위 목록을 넘기며 찾고, 없는 것만 종목별 조회)
   let capOk = 0;
-  for (const row of qualified) {
-    try {
-      const cap = await fetchNaverMarketCap(String(row.stock_code));
+  try {
+    const { caps, errors } = await fetchNaverMarketCaps(qualified.map((r) => String(r.stock_code)));
+    for (const row of qualified) {
+      const cap = caps.get(String(row.stock_code));
       if (cap) {
         row.market_cap = Math.round(cap);
         capOk++;
       }
-    } catch {
-      /* 시가총액은 덤: 실패하면 비워 둠 */
     }
-    await new Promise((r) => setTimeout(r, 200));
+    if (errors.length) console.log(`  시가총액 받기 오류 (일부): ${errors.slice(0, 3).join(" / ")}`);
+  } catch (err) {
+    /* 시가총액은 덤: 실패하면 비워 둠 */
+    console.log(`  시가총액 받기 실패: ${err instanceof Error ? err.message : String(err)}`);
   }
   console.log(`  시가총액 ${capOk}/${qualified.length}개 받음`);
 
