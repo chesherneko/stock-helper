@@ -3,22 +3,20 @@
 import { useState } from "react";
 import { DartRadarPanel } from "./DartRadarPanel";
 import { KeywordNewsPanel } from "./KeywordNewsPanel";
-import { HighGrowthPanel } from "./HighGrowthPanel";
 
-type RadarSub = "dart" | "news" | "growth";
+type RadarSub = "dart" | "news";
 
 const SUBS: { key: RadarSub; long: string; short: string }[] = [
   { key: "dart", long: "DART 공시 레이더", short: "공시 레이더" },
   { key: "news", long: "키워드 뉴스", short: "키워드 뉴스" },
-  { key: "growth", long: "3년 고성장주", short: "고성장주" },
 ];
 
-/** [공시·테마 레이더] 4번째 메인 탭 — 서브 탭 3개 */
+/** [공시·테마 레이더] 4번째 메인 탭 — 서브 탭 2개 (3년 고성장주는 DART 공시 레이더의 칩) */
 export function RadarView() {
   const [sub, setSub] = useState<RadarSub>("dart");
   return (
     <section aria-label="공시·테마 레이더" className="@container flex flex-col gap-3 px-2">
-      <div role="group" aria-label="레이더 종류" className="grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1">
+      <div role="group" aria-label="레이더 종류" className="grid grid-cols-2 gap-1 rounded-xl bg-surface-2 p-1">
         {SUBS.map((s) => {
           const on = s.key === sub;
           return (
@@ -39,7 +37,6 @@ export function RadarView() {
       </div>
       {sub === "dart" && <DartRadarPanel />}
       {sub === "news" && <KeywordNewsPanel />}
-      {sub === "growth" && <HighGrowthPanel />}
     </section>
   );
 }

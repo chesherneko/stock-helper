@@ -140,38 +140,13 @@ export interface HighGrowthResponse {
   source: DataSource;
 }
 
-/** [3년 고성장주 → 최근 공시] 공시 종류 (제목 규칙으로만 나눔) */
-export const GROWTH_DISC_KINDS = ["NOTABLE", "EARNINGS", "STAKE", "OTHER"] as const;
-export type GrowthDisclosureKind = (typeof GROWTH_DISC_KINDS)[number];
-
-export const GROWTH_DISC_KIND_LABEL: Record<GrowthDisclosureKind, string> = {
-  NOTABLE: "눈여겨볼 공시",
-  EARNINGS: "실적·정기보고",
-  STAKE: "지분 변동",
-  OTHER: "그 밖의 공시",
-};
-
-export interface GrowthDisclosureItem {
-  rcept_no: string;
-  /** YYYY-MM-DD */
-  rcept_dt: string;
-  report_nm: string;
-  /** 공시 제출인 */
-  flr_nm: string;
-  url: string;
-  stock: StockSearchItem;
-  kind: GrowthDisclosureKind;
-  /** 공시 레이더가 원문까지 확인한 공시면 그 결과 (최근 7일 안) */
-  radar: { tags: RadarTag[]; headline: string; summary: string; impact: RadarImpact; ai_generated: boolean } | null;
-}
-
+/** DART 공시 레이더 [3년 고성장주] 칩: 고성장주들의 최근 30일 눈여겨볼 공시 (레이더 카드와 같은 형식) */
 export interface GrowthDisclosuresResponse {
   /** 최근 며칠 공시인지 */
   days: number;
-  items: GrowthDisclosureItem[];
-  /** 고성장주 가운데 공시 목록을 받은 회사 수 / 전체 */
-  covered: number;
-  total: number;
+  items: RadarDartItem[];
+  /** 3년 고성장주 종목코드 (오늘·전일 카드에 고성장주 표시용) */
+  codes: string[];
   synced_at: string | null;
   busy: boolean;
   notices: string[];

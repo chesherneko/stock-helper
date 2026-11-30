@@ -69,7 +69,10 @@ const MAX_DOC_ATTEMPTS = 3;
 const BREAKER_REST_MS = 60 * 60_000;
 const RETAIN_DAYS = 7;
 const AI_MIN_REMAINING_MS = 12_000;
-const AI_BATCH = 10;
+/** AI 해설은 한 번에 최대 20건씩 묶어서 */
+const AI_BATCH = 20;
+/** 대기열을 다 훑은 뒤에만 AI 를 부르고, 같은 날짜는 10분에 한 번 (해설 없는 공시가 20건 넘게 쌓이면 바로) */
+const AI_MIN_GAP_MS = 10 * 60_000;
 
 // ─────────────────────────────────────────────────────────────
 // 날짜 (KST, YYYYMMDD)
@@ -308,7 +311,7 @@ export async function runScan(locked: ScanRow, key: string, budget: ScanBudget, 
 }
 
 // ─────────────────────────────────────────────────────────────
-// AI 묶음 해설 (새로 걸린 공시 + 아직 해설이 없는 공시, 최대 10건)
+// AI 묶음 해설 (대기열을 다 훑은 뒤 해설이 없는 공시를 모아 한 번에, 최대 20건)
 // ─────────────────────────────────────────────────────────────
 
 async function fillAi(rows: RadarItemRow[], budgetMs: number): Promise<{ updated: Map<string, { summary: string; impact: RadarImpact }>; notice: string | null }> {
@@ -423,6 +426,40 @@ export async function breakerActive(): Promise<string | null> {
 }
 
 /**
+ * AI 를 지금 부를지: 그날 공시를 다 훑었고(대기열 0), 해설 없는 공시가 있고,
+ * 같은 날짜로 10분 안에 부른 적이 없거나 해설 없는 공시가 한 묶음(20건) 넘게 쌓였을 때만.
+ * → 15건씩 이어받는 동안 매번 부르지 않고, 다 모은 뒤 한 번에 보냄.
+ */
+async function aiDue(date: string, scan: ScanRow | null, rows: RadarItemRow[]): Promise<boolean> {
+  if (!scan || scan.pending_queue.length > 0) return false;
+  const waiting = rows.filter((r) => !r.ai_summary).length;
+  if (waiting === 0) return false;
+  if (waiting >= AI_BATCH) return true;
+  const last = (await getMeta("radar_ai"))?.value?.[date];
+  return typeof last !== "string" || Date.now() - new Date(last).getTime() >= AI_MIN_GAP_MS;
+}
+
+/** 때가 되었으면 AI 묶음 해설을 붙여 rows 를 고쳐 씀. 실패 안내 문장을 돌려줌 */
+async function maybeFillAi(date: string, scan: ScanRow | null, rows: RadarItemRow[], deadline: number): Promise<string | null> {
+  const remaining = deadline - Date.now();
+  if (remaining <= AI_MIN_REMAINING_MS || !(await aiDue(date, scan, rows))) return null;
+  const ai = await fillAi(rows, Math.min(15_000, remaining - 5_000));
+  await markAiRun(date);
+  for (const r of rows) {
+    const hit = ai.updated.get(r.rcept_no);
+    if (hit) Object.assign(r, { ai_summary: hit.summary, ai_impact: hit.impact });
+  }
+  return ai.notice;
+}
+
+async function markAiRun(date: string): Promise<void> {
+  const prev = ((await getMeta("radar_ai"))?.value ?? {}) as Record<string, string>;
+  // 최근 7일치만 남김
+  const keep = Object.fromEntries(Object.entries(prev).filter(([d]) => d >= shiftYmd(date, -RETAIN_DAYS)));
+  await saveMeta("radar_ai", { ...keep, [date]: new Date().toISOString() }, { touch: true });
+}
+
+/**
  * GET /api/radar/dart 본체. day=today 는 3분 쿨다운 증분, prev 는 직전 평일 전수(아침 배치가 미리 채워 둠).
  */
 export async function getDartRadar(day: RadarDay, opts: { now?: Date } = {}): Promise<RadarDartResponse> {
@@ -446,7 +483,12 @@ export async function getDartRadar(day: RadarDay, opts: { now?: Date } = {}): Pr
     notices.push("Open DART 키(OPENDART_API_KEY)가 설정되지 않아 새 공시를 확인할 수 없어요.");
     return buildResponse(day, scan, date, await listItems(date), false, notices);
   }
-  if (!needsScan(day, scan)) return buildResponse(day, scan, date, await listItems(date), false, notices);
+  if (!needsScan(day, scan)) {
+    // DART 는 부르지 않지만, 다 훑고 나서 미뤄 둔 AI 해설이 있으면 이때 묶어서
+    const rows = await listItems(date);
+    await maybeFillAi(date, scan, rows, deadline);
+    return buildResponse(day, scan, date, rows, false, notices);
+  }
 
   const blocked = await breakerActive();
   if (blocked) {
@@ -482,15 +524,8 @@ export async function getDartRadar(day: RadarDay, opts: { now?: Date } = {}): Pr
   if (day === "today" && newItems.length) void pruneRadar(shiftYmd(today, -RETAIN_DAYS)).catch(() => {});
 
   const rows = await listItems(date);
-  const remaining = deadline - Date.now();
-  if (remaining > AI_MIN_REMAINING_MS) {
-    const ai = await fillAi(rows, Math.min(15_000, remaining - 5_000));
-    for (const r of rows) {
-      const hit = ai.updated.get(r.rcept_no);
-      if (hit) Object.assign(r, { ai_summary: hit.summary, ai_impact: hit.impact });
-    }
-    if (ai.notice && newItems.length) notices.push(ai.notice);
-  }
+  const ai = await maybeFillAi(date, scan, rows, deadline);
+  if (ai && newItems.length) notices.push(ai);
   return buildResponse(day, scan, date, rows, false, notices);
 }
 
@@ -526,8 +561,14 @@ export async function syncPrevDayDart(totalBudgetMs = 4 * 60_000): Promise<strin
       continue;
     }
     if (out.scan.listed_complete && out.scan.pending_queue.length === 0) {
-      const rows = await listItems(date);
-      await fillAi(rows, 30_000);
+      // 다 훑은 뒤 해설 없는 공시를 20건씩 묶어 한 번에 (보통 1~2번)
+      let rows = await listItems(date);
+      for (let i = 0; i < 3 && rows.some((r) => !r.ai_summary); i++) {
+        const ai = await fillAi(rows, 30_000);
+        if (!ai.updated.size) break;
+        rows = rows.map((r) => (ai.updated.has(r.rcept_no) ? { ...r, ai_summary: ai.updated.get(r.rcept_no)!.summary } : r));
+      }
+      await markAiRun(date);
       return `${dashed(date)} 공시 ${out.scan.scanned_count}건 훑음, 레이더에 걸린 공시 ${rows.length}건 (이번에 새로 ${matched}건, ${rounds}회).`;
     }
   }
