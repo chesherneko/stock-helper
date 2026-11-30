@@ -13,6 +13,7 @@
  *    (수치는 코드 값 그대로 저장. 입력에 없는 숫자를 쓰면 버리고 다시 요청)
  *    Gemini 가 끝내 실패하면 코드 기본 문장으로 저장 (오늘 AI 브리핑이 이미 있으면 덮어쓰지 않음)
  * 4) briefing_date = 한국 시간(Asia/Seoul) 기준 날짜로 upsert
+ *    예약 실행(schedule)은 오늘 브리핑이 이미 있으면 아무것도 하지 않고 끝냅니다 (늦게 돈 실행이 덮어쓰지 않도록).
  *
  * 필요한 환경 변수: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY (선택 GEMINI_MODEL, GEMINI_FALLBACK_MODEL)
  * server-only 모듈을 함께 쓰므로 package.json 에서 tsx --conditions=react-server 로 실행합니다.
@@ -55,6 +56,32 @@ async function main() {
   const serviceKey = envValue("SUPABASE_SERVICE_ROLE_KEY");
   if (!DRY_RUN && (!supabaseUrl || !serviceKey)) {
     fail("NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 가 없어 저장할 수 없어요. (--dry-run 으로는 확인 가능)");
+  }
+
+  const fetchWithTimeout: typeof fetch = (input, init) => {
+    const timeout = AbortSignal.timeout(DB_TIMEOUT_MS);
+    return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
+  };
+  const db = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: fetchWithTimeout },
+  });
+
+  // GitHub 예약 실행(schedule)은 몇 시간씩 늦게 돌기도 하고, 예약을 여러 번 걸어 두었으므로
+  // 오늘 브리핑이 이미 있으면 건너뜁니다. (오후에 늦게 돈 실행이 아침 브리핑을 덮어쓰지 않도록)
+  // 수동 실행·외부 알람(workflow_dispatch)은 그대로 새로 만듭니다.
+  if (!DRY_RUN && process.env.GITHUB_EVENT_NAME === "schedule") {
+    const { data: existing, error: existingError } = await db
+      .from("morning_briefings")
+      .select("briefing_date")
+      .eq("briefing_date", briefingDate)
+      .maybeSingle();
+    if (existingError) {
+      warn(`오늘 브리핑 확인 실패: ${existingError.message} → 그대로 생성해요`);
+    } else if (existing) {
+      console.log(`⏭️  오늘(${briefingDate}) 브리핑이 이미 있어 예약 실행은 건너뛰어요.`);
+      return;
+    }
   }
 
   // 1) 지표 + 2) 뉴스 + 시간외 (동시에). 시간외는 어떤 오류가 나도 [] 로 폴백
@@ -119,15 +146,6 @@ async function main() {
   }
 
   // 4) Supabase upsert (briefing_date = KST)
-  const fetchWithTimeout: typeof fetch = (input, init) => {
-    const timeout = AbortSignal.timeout(DB_TIMEOUT_MS);
-    return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
-  };
-  const db = createClient(supabaseUrl, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: fetchWithTimeout },
-  });
-
   if (!aiGenerated) {
     const { data: existing } = await db
       .from("morning_briefings")

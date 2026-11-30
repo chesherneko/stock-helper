@@ -2,8 +2,11 @@ name: 아침 1분 브리핑
 
 on:
   schedule:
-    # 평일 08:15 KST = UTC 일~목 23:15 (GitHub 스케줄은 혼잡하면 몇 분~수십 분 늦게 시작될 수 있어요)
+    # 평일 08:15 KST = UTC 일~목 23:15, 받침으로 08:40 KST 한 번 더.
+    # GitHub 스케줄은 혼잡하면 몇 시간씩 늦거나 건너뛸 수 있어요. 오늘 브리핑이 이미 있으면 예약 실행은 건너뜁니다.
+    # 정시 실행은 외부 예약 서비스(cron-job.org 등)가 workflow_dispatch 를 호출해 맡아요 (README 참고).
     - cron: "15 23 * * 0-4"
+    - cron: "40 23 * * 0-4"
   workflow_dispatch: # Actions 탭의 "Run workflow" 버튼으로 수동 실행
 
 concurrency:
