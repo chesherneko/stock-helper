@@ -20,6 +20,9 @@ const QUOTE_LIMIT = 45;
 const AUTO_GAP_MS = 2_500;
 const AUTO_BUSY_GAP_MS = 8_000;
 const AUTO_MAX_ROUNDS = 40;
+/** AI 해설 기다리기: 1분 간격으로 최대 6번 (서버는 같은 날짜를 3분에 한 번, 20건 넘게 밀리면 바로 묶어 보냄) */
+const AI_RETRY_MS = 60_000;
+const AI_MAX_ROUNDS = 6;
 
 /** [DART 공시 레이더] 오늘/전일 공시 중 큰 계약·자사주·제3자 유증·기술이전·빅테크/빅파마만 */
 export function DartRadarPanel() {
@@ -75,6 +78,22 @@ export function DartRadarPanel() {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
+  // 공시를 다 훑었는데 AI 해설이 아직 없는 카드가 있으면, 잠시 뒤 조용히 다시 물어봄 (서버가 20건씩 묶어서 붙임)
+  const aiWaiting = (data?.items ?? []).some((i) => !i.ai_generated);
+  const aiRounds = useRef(0);
+  useEffect(() => {
+    aiRounds.current = 0;
+  }, [day]);
+  useEffect(() => {
+    if (!data || loading || refreshing || error || pending > 0 || busy || !aiWaiting) return;
+    if (aiRounds.current >= AI_MAX_ROUNDS) return;
+    const t = setTimeout(() => {
+      if (document.visibilityState !== "visible") return;
+      aiRounds.current += 1;
+      void refresh();
+    }, AI_RETRY_MS);
+    return () => clearTimeout(t);
+  }, [data, loading, refreshing, error, pending, busy, aiWaiting, refresh]);
   const autoRunning = pending > 0 && !error && !autoStopped;
   const continueNow = () => {
     resetAuto();

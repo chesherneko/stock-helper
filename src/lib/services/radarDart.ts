@@ -73,8 +73,12 @@ const RETAIN_DAYS = 7;
 const AI_MIN_REMAINING_MS = 12_000;
 /** AI 해설은 한 번에 최대 20건씩 묶어서 */
 const AI_BATCH = 20;
-/** 대기열을 다 훑은 뒤에만 AI 를 부르고, 같은 날짜는 10분에 한 번 (해설 없는 공시가 20건 넘게 쌓이면 바로) */
-const AI_MIN_GAP_MS = 10 * 60_000;
+/** 대기열을 다 훑은 뒤에만 AI 를 부르고, 같은 날짜는 3분에 한 번 (해설 없는 공시가 20건 넘게 쌓이면 바로) */
+const AI_MIN_GAP_MS = 3 * 60_000;
+/** 한 요청에서 AI 묶음을 최대 몇 번까지 (20건 × 2 = 40건, 남은 건 화면이 잠시 뒤 다시 물어볼 때) */
+const AI_MAX_BATCHES_PER_REQUEST = 2;
+/** AI 가 해설을 못 돌려준 횟수 (서버 메모리). 계속 실패하는 공시가 묶음 앞자리를 차지하지 않게 뒤로 미룸 */
+const aiMisses = new Map<string, number>();
 
 // ─────────────────────────────────────────────────────────────
 // 날짜 (KST, YYYYMMDD)
@@ -410,10 +414,19 @@ export async function runScan(locked: ScanRow, key: string, budget: ScanBudget, 
 // AI 묶음 해설 (대기열을 다 훑은 뒤 해설이 없는 공시를 모아 한 번에, 최대 20건)
 // ─────────────────────────────────────────────────────────────
 
-async function fillAi(rows: RadarItemRow[], budgetMs: number): Promise<{ updated: Map<string, { summary: string; impact: RadarImpact }>; notice: string | null }> {
+async function fillAi(
+  rows: RadarItemRow[],
+  budgetMs: number,
+  skip: Set<string> = new Set(),
+): Promise<{ updated: Map<string, { summary: string; impact: RadarImpact }>; tried: string[]; notice: string | null }> {
   const updated = new Map<string, { summary: string; impact: RadarImpact }>();
-  const targets = rows.filter((r) => !r.ai_summary).slice(0, AI_BATCH);
-  if (!targets.length || geminiApiKeys().length === 0 || budgetMs < 5_000) return { updated, notice: null };
+  // 해설 없는 공시 중, 이번 요청에서 아직 안 보낸 것부터 · 실패가 적은 것부터
+  const targets = rows
+    .filter((r) => !r.ai_summary && !skip.has(r.rcept_no))
+    .sort((a, b) => (aiMisses.get(a.rcept_no) ?? 0) - (aiMisses.get(b.rcept_no) ?? 0))
+    .slice(0, AI_BATCH);
+  const tried = targets.map((r) => r.rcept_no);
+  if (!targets.length || geminiApiKeys().length === 0 || budgetMs < 5_000) return { updated, tried: [], notice: null };
   try {
     const out = await explainRadarDisclosures(
       targets.map((r, i) => ({
@@ -426,15 +439,21 @@ async function fillAi(rows: RadarItemRow[], budgetMs: number): Promise<{ updated
     const saves: { rcept_no: string; ai_summary: string; ai_impact: RadarImpact }[] = [];
     targets.forEach((r, i) => {
       const hit = out.get(i + 1);
-      if (!hit) return;
+      if (!hit) {
+        aiMisses.set(r.rcept_no, (aiMisses.get(r.rcept_no) ?? 0) + 1);
+        return;
+      }
+      aiMisses.delete(r.rcept_no);
       updated.set(r.rcept_no, hit);
       saves.push({ rcept_no: r.rcept_no, ai_summary: hit.summary, ai_impact: hit.impact });
     });
     await saveItemAi(saves);
-    return { updated, notice: null };
+    return { updated, tried, notice: null };
   } catch (err) {
+    for (const r of targets) aiMisses.set(r.rcept_no, (aiMisses.get(r.rcept_no) ?? 0) + 1);
     return {
       updated,
+      tried,
       notice: err instanceof UpstreamError ? `AI 해설을 만들지 못해 기본 설명을 보여드려요. (${err.message})` : "AI 해설을 만들지 못해 기본 설명을 보여드려요.",
     };
   }
@@ -523,7 +542,7 @@ async function breakerActive(): Promise<string | null> {
 
 /**
  * AI 를 지금 부를지: 그날 공시를 다 훑었고(대기열 0), 해설 없는 공시가 있고,
- * 같은 날짜로 10분 안에 부른 적이 없거나 해설 없는 공시가 한 묶음(20건) 넘게 쌓였을 때만.
+ * 같은 날짜로 3분 안에 부른 적이 없거나 해설 없는 공시가 한 묶음(20건) 넘게 쌓였을 때만.
  * → 15건씩 이어받는 동안 매번 부르지 않고, 다 모은 뒤 한 번에 보냄.
  */
 async function aiDue(date: string, scan: ScanRow | null, rows: RadarItemRow[]): Promise<boolean> {
@@ -537,15 +556,25 @@ async function aiDue(date: string, scan: ScanRow | null, rows: RadarItemRow[]): 
 
 /** 때가 되었으면 AI 묶음 해설을 붙여 rows 를 고쳐 씀. 실패 안내 문장을 돌려줌 */
 async function maybeFillAi(date: string, scan: ScanRow | null, rows: RadarItemRow[], deadline: number): Promise<string | null> {
-  const remaining = deadline - Date.now();
-  if (remaining <= AI_MIN_REMAINING_MS || !(await aiDue(date, scan, rows))) return null;
-  const ai = await fillAi(rows, Math.min(15_000, remaining - 5_000));
+  if (deadline - Date.now() <= AI_MIN_REMAINING_MS || !(await aiDue(date, scan, rows))) return null;
   await markAiRun(date);
-  for (const r of rows) {
-    const hit = ai.updated.get(r.rcept_no);
-    if (hit) Object.assign(r, { ai_summary: hit.summary, ai_impact: hit.impact });
+  // 시간이 남는 동안 20건씩 이어서 (한 번 보낸 공시는 이번 요청에서 다시 안 보냄)
+  const sent = new Set<string>();
+  let notice: string | null = null;
+  for (let i = 0; i < AI_MAX_BATCHES_PER_REQUEST; i++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= AI_MIN_REMAINING_MS) break;
+    const ai = await fillAi(rows, Math.min(15_000, remaining - 5_000), sent);
+    if (!ai.tried.length) break;
+    ai.tried.forEach((n) => sent.add(n));
+    for (const r of rows) {
+      const hit = ai.updated.get(r.rcept_no);
+      if (hit) Object.assign(r, { ai_summary: hit.summary, ai_impact: hit.impact });
+    }
+    notice = ai.notice;
+    if (notice) break;
   }
-  return ai.notice;
+  return notice;
 }
 
 async function markAiRun(date: string): Promise<void> {
@@ -661,9 +690,11 @@ export async function syncPrevDayDart(totalBudgetMs = 4 * 60_000): Promise<strin
     if (out.scan.listed_complete && out.scan.pending_queue.length === 0) {
       // 다 훑은 뒤 해설 없는 공시를 20건씩 묶어 한 번에 (보통 1~2번)
       let rows = await listItems(date);
-      for (let i = 0; i < 3 && rows.some((r) => !r.ai_summary); i++) {
-        const ai = await fillAi(rows, 30_000);
-        if (!ai.updated.size) break;
+      const sent = new Set<string>();
+      for (let i = 0; i < 6 && rows.some((r) => !r.ai_summary && !sent.has(r.rcept_no)); i++) {
+        const ai = await fillAi(rows, 30_000, sent);
+        ai.tried.forEach((n) => sent.add(n));
+        if (ai.notice) break;
         rows = rows.map((r) => (ai.updated.has(r.rcept_no) ? { ...r, ai_summary: ai.updated.get(r.rcept_no)!.summary } : r));
       }
       await markAiRun(date);
