@@ -34,25 +34,30 @@ export function DartRadarPanel() {
 
   // 남은 공시가 있으면 [이어서 더 불러오기]를 누르지 않아도 알아서 다음 묶음을 받음.
   // 같은 개수에서 세 번 연속 줄지 않거나(차단·쉬는 중) 오류가 나면 멈추고 버튼을 보여 줌.
-  const auto = useRef({ last: -1, same: 0, rounds: 0 });
+  const auto = useRef({ last: -1, same: 0, busy: 0, rounds: 0 });
   const [autoStopped, setAutoStopped] = useState(false);
-  useEffect(() => {
-    auto.current = { last: -1, same: 0, rounds: 0 };
+  const resetAuto = () => {
+    auto.current = { last: -1, same: 0, busy: 0, rounds: 0 };
     setAutoStopped(false);
-  }, [day]);
+  };
+  useEffect(resetAuto, [day]);
   const pending = data?.pending_count ?? 0;
   const busy = data?.busy ?? false;
   useEffect(() => {
     if (!data || loading || refreshing || error || autoStopped) return;
     if (pending <= 0 && !busy) {
-      auto.current = { last: -1, same: 0, rounds: 0 };
+      auto.current = { last: -1, same: 0, busy: 0, rounds: 0 };
       return;
     }
     const a = auto.current;
-    a.same = pending === a.last ? a.same + 1 : 0;
-    a.last = pending;
+    // 다른 화면이 같은 날짜를 훑는 중(busy)이면 기다리기만 하므로 "안 줄어듦"으로 세지 않음
+    if (busy) a.busy += 1;
+    else {
+      a.same = pending === a.last ? a.same + 1 : 0;
+      a.last = pending;
+    }
     a.rounds += 1;
-    if (a.same >= 3 || a.rounds > AUTO_MAX_ROUNDS) {
+    if (a.same >= 3 || a.busy > 12 || a.rounds > AUTO_MAX_ROUNDS) {
       setAutoStopped(true);
       return;
     }
@@ -62,10 +67,17 @@ export function DartRadarPanel() {
     }, busy ? AUTO_BUSY_GAP_MS : AUTO_GAP_MS);
     return () => clearTimeout(t);
   }, [data, pending, busy, loading, refreshing, error, autoStopped, refresh]);
+  // 다른 앱을 보다가 돌아오면 멈췄던 자동 이어받기를 다시 시작
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") resetAuto();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
   const autoRunning = pending > 0 && !error && !autoStopped;
   const continueNow = () => {
-    auto.current = { last: -1, same: 0, rounds: 0 };
-    setAutoStopped(false);
+    resetAuto();
     void refresh();
   };
 
