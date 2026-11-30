@@ -79,10 +79,19 @@ export function xmlToText(xml: string): string {
   const s = xml
     .replace(/<\?xml[^>]*\?>/gi, "")
     .replace(/<!--[\s\S]*?-->/g, "")
+    // 거래소 공시(HTML 서식)의 스타일·스크립트는 글자가 아님
+    .replace(/<(style|script|head)\b[\s\S]*?<\/\1\s*>/gi, "")
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    // 원문 XML·HTML 은 태그 사이에 줄바꿈이 들어 있어 표의 칸이 줄마다 흩어짐 → 먼저 공백 하나로 모은 뒤,
+    // 표 줄(TR)·문단(P) 같은 구조 태그에서만 줄을 나눔 (예전에는 "계약금액" 과 금액이 다른 줄이 되어 못 읽었음)
+    .replace(/\s+/g, " ")
+    // 칸 안의 문단·줄바꿈은 칸을 쪼개지 않도록 공백으로
+    .replace(/<(TD|TE|TU|TH)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi, (_m, tag: string, attrs: string, inner: string) =>
+      `<${tag}${attrs}>${inner.replace(/<\/?(P|BR|DIV)\b[^>]*>/gi, " ")}</${tag}>`,
+    )
     .replace(/<\/(TD|TE|TU|TH)\s*>/gi, " | ")
     .replace(/<(BR)\s*\/?>/gi, "\n")
-    .replace(/<\/(TR|P|TITLE|TABLE|TABLE-GROUP|SECTION-\d|LIBRARY|COVER-TITLE|PGBRK)\s*>/gi, "\n")
+    .replace(/<\/(TR|P|DIV|H\d|LI|TITLE|TABLE|TABLE-GROUP|SECTION-\d|LIBRARY|COVER-TITLE|PGBRK)\s*>/gi, "\n")
     .replace(/<[^>]+>/g, "");
   return decodeEntities(s)
     .replace(/ /g, " ")
