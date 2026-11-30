@@ -193,10 +193,20 @@ function findLabeled(lines: string[], labelRe: RegExp): LabeledCell[] {
   return out;
 }
 
+/**
+ * 정정 공시는 맨 위에 "정정 전 | 정정 후" 표가 먼저 나와서, 그대로 읽으면 정정 전 값이 잡힘.
+ * 본문 표의 줄(이름 칸 뒤에 값 칸이 하나뿐)이 있으면 그 줄만 씀.
+ */
+function preferMainRows(hits: LabeledCell[]): LabeledCell[] {
+  const main = hits.filter((h) => h.rest.filter((c) => c.trim() !== "").length === 1);
+  return main.length ? main : hits;
+}
+
 /** 이름 칸 뒤 첫 숫자 칸을 원으로 환산한 값들 (외화 단위 줄은 건너뜀) */
-export function findMoneyValues(lines: string[], labelRe: RegExp): number[] {
+export function findMoneyValues(lines: string[], labelRe: RegExp, opts: { correction?: boolean } = {}): number[] {
   const out: number[] = [];
-  for (const hit of findLabeled(lines, labelRe)) {
+  const hits = findLabeled(lines, labelRe);
+  for (const hit of opts.correction ? preferMainRows(hits) : hits) {
     const mult = detectUnitMultiplier(hit.label, hit.line, lines.slice(Math.max(0, hit.index - 4), hit.index));
     if (mult === null) continue;
     for (const c of hit.rest) {
@@ -218,6 +228,17 @@ export function findNumber(lines: string[], labelRe: RegExp): number | null {
       const v = parseNumberCell(c);
       if (v !== null) return v;
     }
+  }
+  return null;
+}
+
+/** 매출액 대비(%) — 정정 공시면 본문 표(정정 후) 값을 쓰고, 말이 안 되게 큰 값(금액이 잘못 잡힘)은 버림 */
+export function findSalesRatio(lines: string[], correction = false): number | null {
+  const hits = findLabeled(lines, /매출액대비/);
+  const ok = (v: number | null): v is number => v !== null && v >= 0 && v <= 100_000;
+  for (const hit of preferMainRows(hits)) {
+    const vals = hit.rest.map(parseNumberCell).filter(ok);
+    if (vals.length) return correction ? vals[vals.length - 1] : vals[0];
   }
   return null;
 }
@@ -371,8 +392,8 @@ export function judgeDisclosure({ report_nm, stock_name, text, totalShares = nul
 
   // 1·2) 계약
   if (isContract) {
-    meta.amountKrw = maxOrNull(findMoneyValues(lines, CONTRACT_AMOUNT_RE));
-    meta.salesRatioPct = findNumber(lines, /매출액대비/);
+    meta.amountKrw = maxOrNull(findMoneyValues(lines, CONTRACT_AMOUNT_RE, { correction: meta.correction }));
+    meta.salesRatioPct = findSalesRatio(lines, meta.correction);
     meta.counterparty = findText(lines, /^(\d+\.)?(계약상대방?|거래상대방?)/);
     if (meta.amountKrw !== null && meta.amountKrw >= TRILLION_KRW) tags.add("TRILLION_CONTRACT");
     if (
@@ -397,7 +418,7 @@ export function judgeDisclosure({ report_nm, stock_name, text, totalShares = nul
 
   // 4) 자사주 취득·신탁·소각
   if (buybackType) {
-    meta.amountKrw = maxOrNull(findMoneyValues(lines, BUYBACK_AMOUNT_RE));
+    meta.amountKrw = maxOrNull(findMoneyValues(lines, BUYBACK_AMOUNT_RE, { correction: meta.correction }));
     const shares =
       buybackType === "CANCEL"
         ? findNumber(lines, /소각할주식의(종류와)?수|소각할주식수|소각주식수/)

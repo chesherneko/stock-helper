@@ -287,6 +287,31 @@ describe("실제 원문처럼 태그 사이에 줄바꿈이 있는 서식", () =
     expect(r.tags).toContain("SUPPLY_CONTRACT");
   });
 
+  it("정정 공시는 맨 위 정정 전·후 표가 아니라 본문(정정 후) 값을 씀 (리메드·CNT85 실제 형태)", () => {
+    const remed = [
+      "2. 계약내역 매출액 대비(%) | 8.34 | 21.8",
+      "2. 계약내역 계약금액 총액(원) | 3,638,508,000 | 4,043,885,250",
+      "확정 계약금액 | 4,043,885,250",
+      "계약금액 총액(원) | 4,043,885,250",
+      "최근 매출액(원) | 18,550,238,032",
+      "매출액 대비(%) | 21.8",
+    ].join("\n");
+    const a = judgeDisclosure({ report_nm: "[기재정정]단일판매ㆍ공급계약체결(자율공시)", stock_name: "리메드", text: remed });
+    expect(a.meta.salesRatioPct).toBe(21.8);
+    expect(a.meta.amountKrw).toBe(4_043_885_250);
+    expect(a.tags).toContain("SUPPLY_CONTRACT");
+
+    const cnt = [
+      "2.계약내역 - 확정 계약금액 - 계약금액 총액(원) - 매출액 대비(%) | 7,466,130,137 7,466,130,137 14.88 | 6,900,722,350 6,900,722,350 13.75",
+      "확정 계약금액 | 6,900,722,350",
+      "계약금액 총액(원) | 6,900,722,350",
+      "매출액 대비(%) | 13.75",
+    ].join("\n");
+    const b = judgeDisclosure({ report_nm: "[기재정정]단일판매ㆍ공급계약체결", stock_name: "CNT85", text: cnt });
+    expect(b.meta.salesRatioPct).toBe(13.75);
+    expect(b.meta.amountKrw).toBe(6_900_722_350);
+  });
+
   it("주요사항 XML 서식(TD·TE 사이 줄바꿈, 칸 안 P)에서 자사주 금액을 읽음", () => {
     const xml = `<?xml version="1.0" encoding="utf-8"?>
 <DOCUMENT><BODY><TABLE><TBODY>

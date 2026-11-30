@@ -271,7 +271,7 @@ export async function judgeWithShares(limiter: DartRateLimiter, key: string, cor
 // ─────────────────────────────────────────────────────────────
 
 /** 2: 원문 줄바꿈 때문에 금액·비율을 못 읽던 문제 수정, 자사주 비율에 정기보고서 주식 총수 사용 */
-export const RADAR_RULES_VERSION = 2;
+export const RADAR_RULES_VERSION = 3;
 
 async function rulesVersionOf(date: string): Promise<number | null> {
   const v = (await getMeta("radar_rules"))?.value?.[date];
