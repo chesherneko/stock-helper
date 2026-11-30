@@ -386,10 +386,21 @@ async function buildResponse(day: RadarDay, scan: ScanRow | null, date: string, 
   };
 }
 
+/**
+ * 그날 목록을 그날이 끝나기 전에만 훑었는지 (KST 자정 전).
+ * 전일 공시는 "오늘" 화면에서 이미 훑은 같은 날짜 기록을 그대로 이어 쓰므로,
+ * 하루가 끝난 뒤 한 번만 커서 뒤(늦은 오후·저녁 공시)를 더 훑으면 됩니다.
+ */
+export function listedBeforeDayEnd(scan: ScanRow): boolean {
+  const d = scan.target_date;
+  const dayEnd = Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8) + 1) - 9 * 3_600_000;
+  return new Date(scan.updated_at).getTime() < dayEnd;
+}
+
 /** 이번 요청에서 DART 를 불러야 하는지 */
 function needsScan(day: RadarDay, scan: ScanRow | null, now = Date.now()): boolean {
   if (!scan || !scan.listed_complete || scan.pending_queue.length > 0) return true;
-  if (day === "prev") return false;
+  if (day === "prev") return listedBeforeDayEnd(scan);
   return now - new Date(scan.updated_at).getTime() >= TODAY_COOLDOWN_MS;
 }
 
@@ -445,7 +456,9 @@ export async function getDartRadar(day: RadarDay, opts: { now?: Date } = {}): Pr
       notices.push("다른 화면에서 공시를 불러오는 중이에요. 잠시 뒤 새로고침하면 함께 보여요.");
       return buildResponse(day, scan, date, await listItems(date), true, notices);
     }
-    const relist = !locked.listed_complete || (day === "today" && Date.now() - new Date(locked.updated_at).getTime() >= TODAY_COOLDOWN_MS);
+    const relist =
+      !locked.listed_complete ||
+      (day === "today" ? Date.now() - new Date(locked.updated_at).getTime() >= TODAY_COOLDOWN_MS : listedBeforeDayEnd(locked));
     const out = await runScan(locked, key, { maxDocs: DOCS_PER_REQUEST, docBudgetMs: DOC_BUDGET_MS, deadline, relist });
     scan = out.scan;
     newItems = out.newItems;
@@ -497,7 +510,7 @@ export async function syncPrevDayDart(totalBudgetMs = 4 * 60_000): Promise<strin
       maxDocs: 40,
       docBudgetMs: 45_000,
       deadline: Math.min(end, Date.now() + 55_000),
-      relist: !locked.listed_complete,
+      relist: !locked.listed_complete || listedBeforeDayEnd(locked),
     });
     rounds++;
     matched += out.newItems.length;
