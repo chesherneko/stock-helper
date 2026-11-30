@@ -212,7 +212,7 @@ curl.exe -H "x-admin-secret: 내비밀값" https://내도메인/api/health/keys
 ## 공시·테마 레이더 (4번째 메인 탭)
 
 `SPEC_RADAR.md` 기준. DART 공시 레이더(칩: 3년 고성장주 · 조 단위 계약 등) · 키워드 뉴스.
-3년 고성장주는 월 배치로 고른 회사들의 최근 30일 눈여겨볼 공시를 레이더 카드와 같은 형식으로 보여 줘요.
+[3년 고성장주] 칩은 오늘/전일 레이더 공시 가운데 월 배치로 고른 고성장주의 공시만 골라 보여 줘요 (추가 DART 호출 없음).
 
 1. Supabase SQL Editor 에서 `supabase/migrations/005_radar.sql` 실행
 2. GitHub Secrets 에 `OPENDART_API_KEY` 가 있는지 확인 (아침 브리핑 워크플로가 전일 공시 스캔에도 씀)

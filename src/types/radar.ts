@@ -139,16 +139,3 @@ export interface HighGrowthResponse {
   notices: string[];
   source: DataSource;
 }
-
-/** DART 공시 레이더 [3년 고성장주] 칩: 고성장주들의 최근 30일 눈여겨볼 공시 (레이더 카드와 같은 형식) */
-export interface GrowthDisclosuresResponse {
-  /** 최근 며칠 공시인지 */
-  days: number;
-  items: RadarDartItem[];
-  /** 3년 고성장주 종목코드 (오늘·전일 카드에 고성장주 표시용) */
-  codes: string[];
-  synced_at: string | null;
-  busy: boolean;
-  notices: string[];
-  source: DataSource;
-}

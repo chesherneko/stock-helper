@@ -198,20 +198,6 @@ export async function listItems(date: string, sb: SupabaseClient | null = getSup
   return (data ?? []) as RadarItemRow[];
 }
 
-/** 접수번호 여러 개 → 레이더가 원문까지 확인한 공시 (고성장주 최근 공시에 겹쳐 보여 주기용) */
-export async function listItemsByRceptNos(rceptNos: string[], sb: SupabaseClient | null = getSupabaseServer()): Promise<RadarItemRow[]> {
-  const uniq = [...new Set(rceptNos)];
-  if (!uniq.length) return [];
-  if (!sb) return uniq.map((n) => mem("dart_radar_items").get(n) as unknown as RadarItemRow | undefined).filter((r): r is RadarItemRow => !!r);
-  const out: RadarItemRow[] = [];
-  for (let i = 0; i < uniq.length; i += 200) {
-    const { data, error } = await sb.from("dart_radar_items").select("*").in("rcept_no", uniq.slice(i, i + 200));
-    warn("레이더 공시 접수번호 조회", error);
-    out.push(...((data ?? []) as RadarItemRow[]));
-  }
-  return out;
-}
-
 export async function upsertItems(rows: RadarItemRow[], sb: SupabaseClient | null = getSupabaseServer()): Promise<void> {
   if (!rows.length) return;
   if (!sb) {
