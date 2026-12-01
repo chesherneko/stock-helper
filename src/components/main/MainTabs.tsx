@@ -48,7 +48,7 @@ export function MainTabs() {
                 icon={<Star className={ic} aria-hidden />}
                 short="관심종목"
                 long="내 관심종목"
-                extra={<span className="rounded-md bg-surface-3 px-1.5 text-sm tabular-nums">{watchlist.length}</span>}
+                extra={<span className="rounded-md px-1.5 text-sm tabular-nums ring-1 ring-current/40">{watchlist.length}</span>}
               />
             ),
           },

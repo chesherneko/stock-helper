@@ -21,7 +21,7 @@ interface Props<K extends string> {
   layout?: "scroll" | "grid";
 }
 
-/** 접근성 탭 바: 좌우 화살표로 이동, 각 탭 최소 48px */
+/** 접근성 탭 바: 좌우 화살표로 이동, 각 탭 최소 48px. 탭마다 칸을 나누고, 고른 탭은 진하게 채움 */
 export function Tabs<K extends string>({ items, value, onChange, ariaLabel, idPrefix, layout = "scroll" }: Props<K>) {
   const auto = useId();
   const prefix = idPrefix ?? auto;
@@ -43,7 +43,7 @@ export function Tabs<K extends string>({ items, value, onChange, ariaLabel, idPr
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`gap-1 rounded-2xl bg-surface-2 p-1 ${layout === "grid" ? "grid grid-cols-2 @xl:flex" : "flex overflow-x-auto"}`}
+      className={`gap-1.5 rounded-2xl bg-surface-2 p-1.5 ${layout === "grid" ? "grid grid-cols-2 @xl:flex" : "flex overflow-x-auto"}`}
     >
       {items.map((t, i) => {
         const active = t.key === value;
@@ -67,9 +67,10 @@ export function Tabs<K extends string>({ items, value, onChange, ariaLabel, idPr
               // 2칸 격자에서 개수가 홀수면 마지막 탭은 한 줄을 다 씀
               layout === "grid" && items.length % 2 === 1 && i === items.length - 1 ? "col-span-2 @xl:col-span-1" : ""
             } ${
+              // 탭이 많아도 한눈에 나뉘어 보이도록: 고른 탭은 진한 색으로 채우고, 나머지는 테두리 있는 칸으로
               active
-                ? "bg-surface text-ink shadow-card dark:bg-surface-3"
-                : "text-muted hover:text-ink"
+                ? "bg-primary font-bold text-on-primary shadow-card"
+                : "border border-line bg-surface text-muted hover:border-muted/50 hover:text-ink"
             }`}
           >
             {t.label}

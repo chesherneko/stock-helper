@@ -85,7 +85,7 @@ const close = useCallback(() => setReading(null), []);
 | --- | --- | --- |
 | `ChipGroup` | 하나만 고르는 동그란 칩 줄. `layout="sticky"`(상세 탭 맨 위, 줄바꿈·고정) / `layout="scroll"`(목록 필터, 좁으면 가로 스크롤) | 종목 정보 퀵바, 뉴스·공시 항목, 레이더 공시 종류·키워드 |
 | `Segmented` | 2~3개 중 하나 고르는 토글 | 시장 필터, 오늘/전일 공시, 차트 기간, 실적 연간·분기 |
-| `Tabs` | 큰 탭(아이콘 + 이름). `layout="grid"` 에서 개수가 홀수면 좁은 화면의 마지막 탭이 한 줄을 다 씀 | 메인 탭, 상세 탭 |
+| `Tabs` | 큰 탭(아이콘 + 이름). 탭마다 테두리 칸으로 나누고 고른 탭은 진하게 채움. `layout="grid"` 에서 개수가 홀수면 좁은 화면의 마지막 탭이 한 줄을 다 씀 | 메인 탭, 상세 탭 |
 | `RefreshButton` | [새로고침] 버튼(도는 아이콘). `busyLabel` 로 도는 중 문구 지정 | `RefreshRow`, `SyncBar`, `MarketRefresh` |
 | `CloseButton` | 팝업·시트·서랍 오른쪽 위 [X] (48px) | 상세 패널, 기사 시트, 차트 도움말 |
 | `ErrorBox` | 오류 문구 + [다시 시도] | 거의 모든 데이터 화면 |
