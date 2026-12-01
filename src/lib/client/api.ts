@@ -16,6 +16,7 @@ import type {
   RadarDartResponse,
   RadarDay,
   RadarNewsResponse,
+  ReleaseNotesResponse,
   SearchResponse,
   StockIssueResponse,
   StockOverviewResponse,
@@ -136,4 +137,6 @@ export const api = {
       signal,
       pinHash: storedPin(),
     }),
+  /** [새 기능 공지] 최근 7일 공지 (본 것 거르기는 화면에서) */
+  getNotices: (signal?: AbortSignal) => request<ReleaseNotesResponse>("/api/notices", { signal }),
 };

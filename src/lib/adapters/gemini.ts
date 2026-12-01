@@ -1173,3 +1173,97 @@ export async function explainSurgeReasons(
     budgetMs,
   );
 }
+
+// ─────────────────────────────────────────────────────────────
+// ⑧ [새 기능 공지] 전날 합쳐진 변경 → 사용자용 짧은 공지 (종류 나누기는 코드, Gemini 는 문장만)
+// ─────────────────────────────────────────────────────────────
+
+export interface ReleaseNotesInput {
+  features: { scope: string | null; summary: string; body: string }[];
+  fixes: { scope: string | null; summary: string }[];
+}
+
+export interface ReleaseNotesText {
+  features: { title: string; text: string }[];
+  fixes: string[];
+}
+
+const RELEASE_FIX_MAX = 5;
+
+const RELEASE_SCHEMA: Schema = {
+  type: "OBJECT",
+  properties: {
+    features: {
+      type: "ARRAY",
+      minItems: 1,
+      description: "새 기능 목록. 같은 기능을 이어서 손본 변경은 하나로 합친다",
+      items: {
+        type: "OBJECT",
+        properties: {
+          title: { type: "STRING", description: "기능 이름, 20자 이내 (예: 급등 장대양봉 탭)" },
+          text: { type: "STRING", description: "어디서 무엇을 할 수 있게 됐는지 1~2문장, 90자 이내" },
+        },
+        required: ["title", "text"],
+        propertyOrdering: ["title", "text"],
+      },
+    },
+    fixes: {
+      type: "ARRAY",
+      maxItems: RELEASE_FIX_MAX,
+      description: "자잘한 수정. 비슷한 것은 합쳐 최대 5줄, 각 60자 이내. 입력에 수정이 없으면 빈 배열",
+      items: { type: "STRING" },
+    },
+  },
+  required: ["features", "fixes"],
+  propertyOrdering: ["features", "fixes"],
+};
+
+const RELEASE_SYSTEM = [
+  "너는 주식 도우미 웹앱의 '새로 추가된 기능' 공지를 쓰는 도우미다. 읽는 사람은 개발자가 아닌 앱 사용자다.",
+  "입력은 개발 기록(커밋 제목·설명)이다. 사용자가 화면에서 알아챌 수 있는 변화만, 아주 짧게 쓴다. 너무 자세히 쓰지 않는다.",
+  "같은 기능을 여러 번 이어서 손본 기록은 하나의 기능으로 합친다. 기능이 화면 어디(탭·버튼 이름)에 있는지 알 수 있으면 함께 말한다.",
+  "코드·파일·라이브러리·모델 이름, PR 번호, 영어 개발 용어(refactor, API 등)는 쓰지 않는다.",
+  "입력에 없는 기능·숫자를 지어내지 않는다. 주가 예측이나 매수·매도 권유를 하지 않는다.",
+  "읽는 사람을 나이나 호칭(어르신 등)으로 부르지 않고, 쉬운 존댓말(~해요)로 쓴다.",
+].join("\n");
+
+function changeLine(c: { scope: string | null; summary: string }): string {
+  return c.scope ? `[${c.scope}] ${c.summary}` : c.summary;
+}
+
+export async function summarizeReleaseNotes(input: ReleaseNotesInput): Promise<ReleaseNotesText> {
+  const featureLines = input.features.map((f, i) => `${i + 1}. ${changeLine(f)}${f.body ? `\n   설명: ${f.body}` : ""}`);
+  const fixLines = input.fixes.map((f) => `- ${changeLine(f)}`);
+  const prompt = [
+    "## 새 기능 기록",
+    featureLines.join("\n"),
+    "",
+    "## 수정 기록",
+    fixLines.length ? fixLines.join("\n") : "(없음)",
+    "",
+    "위 기록으로 공지 JSON 을 써 주세요.",
+  ].join("\n");
+  const facts = [...featureLines, ...fixLines];
+
+  return generateJson(
+    RELEASE_SYSTEM,
+    prompt,
+    RELEASE_SCHEMA,
+    (raw) => {
+      if (!isObj(raw) || !Array.isArray(raw.features) || !Array.isArray(raw.fixes)) throw new SchemaError("features/fixes");
+      const features = raw.features
+        .filter(isObj)
+        .map((f) => ({ title: str(f.title, 24), text: str(f.text, 110) }))
+        .filter((f): f is { title: string; text: string } => f.title !== null && f.text !== null);
+      if (features.length < 1 || features.length > input.features.length) throw new SchemaError("features 개수");
+      const fixes = input.fixes.length
+        ? raw.fixes.map((l) => str(l, 80)).filter((l): l is string => l !== null).slice(0, RELEASE_FIX_MAX)
+        : [];
+      if (input.fixes.length && !fixes.length) throw new SchemaError("fixes 비어 있음");
+      const lines = [...features.flatMap((f) => [f.title, f.text]), ...fixes];
+      if (!numbersAreGrounded(lines, facts)) throw new SchemaError("기록에 없는 숫자");
+      return { features, fixes };
+    },
+    true,
+  );
+}

@@ -33,7 +33,7 @@
 src/
 ├── app/                    page, layout, api/* (라우트는 서비스 호출만)
 ├── components/
-│   ├── layout/             AppProvider(전역 상태), ResponsiveShell, TopBriefingBar, SearchBox, PinModal, FeedbackModal
+│   ├── layout/             AppProvider(전역 상태), ResponsiveShell, TopBriefingBar, SearchBox, PinModal, FeedbackModal, WhatsNewModal(새 기능 공지)
 │   ├── main/               메인 탭: MainTabs, WatchlistView, MarketHeatmap, LeadingStocksView, SurgeView(급등 장대양봉), MarketCommon
 │   │   └── radar/          [공시·테마 레이더]: RadarView, DartRadarPanel, KeywordNewsPanel, radarCommon
 │   ├── detail/             종목 상세: DetailPanel(PC)·DetailDrawer(모바일), IssueTab, ChartTab, ChartHelpModal, HelpGuide, WatchNotesBar
@@ -52,6 +52,7 @@ src/
 │   ├── services/           API 라우트 뒤의 조립 로직
 │   ├── repo/               DB·캐시 저장소
 │   ├── briefing/           아침 브리핑 (지수, 시간외, 뉴스, 문장 조립)
+│   ├── releaseNotes/       새 기능 공지: git 기록 → 새 기능·자잘한 수정 나누기 (순수 함수)
 │   ├── news/               기사 본문 추출(reader)·요약(articleSummary)
 │   ├── net/                safeFetch(SSRF 방어), rateLimit, timing
 │   ├── supabase/           서버용 Supabase 클라이언트
@@ -141,6 +142,7 @@ const close = useCallback(() => setReading(null), []);
 | `analysis/surgeCandle.ts` | [급등 장대양봉] 전 거래일 10% 이상 상승 + 장대양봉(`candlePatterns.isLongBull` 재사용) 판정, AI 에 줄 사실 문장 |
 | `analysis/surgeNews.ts` | [급등 장대양봉] "왜 올랐나"에 쓸 기사 고르기: 시점(급등 당일 장중·마감 뒤 등)·주가 기사·전망/추측·다른 회사 중심 표시를 붙이고 점수순으로 정렬 |
 | `services/surge.ts` | 급등 장대양봉 후보 고르기(상승률 순위 → 장 시작 전엔 전 종목, 장중엔 거래 상위·관심종목) + 찾은 종목 전부를 Gemini 1회로 "왜 올랐나" 종목별 정리(화면은 각 종목 줄 아래에 표시). 목록·정리 모두 그날 처음 한 번만 만들고 `radar_meta`(surge_list·surge_reasons)에 저장해 하루 종일 재사용. 기사·공시는 `stockIssue.collectSources` 를 함께 씀 |
+| `releaseNotes/commits.ts` | [새 기능 공지] git 기록 읽기, `feat`→새 기능·`fix`/`perf`→자잘한 수정·나머지 뺌, 모으는 기간(지난 공지 끝 ~ 오늘 08:00 KST), Gemini 없을 때 기본 정리, 저장 형식 검사. 매일 `scripts/generate-release-notes.ts` 가 쓰고 화면은 `layout/WhatsNewModal` 이 그날 처음 한 번 띄움 |
 | `stockCode.ts` | `STOCK_CODE_RE`, `normalizeStockCode` |
 | `types/stock.ts` | `marketLabel`(코스피/코스닥), `toStockItem`(시세 항목 → `selectStock` 용 4필드) |
 | `repo/cache.ts` | Supabase 캐시 테이블 읽기·쓰기 (`readCache`/`writeCache`, 인메모리 폴백) |
