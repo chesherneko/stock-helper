@@ -147,7 +147,8 @@ export function SurgeView() {
           )}
           {res && res.reasons.length > 0 && (
             <p className="text-sm text-muted">
-              오른 이유는 AI가 기사·공시 제목만 보고 정리했고, 제목에 없는 숫자는 지웠어요. 예측이나 매매 추천이 아니에요.
+              오른 이유는 AI가 급등한 날 나온 주가 기사·공시 제목을 먼저 보고 정리했고, 자료에 없는 숫자는 지웠어요. 전망·추측
+              기사로만 짐작한 이유에는 &lsquo;추정&rsquo;을 붙였어요. 예측이나 매매 추천이 아니에요.
             </p>
           )}
         </>
@@ -174,6 +175,7 @@ function ReasonBlock({ reason, ai, pending }: { reason: SurgeReason | null; ai: 
         <Sparkles className="size-4 shrink-0 text-muted" aria-hidden />
         <span className={unclear ? "text-muted" : ""}>{reason.theme}</span>
         <SourceTag ai={ai && reason.ai_generated !== false} />
+        {!unclear && reason.confidence === "LOW" && <MiniTag>추정</MiniTag>}
       </p>
       <p className={`mt-1 text-base leading-relaxed break-keep ${unclear ? "text-muted" : ""}`}>{reason.reason}</p>
       {reason.sources.length > 0 && (
