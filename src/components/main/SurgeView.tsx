@@ -173,7 +173,7 @@ function ReasonBlock({ reason, ai, pending }: { reason: SurgeReason | null; ai: 
       <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
         <Sparkles className="size-4 shrink-0 text-muted" aria-hidden />
         <span className={unclear ? "text-muted" : ""}>{reason.theme}</span>
-        <SourceTag ai={ai} />
+        <SourceTag ai={ai && reason.ai_generated !== false} />
       </p>
       <p className={`mt-1 text-base leading-relaxed break-keep ${unclear ? "text-muted" : ""}`}>{reason.reason}</p>
       {reason.sources.length > 0 && (
