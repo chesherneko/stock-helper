@@ -59,6 +59,8 @@ export interface SurgeReason {
   /** NEWS·DISCLOSURE: 자료에 근거 / UNCLEAR: 자료로 확인 안 됨 */
   basis: "NEWS" | "DISCLOSURE" | "UNCLEAR";
   sources: SurgeSourceLink[];
+  /** false: AI 정리가 안 돼 기사·공시 제목을 그대로 보여 줌 (여러 묶음 중 일부만 실패했을 때 구분용) */
+  ai_generated?: false;
 }
 
 /** GET /api/surge/reasons */

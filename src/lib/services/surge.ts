@@ -45,7 +45,8 @@ const PARTIAL_TRADING = 60;
 const MAX_EXTRA = 40;
 const META_LIST = "surge_list";
 const META_REASONS = "surge_reasons";
-const MAX_AI_STOCKS = 25;
+/** AI 에게 한 번에 묻는 종목 수. 더 많으면 여러 묶음으로 나눠 동시에 물어봄 */
+const AI_BATCH = 25;
 const NEWS_PER_STOCK = 5;
 const DART_PER_STOCK = 4;
 const SOURCE_LINKS = 2;
@@ -341,7 +342,7 @@ function kstMonthDay(iso: string): string {
 
 /** AI 없이: 가장 많이 보도된 기사 또는 최근 공시 제목을 그대로 */
 function fallbackReason(m: StockMaterial): SurgeReason {
-  const base = { stock_code: m.item.stock_code, stock_name: m.item.stock_name, change_pct: m.item.change_pct };
+  const base = { stock_code: m.item.stock_code, stock_name: m.item.stock_name, change_pct: m.item.change_pct, ai_generated: false as const };
   if (m.news.length) {
     const n = m.news[0];
     return { ...base, theme: "관련 기사", reason: n.title, basis: "NEWS", sources: [{ title: n.title, url: n.url, press: n.press }] };
@@ -366,7 +367,7 @@ async function sourceLinks(m: StockMaterial, newsRefs: number[], dartRefs: numbe
 export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReasonsResponse> {
   const list = await getSurgeList(extraCodes);
   const now = new Date().toISOString();
-  const targets = list.items.slice(0, MAX_AI_STOCKS);
+  const targets = list.items;
   const empty = (notice: string): SurgeReasonsResponse => ({
     ok: true,
     ai_generated: false,
@@ -394,7 +395,6 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
   }
 
   const materials = await mapLimit(targets, 5, gatherMaterial);
-  const extraNote = list.items.length > targets.length ? ` 등락률이 큰 ${targets.length}종목까지만 물어봤어요.` : "";
 
   const input: SurgeExplainInput[] = materials.map((m, i) => ({
     index: i + 1,
@@ -404,17 +404,23 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
     disclosures: m.disclosures.map((d, j) => ({ n: j + 1, title: d.report_nm, date: d.rcept_dt.slice(5) })),
   }));
 
-  let ai: Map<number, SurgeExplainItem> | null = null;
+  // 종목이 많으면 AI_BATCH 개씩 나눠 동시에 물어봄 (번호는 전체 기준이라 그대로 합칠 수 있음)
+  const batches: SurgeExplainInput[][] = [];
+  for (let i = 0; i < input.length; i += AI_BATCH) batches.push(input.slice(i, i + AI_BATCH));
+  const settled = await Promise.allSettled(batches.map((b) => explainSurgeReasons(list.base_date ?? "전 거래일", b)));
+  const firstErr = settled.find((r): r is PromiseRejectedResult => r.status === "rejected")?.reason;
+  const done = settled.filter((r): r is PromiseFulfilledResult<Map<number, SurgeExplainItem>> => r.status === "fulfilled");
+  const ai: Map<number, SurgeExplainItem> | null = done.length ? new Map(done.flatMap((r) => [...r.value])) : null;
+  const complete = done.length === batches.length;
   let notice: string | null = null;
   let retry = false;
-  try {
-    ai = await explainSurgeReasons(list.base_date ?? "전 거래일", input);
-  } catch (err) {
-    notice =
-      err instanceof UpstreamError && err.kind === "missing_key"
+  if (firstErr !== undefined) {
+    notice = !ai
+      ? firstErr instanceof UpstreamError && firstErr.kind === "missing_key"
         ? "Gemini 키(GEMINI_API_KEY)가 없어 AI 정리 대신 관련 기사·공시 제목을 모아 드려요."
-        : `${noticeOf(err, "gemini")} 우선 관련 기사·공시 제목을 모아 드려요.`;
-    retry = isRetryableAi(err);
+        : `${noticeOf(firstErr, "gemini")} 우선 관련 기사·공시 제목을 모아 드려요.`
+      : "일부 종목은 AI 정리가 안 돼 관련 기사·공시 제목을 모아 드려요.";
+    retry = isRetryableAi(firstErr);
   }
 
   const reasons: SurgeReason[] = await Promise.all(
@@ -434,7 +440,7 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
   );
 
   const failedSources = materials.filter((m) => m.failed).length;
-  const notes = [notice, failedSources ? `${failedSources}개 종목은 기사·공시를 받지 못했어요.` : null, extraNote.trim() || null].filter(
+  const notes = [notice, failedSources ? `${failedSources}개 종목은 기사·공시를 받지 못했어요.` : null].filter(
     (n): n is string => !!n,
   );
   const body: SurgeReasonsResponse = {
@@ -447,8 +453,8 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
     generated_at: now,
     cached: false,
   };
-  // AI 가 성공한 정리만 저장 (실패하면 다음에 다시 물어봄). 관심종목이 달라 묶음이 여러 개여도 그날 것만 남김
-  if (ai) {
+  // AI 가 모든 묶음에 성공한 정리만 저장 (하나라도 실패하면 다음에 다시 물어봄). 관심종목이 달라 묶음이 여러 개여도 그날 것만 남김
+  if (ai && complete) {
     aiStore.set(key, { today, body });
     while (aiStore.size > 20) aiStore.delete(aiStore.keys().next().value!);
     const entries = { ...(stored?.today === today ? (stored.entries ?? {}) : {}), [key]: body };
