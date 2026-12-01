@@ -19,6 +19,8 @@ import type {
   SearchResponse,
   StockIssueResponse,
   StockOverviewResponse,
+  SurgeReasonsResponse,
+  SurgeResponse,
   WatchlistPatchBody,
   WatchlistResponse,
 } from "@/types";
@@ -126,4 +128,12 @@ export const api = {
   getRadarNews: (force = false, signal?: AbortSignal) =>
     request<RadarNewsResponse>(`/api/radar/news${force ? "?force=true" : ""}`, { signal }),
   getRadarGrowth: (signal?: AbortSignal) => request<HighGrowthResponse>("/api/radar/growth", { signal }),
+  /** [급등 장대양봉] codes: 함께 확인할 관심종목 */
+  getSurge: (codes: string[], signal?: AbortSignal) =>
+    request<SurgeResponse>(`/api/surge?codes=${codes.map(encodeURIComponent).join(",")}`, { signal }),
+  getSurgeReasons: (codes: string[], signal?: AbortSignal) =>
+    request<SurgeReasonsResponse>(`/api/surge/reasons?codes=${codes.map(encodeURIComponent).join(",")}`, {
+      signal,
+      pinHash: storedPin(),
+    }),
 };

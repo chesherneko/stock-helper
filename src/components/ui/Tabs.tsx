@@ -16,7 +16,7 @@ interface Props<K extends string> {
   idPrefix?: string;
   /**
    * "scroll"(기본): 한 줄, 넘치면 가로 스크롤
-   * "grid": 좁은 칸(부모 @container 36rem 미만)에서는 2×2 칸, 넓으면 한 줄
+   * "grid": 좁은 칸(부모 @container 36rem 미만)에서는 2칸씩 (홀수면 마지막 탭이 한 줄 차지), 넓으면 한 줄
    */
   layout?: "scroll" | "grid";
 }
@@ -63,6 +63,9 @@ export function Tabs<K extends string>({ items, value, onChange, ariaLabel, idPr
             onKeyDown={(e) => onKeyDown(e, i)}
             className={`flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl px-3 text-base font-semibold transition-all ${
               layout === "grid" ? "text-center leading-tight break-keep @xl:whitespace-nowrap" : "whitespace-nowrap"
+            } ${
+              // 2칸 격자에서 개수가 홀수면 마지막 탭은 한 줄을 다 씀
+              layout === "grid" && items.length % 2 === 1 && i === items.length - 1 ? "col-span-2 @xl:col-span-1" : ""
             } ${
               active
                 ? "bg-surface text-ink shadow-card dark:bg-surface-3"

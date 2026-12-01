@@ -133,7 +133,11 @@ const gs = globalThis as unknown as {
 const sourcesStore = (gs.__issueSources ??= new Map());
 const sourcesInflight = (gs.__issueSourcesInflight ??= new Map());
 
-async function collectSources(code: string, names: string[], corpCode: string | null, force: boolean): Promise<Sources> {
+/**
+ * 뉴스(구글, 최근 7일) + 공시(DART, 최근 7일) 원자료.
+ * [급등 장대양봉] AI 이유 정리도 같은 보관함을 써서, 같은 종목 이슈 탭과 외부 호출을 나눠 씁니다.
+ */
+export async function collectSources(code: string, names: string[], corpCode: string | null, force: boolean): Promise<Sources> {
   const key = `${code}:${corpCode ?? ""}`;
   const hit = sourcesStore.get(key);
   if (!force && hit && Date.now() - hit.at < SOURCES_TTL_MS) return hit.value;

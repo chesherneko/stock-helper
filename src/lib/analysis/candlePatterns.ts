@@ -19,7 +19,7 @@ export const PATTERN_LABEL: Record<CandlePattern, string> = {
 
 export const LONG_BULL_BODY = 0.05;
 export const LONG_BULL_VOLUME = 1.5;
-const VOLUME_AVG_DAYS = 20;
+export const VOLUME_AVG_DAYS = 20;
 
 export interface PatternHit {
   time: string;
@@ -27,7 +27,8 @@ export interface PatternHit {
   bars_ago: number;
 }
 
-function avgVolume(bars: OhlcvBar[], end: number, days: number): number | null {
+/** bars[end] 직전 days 일 평균 거래량 (자료가 모자라면 null) */
+export function avgVolume(bars: OhlcvBar[], end: number, days: number): number | null {
   const start = end - days;
   if (start < 0) return null;
   let sum = 0;
