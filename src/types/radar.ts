@@ -85,7 +85,17 @@ export interface RadarDartResponse {
 }
 
 /** 키워드 뉴스 그룹 (SPEC_RADAR 1.2) */
-export const NEWS_KEYWORDS = ["LEE_JM", "TRUMP", "JENSEN_HUANG", "GLOBAL_DEAL"] as const;
+export const NEWS_KEYWORDS = [
+  "LEE_JM",
+  "TRUMP",
+  "JENSEN_HUANG",
+  "GLOBAL_DEAL",
+  "EXCLUSIVE",
+  "DATA_CENTER",
+  "MEGA_CONTRACT",
+  "TECH_TRANSFER",
+  "OBESITY",
+] as const;
 export type NewsKeyword = (typeof NEWS_KEYWORDS)[number];
 
 export const NEWS_KEYWORD_LABEL: Record<NewsKeyword, string> = {
@@ -93,6 +103,11 @@ export const NEWS_KEYWORD_LABEL: Record<NewsKeyword, string> = {
   TRUMP: "트럼프",
   JENSEN_HUANG: "젠슨황",
   GLOBAL_DEAL: "애플·아마존·빅파마",
+  EXCLUSIVE: "단독",
+  DATA_CENTER: "데이터센터",
+  MEGA_CONTRACT: "조단위 계약",
+  TECH_TRANSFER: "기술이전",
+  OBESITY: "비만",
 };
 
 export interface RadarNewsItem {
@@ -104,6 +119,8 @@ export interface RadarNewsItem {
   published_at: string;
   /** 같은 내용을 보도한 매체 수 */
   cluster_count: number;
+  /** 제목이 [단독] 머리말로 시작 (공시로 확인되기 전 보도일 수 있음) */
+  exclusive: boolean;
   stocks: StockSearchItem[];
   /** 1줄 증시 영향 요약 (AI). 없으면 null */
   summary: string | null;

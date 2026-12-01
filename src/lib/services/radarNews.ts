@@ -6,7 +6,7 @@ import { geminiApiKeys } from "@/lib/adapters/env";
 import { summarizeKeywordNews } from "@/lib/adapters/gemini";
 import { searchNewsQuery, type NewsItem } from "@/lib/adapters/googleNews";
 import { UpstreamError } from "@/lib/adapters/upstream";
-import { KEYWORD_QUERIES, buildStockMatcher, clusterKeywordNews, codeNewsSummary } from "@/lib/analysis/keywordNews";
+import { KEYWORD_QUERIES, buildStockMatcher, clusterKeywordNews, codeNewsSummary, isExclusiveTitle } from "@/lib/analysis/keywordNews";
 import { aliasEntries } from "@/lib/analysis/stockAliases";
 import { type NewsRow, getMeta, listNews, pruneNews, saveMeta, tryLockMeta, upsertNews } from "@/lib/repo/radar";
 import { listAllStocks } from "@/lib/repo/stocks";
@@ -14,15 +14,17 @@ import { getSupabaseServer } from "@/lib/supabase/server";
 
 /**
  * [공시·테마 레이더] 키워드 뉴스 (SPEC_RADAR 4.2).
- * 15분 쿨다운(새로고침 버튼은 3분)으로 구글 뉴스 RSS 4개 검색어 수집 → 광고·시황·중복 거르기 →
- * stock_master 종목명 자동 태깅 → 새 기사만 Gemini 1번 묶음 요약. 48시간 지난 기사는 지움.
+ * 15분 쿨다운(새로고침 버튼은 3분)으로 구글 뉴스 RSS 키워드별 검색어 수집 → 광고·시황·중복·키워드 규칙 거르기 →
+ * stock_master 종목명 자동 태깅(주제 키워드는 종목명이 있어야 인정) → 새 기사만 Gemini 1번 묶음 요약. 48시간 지난 기사는 지움.
  */
 
 export const NEWS_COOLDOWN_MS = 15 * 60_000;
 const FORCE_COOLDOWN_MS = 3 * 60_000;
 const RETAIN_MS = 48 * 60 * 60_000;
 const PER_QUERY = 30;
-const AI_BATCH = 20;
+const AI_BATCH = 30;
+/** 화면에 보낼 키워드별 최대 기사 수 */
+const PER_KEYWORD_SHOWN = 20;
 const LOCK_MS = 60_000;
 
 export function newsId(url: string): string {
@@ -47,6 +49,7 @@ function toItem(r: NewsRow): RadarNewsItem {
     press: r.publisher ?? "알 수 없음",
     published_at: new Date(r.published_at).toISOString(),
     cluster_count: r.cluster_count,
+    exclusive: isExclusiveTitle(r.title),
     stocks,
     summary: r.ai_summary ?? codeNewsSummary(stocks),
     ai_generated: !!r.ai_summary,
@@ -69,8 +72,10 @@ async function refresh(): Promise<string[]> {
     return notices;
   }
 
-  const clusters = clusterKeywordNews(byKeyword).filter((c) => c.lead.published_at >= since);
   const matcher = buildStockMatcher(await listAllStocks(), aliasEntries());
+  const clusters = clusterKeywordNews(byKeyword, (title) => matcher.match(title, 1).length > 0).filter(
+    (c) => c.lead.published_at >= since,
+  );
   const existing = new Map((await listNews(since)).map((r) => [r.id, r]));
 
   const rows: NewsRow[] = clusters.map((c) => {
@@ -143,8 +148,15 @@ export async function getKeywordNews(force: boolean): Promise<RadarNewsResponse>
   }
   const after = await getMeta("news");
   const rows = await listNews(new Date(Date.now() - RETAIN_MS).toISOString());
+  // 키워드마다 최신 20건까지 (rows 는 최신순)
+  const perKeyword = new Map<string, number>();
+  const shown = rows.filter((r) => {
+    const n = perKeyword.get(r.keyword_tag) ?? 0;
+    perKeyword.set(r.keyword_tag, n + 1);
+    return n < PER_KEYWORD_SHOWN;
+  });
   return {
-    items: rows.map(toItem).slice(0, 80),
+    items: shown.map(toItem),
     synced_at: after && new Date(after.updated_at).getTime() > 0 ? new Date(after.updated_at).toISOString() : null,
     busy,
     notices,

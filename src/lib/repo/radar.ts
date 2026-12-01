@@ -320,7 +320,7 @@ export async function listNews(sinceIso: string, sb: SupabaseClient | null = get
     .select("*")
     .gte("published_at", sinceIso)
     .order("published_at", { ascending: false })
-    .limit(200);
+    .limit(400);
   warn("키워드 뉴스 조회", error);
   return (data ?? []) as NewsRow[];
 }

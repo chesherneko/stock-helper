@@ -188,10 +188,11 @@ curl.exe -H "x-admin-secret: 내비밀값" https://내도메인/api/health/keys
 
 ## 공시·테마 레이더 (4번째 메인 탭)
 
-`SPEC_RADAR.md` 기준. DART 공시 레이더(칩: 3년 고성장주 · 조 단위 계약 등) · 키워드 뉴스.
+`SPEC_RADAR.md` 기준. DART 공시 레이더(칩: 3년 고성장주 · 조 단위 계약 등) · 키워드 뉴스(이재명·트럼프·젠슨황·애플·아마존·빅파마 + 단독·데이터센터·조단위 계약·기술이전·비만).
+주제 키워드 5개는 제목에 상장 종목 이름이 있어야 보여 주고, 키워드별 검색어·인정/제외 규칙은 `src/lib/analysis/keywordNews.ts` 에 있어요.
 [3년 고성장주] 칩은 오늘/전일 레이더 공시 가운데 월 배치로 고른 고성장주의 공시만 골라 보여 줘요 (추가 DART 호출 없음).
 
-1. Supabase SQL Editor 에서 `supabase/migrations/005_radar.sql` 실행
+1. Supabase SQL Editor 에서 `supabase/migrations/005_radar.sql`, `006_keyword_news_more.sql` 차례로 실행
 2. GitHub Secrets 에 `OPENDART_API_KEY` 가 있는지 확인 (아침 브리핑 워크플로가 전일 공시 스캔에도 씀)
 3. Actions → **3년 고성장주 스크리닝** → Run workflow (이후 매월 1일·실적 시즌 자동)
 4. 필요하면 로컬에서 `npm run radar:sync` (전일 공시 + 키워드 뉴스만), `npm run radar:growth -- --dry-run`

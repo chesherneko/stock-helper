@@ -9,8 +9,8 @@ export const maxDuration = 60;
 
 /**
  * GET /api/radar/news?force=false
- * [공시·테마 레이더] 키워드 뉴스 (이재명·트럼프·젠슨황·애플·아마존·빅파마). 최근 48시간.
- * 15분 쿨다운(force=true 는 3분)으로 구글 뉴스 RSS 4회 수집 → 새 기사만 AI 1번 묶음 요약.
+ * [공시·테마 레이더] 키워드 뉴스 (이재명·트럼프·젠슨황·애플·아마존·빅파마·단독·데이터센터·조단위 계약·기술이전·비만). 최근 48시간.
+ * 15분 쿨다운(force=true 는 3분)으로 구글 뉴스 RSS 9회 수집 → 새 기사만 AI 1번 묶음 요약.
  */
 export async function GET(req: NextRequest) {
   try {
