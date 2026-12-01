@@ -13,7 +13,6 @@ import { monthDay, hhmm } from "@/lib/format/date";
 import { ChangeRate } from "@/components/ui/ChangeRate";
 import { StockAvatar } from "@/components/ui/StockAvatar";
 import { ChipGroup } from "@/components/ui/ChipGroup";
-import { RefreshButton } from "@/components/ui/RefreshButton";
 import { LoadingBox } from "@/components/ui/Skeleton";
 import { AutoRetryNote, EmptyBox, ErrorBox, HintLine, MiniTag, NoticeList, SourceTag } from "@/components/ui/Notice";
 
@@ -24,15 +23,16 @@ import { AutoRetryNote, EmptyBox, ErrorBox, HintLine, MiniTag, NoticeList, Sourc
 
 type Where = "ALL" | "watch" | "leading" | "heatmap";
 
-const LIST_TTL_MS = 10 * 60_000;
+/** 서버가 그날 결과를 그대로 주므로 브라우저도 1시간 동안은 다시 묻지 않음 */
+const LIST_TTL_MS = 60 * 60_000;
 
 export function SurgeView() {
   const { watchlist, selectStock, selected } = useApp();
   const codes = useMemo(() => watchlist.map((w) => w.stock_code).sort(), [watchlist]);
   const key = `surge:${codes.join(",")}`;
-  const { data, error, loading, refreshing, refresh, retry } = useStockResource<SurgeResponse>(
+  const { data, error, loading, retry } = useStockResource<SurgeResponse>(
     key,
-    (_k, force, signal) => api.getSurge(codes, force, signal),
+    (_k, _force, signal) => api.getSurge(codes, signal),
     { kind: "surge", ttlMs: LIST_TTL_MS },
   );
   const watchSet = useMemo(() => new Set(codes), [codes]);
@@ -59,10 +59,9 @@ export function SurgeView() {
           {data?.base_date ? <b className="text-ink">{monthDay(data.base_date)}</b> : "전 거래일"}에 10% 넘게 오르면서
           장대양봉(몸통 5% 이상 + 거래량 평소 1.5배 이상)이 나온 종목이에요.
         </HintLine>
-        <div className="ml-auto flex items-center gap-2">
-          {data && <span className="text-sm text-muted tabular-nums">{hhmm(data.updated_at)} 기준</span>}
-          <RefreshButton refreshing={refreshing} onRefresh={refresh} busyLabel="찾는 중" />
-        </div>
+        {data && (
+          <span className="ml-auto text-sm text-muted tabular-nums">오늘 {hhmm(data.updated_at)}에 찾은 결과 · 하루 동안 그대로 써요</span>
+        )}
       </div>
       {data?.coverage === "partial" && (
         <HintLine>
@@ -134,9 +133,9 @@ export function SurgeView() {
 
 /**
  * 찾은 종목 전부를 한 번에 AI 에게 물어 테마별로 정리.
- * 목록이 뜨면 바로 이어서 불러오고(버튼 없이), 같은 종목 묶음이면 브라우저에 30분 보관해 탭을 오가도 다시 묻지 않음.
+ * 목록이 뜨면 바로 이어서 불러오고(버튼 없이), 서버가 그날 처음 만든 정리를 하루 종일 그대로 돌려줌.
  */
-const REASONS_TTL_MS = 30 * 60_000;
+const REASONS_TTL_MS = 60 * 60_000;
 
 function SurgeReasons({ codes, hitCodes, baseDate }: { codes: string[]; hitCodes: string[]; baseDate: string | null }) {
   const key = `${baseDate}:${hitCodes.join(",")}|${codes.join(",")}`;
@@ -162,7 +161,6 @@ function SurgeReasons({ codes, hitCodes, baseDate }: { codes: string[]; hitCodes
             위 {count}개 종목의 최근 기사·공시 제목을 모아 AI에게 한 번에 물어보고, 같은 이유끼리 묶어 정리했어요.
           </p>
         </div>
-        {res && <RefreshButton refreshing={refreshing} onRefresh={refresh} busyLabel="다시 묻는 중" />}
       </div>
       {loading && !res && <LoadingBox message="종목마다 기사·공시를 모아 AI에게 묻고 있어요… (30초쯤 걸려요)" />}
       <AutoRetryNote state={autoRetry} busy={busy} />

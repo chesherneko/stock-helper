@@ -6,14 +6,13 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * GET /api/surge?codes=005930,000660&force=false
+ * GET /api/surge?codes=005930,000660
  * [급등 장대양봉] 전 거래일 10% 이상 상승 + 장대양봉 종목. codes 는 관심종목 (늘 함께 확인).
- * 외부 요청: 상승률 순위 2회 + 후보 종목 일봉 1회씩 (서버 메모리에 보관해 다시 받지 않음).
+ * 외부 요청: 그날 처음 한 번만 상승률 순위 2회 + 후보 종목 일봉 1회씩. 이후에는 저장된 결과를 그대로 씀.
  */
 export async function GET(req: NextRequest) {
   try {
-    const sp = req.nextUrl.searchParams;
-    const body = await getSurgeList(parseCodes(sp.get("codes")), sp.get("force") === "true");
+    const body = await getSurgeList(parseCodes(req.nextUrl.searchParams.get("codes")));
     return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     return errorResponse(err);

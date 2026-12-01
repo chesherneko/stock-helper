@@ -14,6 +14,7 @@ import type {
 import { normalizeStockCode, STOCK_CODE_RE } from "@/lib/stockCode";
 import { kstDate } from "@/lib/time/kst";
 import { getStock } from "@/lib/repo/stocks";
+import { getMeta, saveMeta } from "@/lib/repo/radar";
 import { fetchDailyBars, fetchRiseList } from "@/lib/adapters/marketData";
 import { explainSurgeReasons, type SurgeExplainInput, type SurgeExplainOutput } from "@/lib/adapters/gemini";
 import { isGoogleNewsUrl, resolveOriginalUrls, type NewsItem } from "@/lib/adapters/googleNews";
@@ -34,7 +35,8 @@ import { collectSources } from "./stockIssue";
  *    장 시작 전·휴장일이면 순위 자체가 전 거래일 것이라, 10% 이상 종목만 일봉을 확인하면 빠짐없이 찾습니다 (coverage "all").
  *  - 장중·장 마감 뒤에는 순위가 오늘 것이라, 오늘 상승 상위 + 거래대금 상위 종목 중에서 찾습니다 (coverage "partial").
  *  - 관심종목은 화면이 코드를 보내 주면 늘 함께 확인합니다.
- * 결과는 서버 메모리에 보관: 전 종목 결과는 그날 내내, 일부 결과는 20분.
+ * 전 거래일 자료라 하루 동안 바뀌지 않으므로, 목록과 AI 정리 모두 한 번 만든 뒤 그날(KST) 내내 그대로 씁니다.
+ * 서버 메모리 + radar_meta 표(키 surge_list · surge_reasons)에 함께 저장해 서버가 새로 떠도 다시 만들지 않습니다.
  */
 
 const SCAN_DAYS = 75; // 20일 평균 거래량 + 여유 (달력 기준)
@@ -42,9 +44,8 @@ const CONCURRENCY = 8;
 const PARTIAL_RISE = 40;
 const PARTIAL_TRADING = 60;
 const MAX_EXTRA = 40;
-const EVAL_TTL_MS = 30 * 60_000;
-const PARTIAL_TTL_MS = 20 * 60_000;
-const AI_TTL_MS = 30 * 60_000;
+const META_LIST = "surge_list";
+const META_REASONS = "surge_reasons";
 const MAX_AI_STOCKS = 25;
 const NEWS_PER_STOCK = 5;
 const DART_PER_STOCK = 4;
@@ -80,7 +81,7 @@ const g = globalThis as unknown as {
   __surgeEval?: Map<string, Eval>;
   __surgeScan?: Scan;
   __surgeInflight?: Promise<Scan>;
-  __surgeAi?: Map<string, { at: number; body: SurgeReasonsResponse }>;
+  __surgeAi?: Map<string, { today: string; body: SurgeReasonsResponse }>;
 };
 const evalStore = (g.__surgeEval ??= new Map());
 const aiStore = (g.__surgeAi ??= new Map());
@@ -101,7 +102,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 /** 종목 1개 일봉 판정 (30분 보관). 일봉을 못 받으면 null */
 async function evaluate(c: Candidate, today: string): Promise<Eval | null> {
   const hit = evalStore.get(c.stock_code);
-  if (hit && hit.today === today && Date.now() - hit.at < EVAL_TTL_MS) return hit;
+  if (hit && hit.today === today) return hit; // 전 거래일 봉은 그날 안 바뀜
   try {
     const { bars } = await fetchDailyBars(c.stock_code, c.market, SCAN_DAYS);
     const i = baseBarIndex(bars, today);
@@ -182,18 +183,33 @@ async function scanMarket(today: string): Promise<Scan> {
   return { today, at: Date.now(), coverage, base_date, hits, scanned, notices };
 }
 
-async function getScan(today: string, force: boolean): Promise<Scan> {
+/** DB 에 저장할 모양 (Set → 배열) */
+type StoredScan = Omit<Scan, "scanned"> & { scanned: string[] };
+
+async function loadStoredScan(today: string): Promise<Scan | null> {
+  const row = await getMeta(META_LIST).catch(() => null);
+  const v = row?.value as StoredScan | undefined;
+  if (!v || v.today !== today || !Array.isArray(v.hits) || !Array.isArray(v.scanned)) return null;
+  return { ...v, scanned: new Set(v.scanned) };
+}
+
+/** 그날 처음 한 번만 찾고, 이후에는 메모리 → DB 순으로 저장된 결과를 씀 */
+async function getScan(today: string): Promise<Scan> {
   const last = g.__surgeScan;
-  const fresh =
-    last &&
-    last.today === today &&
-    (last.coverage === "all" || Date.now() - last.at < PARTIAL_TTL_MS) &&
-    // 새로고침이라도 전 종목 결과는 그날 바뀌지 않음. 일부 결과는 1분 안에는 다시 받지 않음
-    (!force || last.coverage === "all" || Date.now() - last.at < 60_000);
-  if (fresh) return last;
-  g.__surgeInflight ??= scanMarket(today)
+  if (last && last.today === today) return last;
+  g.__surgeInflight ??= (async () => {
+    const stored = await loadStoredScan(today);
+    if (stored) return stored;
+    const s = await scanMarket(today);
+    // 일봉을 하나도 못 받았으면(외부 장애) 저장하지 않음 → 다음에 다시 시도
+    if (s.scanned.size) {
+      const value: StoredScan = { ...s, scanned: [...s.scanned] };
+      await saveMeta(META_LIST, value as unknown as Record<string, unknown>, { touch: true }).catch(() => undefined);
+    }
+    return s;
+  })()
     .then((s) => {
-      g.__surgeScan = s;
+      if (s.scanned.size) g.__surgeScan = s;
       return s;
     })
     .finally(() => {
@@ -212,9 +228,9 @@ export function parseCodes(raw: string | null): string[] {
   return [...new Set(codes)].slice(0, MAX_EXTRA);
 }
 
-export async function getSurgeList(extraCodes: string[], force = false): Promise<SurgeResponse> {
+export async function getSurgeList(extraCodes: string[]): Promise<SurgeResponse> {
   const today = kstDate();
-  const [scan, snap] = await Promise.all([getScan(today, force), marketSnapshot()]);
+  const [scan, snap] = await Promise.all([getScan(today), marketSnapshot()]);
   const hits = [...scan.hits];
   let scanned = scan.scanned.size;
   let base_date = scan.base_date;
@@ -376,9 +392,19 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
   });
   if (!targets.length) return empty("물어볼 종목이 없어요.");
 
+  // 같은 날·같은 종목 묶음이면 한 번 만든 정리를 그날 내내 씀 (메모리 → DB)
+  const today = kstDate();
   const key = `${list.base_date}:${targets.map((t) => t.stock_code).sort().join(",")}`;
   const hit = aiStore.get(key);
-  if (hit && Date.now() - hit.at < AI_TTL_MS) return { ...hit.body, cached: true };
+  if (hit && hit.today === today) return { ...hit.body, cached: true };
+  const stored = (await getMeta(META_REASONS).catch(() => null))?.value as
+    | { today?: string; entries?: Record<string, SurgeReasonsResponse> }
+    | undefined;
+  const storedBody = stored?.today === today ? stored.entries?.[key] : undefined;
+  if (storedBody) {
+    aiStore.set(key, { today, body: storedBody });
+    return { ...storedBody, cached: true };
+  }
 
   const materials = await mapLimit(targets, 5, gatherMaterial);
   const extraNote = list.items.length > targets.length ? ` 등락률이 큰 ${targets.length}종목까지만 물어봤어요.` : "";
@@ -435,9 +461,12 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
     generated_at: now,
     cached: false,
   };
+  // AI 가 성공한 정리만 저장 (실패하면 다음에 다시 물어봄). 관심종목이 달라 묶음이 여러 개여도 그날 것만 남김
   if (ai) {
-    aiStore.set(key, { at: Date.now(), body });
+    aiStore.set(key, { today, body });
     while (aiStore.size > 20) aiStore.delete(aiStore.keys().next().value!);
+    const entries = { ...(stored?.today === today ? (stored.entries ?? {}) : {}), [key]: body };
+    await saveMeta(META_REASONS, { today, entries }, { touch: true }).catch(() => undefined);
   }
   return body;
 }
