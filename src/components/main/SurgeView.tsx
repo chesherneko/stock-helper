@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ExternalLink, Sparkles } from "lucide-react";
-import type { SurgeItem, SurgeReasonsResponse, SurgeResponse } from "@/types";
+import type { SurgeItem, SurgeReason, SurgeReasonsResponse, SurgeResponse } from "@/types";
 import { marketLabel, toStockItem } from "@/types";
 import { useApp } from "@/components/layout/AppProvider";
 import { api } from "@/lib/client/api";
@@ -18,13 +18,15 @@ import { AutoRetryNote, EmptyBox, ErrorBox, HintLine, MiniTag, NoticeList, Sourc
 
 /**
  * [급등 장대양봉] 5번째 메인 탭.
- * 전 거래일 10% 이상 상승 + 장대양봉 종목 목록 → 이어서 AI 가 모든 종목의 상승 이유를 한 번에 테마별로 정리 (버튼 없이 자동).
+ * 전 거래일 10% 이상 상승 + 장대양봉 종목 목록 → 이어서 AI 에게 모든 종목의 상승 이유를 한 번에 묻고(버튼 없이 자동),
+ * 답은 각 종목 줄 바로 아래에 붙여 보여 줌.
  */
 
 type Where = "ALL" | "watch" | "leading" | "heatmap";
 
 /** 서버가 그날 결과를 그대로 주므로 브라우저도 1시간 동안은 다시 묻지 않음 */
 const LIST_TTL_MS = 60 * 60_000;
+const REASONS_TTL_MS = 60 * 60_000;
 
 export function SurgeView() {
   const { watchlist, selectStock, selected } = useApp();
@@ -38,7 +40,7 @@ export function SurgeView() {
   const watchSet = useMemo(() => new Set(codes), [codes]);
   const [where, setWhere] = useState<Where>("ALL");
 
-  const items = data?.items ?? [];
+  const items = useMemo(() => data?.items ?? [], [data]);
   const inWhere = (i: SurgeItem, w: Where) =>
     w === "ALL" ? true : w === "watch" ? watchSet.has(i.stock_code) : i.seen_in.includes(w);
   const chips = (
@@ -50,14 +52,26 @@ export function SurgeView() {
     ] as const
   ).map((c) => ({ ...c, count: items.filter((i) => inWhere(i, c.id)).length }));
   const shown = items.filter((i) => inWhere(i, where));
-  const hitCodes = useMemo(() => (data?.items ?? []).map((i) => i.stock_code).sort(), [data]);
+
+  // 목록이 뜨면 바로 이어서 AI 이유 정리 (버튼 없이). 서버가 그날 처음 만든 정리를 하루 종일 그대로 돌려줌
+  const hitCodes = useMemo(() => items.map((i) => i.stock_code).sort().join(","), [items]);
+  const reasonsKey = hitCodes ? `${data?.base_date}:${hitCodes}|${codes.join(",")}` : "";
+  const reasons = useStockResource<SurgeReasonsResponse>(
+    reasonsKey,
+    (_k, _force, signal) => api.getSurgeReasons(codes, signal),
+    { kind: "surge-reasons", ttlMs: REASONS_TTL_MS },
+  );
+  const res = reasons.data;
+  const autoRetry = useAutoRetry(!!res && !res.ok && !!res.retry, () => void reasons.refresh(), reasonsKey);
+  const reasonByCode = useMemo(() => new Map((res?.reasons ?? []).map((r) => [r.stock_code, r])), [res]);
+  const reasonsBusy = reasons.loading || reasons.refreshing;
 
   return (
     <section aria-label="급등 장대양봉" className="flex flex-col gap-3 px-2">
       <div className="flex flex-wrap items-center gap-2">
         <HintLine>
           {data?.base_date ? <b className="text-ink">{monthDay(data.base_date)}</b> : "전 거래일"}에 10% 넘게 오르면서
-          장대양봉(몸통 5% 이상 + 거래량 평소 1.5배 이상)이 나온 종목이에요.
+          장대양봉(몸통 5% 이상 + 거래량 평소 1.5배 이상)이 나온 종목이에요. 종목마다 아래에 AI가 정리한 오른 이유를 붙였어요.
         </HintLine>
         {data && (
           <span className="ml-auto text-sm text-muted tabular-nums">오늘 {hhmm(data.updated_at)}에 찾은 결과 · 하루 동안 그대로 써요</span>
@@ -80,6 +94,12 @@ export function SurgeView() {
       ) : (
         <>
           <ChipGroup<Where> layout="scroll" label="어디에 보이는 종목인지 고르기" items={chips} value={where} onChange={setWhere} />
+          <AutoRetryNote state={autoRetry} busy={reasonsBusy} />
+          {reasons.error && !res ? (
+            <ErrorBox message={`오른 이유를 정리하지 못했어요. ${reasons.error}`} onRetry={reasons.refresh} />
+          ) : (
+            res?.notice && <NoticeList notices={[res.notice]} />
+          )}
           {shown.length === 0 ? (
             <EmptyBox>이 구분에 해당하는 종목이 없어요.</EmptyBox>
           ) : (
@@ -92,7 +112,7 @@ export function SurgeView() {
                       type="button"
                       aria-current={isSel ? "true" : undefined}
                       onClick={() => selectStock(toStockItem(i))}
-                      className={`flex min-h-16 w-full items-center gap-3 px-4 py-2.5 text-left transition-colors ${
+                      className={`flex min-h-16 w-full items-center gap-3 px-4 pt-2.5 pb-2 text-left transition-colors ${
                         isSel ? "bg-surface-2" : "hover:bg-surface-2/70"
                       }`}
                     >
@@ -119,111 +139,62 @@ export function SurgeView() {
                         )}
                       </span>
                     </button>
+                    <ReasonBlock reason={reasonByCode.get(i.stock_code) ?? null} ai={!!res?.ai_generated} pending={reasonsBusy && !res} />
                   </li>
                 );
               })}
             </ul>
           )}
-          <SurgeReasons codes={codes} hitCodes={hitCodes} baseDate={data?.base_date ?? null} />
+          {res && res.reasons.length > 0 && (
+            <p className="text-sm text-muted">
+              오른 이유는 AI가 기사·공시 제목만 보고 정리했고, 제목에 없는 숫자는 지웠어요. 예측이나 매매 추천이 아니에요.
+            </p>
+          )}
         </>
       )}
     </section>
   );
 }
 
-/**
- * 찾은 종목 전부를 한 번에 AI 에게 물어 테마별로 정리.
- * 목록이 뜨면 바로 이어서 불러오고(버튼 없이), 서버가 그날 처음 만든 정리를 하루 종일 그대로 돌려줌.
- */
-const REASONS_TTL_MS = 60 * 60_000;
-
-function SurgeReasons({ codes, hitCodes, baseDate }: { codes: string[]; hitCodes: string[]; baseDate: string | null }) {
-  const key = `${baseDate}:${hitCodes.join(",")}|${codes.join(",")}`;
-  const { data: res, error, loading, refreshing, refresh } = useStockResource<SurgeReasonsResponse>(
-    key,
-    (_k, _force, signal) => api.getSurgeReasons(codes, signal),
-    { kind: "surge-reasons", ttlMs: REASONS_TTL_MS },
-  );
-  const busy = loading || refreshing;
-  const autoRetry = useAutoRetry(!!res && !res.ok && !!res.retry, () => void refresh(), key);
-  const count = hitCodes.length;
-
-  return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-line p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="flex items-center gap-2 text-lg font-bold">
-            <Sparkles className={`size-[1.1rem] ${busy ? "animate-pulse" : ""}`} aria-hidden />
-            왜 올랐을까?
-            {res && res.groups.length > 0 && <SourceTag ai={res.ai_generated} />}
-          </h3>
-          <p className="text-[0.9375rem] text-muted break-keep">
-            위 {count}개 종목의 최근 기사·공시 제목을 모아 AI에게 한 번에 물어보고, 같은 이유끼리 묶어 정리했어요.
-          </p>
-        </div>
+/** 종목 줄 바로 아래: 왜 올랐는지 한마디 + 한두 문장 + 근거 기사·공시 링크 */
+function ReasonBlock({ reason, ai, pending }: { reason: SurgeReason | null; ai: boolean; pending: boolean }) {
+  if (pending) {
+    return (
+      <div className="flex items-center gap-2 px-4 pb-3 pl-[4.25rem] text-sm text-muted">
+        <Sparkles className="size-4 shrink-0 animate-pulse" aria-hidden />
+        오른 이유를 정리하고 있어요…
       </div>
-      {loading && !res && <LoadingBox message="종목마다 기사·공시를 모아 AI에게 묻고 있어요… (30초쯤 걸려요)" />}
-      <AutoRetryNote state={autoRetry} busy={busy} />
-      {error && !res ? (
-        <ErrorBox message={error} onRetry={refresh} />
-      ) : (
-        (error || res?.notice) && <NoticeList notices={[error ?? res?.notice ?? ""]} />
-      )}
-
-      {res && res.overview.length > 0 && (
-        <ul className="space-y-1.5 rounded-xl bg-surface-2 p-4 text-base leading-relaxed">
-          {res.overview.map((l) => (
-            <li key={l} className="break-keep">
-              {l}
+    );
+  }
+  if (!reason) return null;
+  const unclear = reason.basis === "UNCLEAR";
+  return (
+    <div className="mx-4 mb-3 rounded-xl bg-surface-2 px-3 py-2.5">
+      <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+        <Sparkles className="size-4 shrink-0 text-muted" aria-hidden />
+        <span className={unclear ? "text-muted" : ""}>{reason.theme}</span>
+        <SourceTag ai={ai} />
+      </p>
+      <p className={`mt-1 text-base leading-relaxed break-keep ${unclear ? "text-muted" : ""}`}>{reason.reason}</p>
+      {reason.sources.length > 0 && (
+        <ul className="mt-0.5 flex flex-col">
+          {reason.sources.map((s) => (
+            <li key={s.url}>
+              <a
+                href={s.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-12 items-center gap-1.5 text-sm text-muted hover:text-ink"
+              >
+                <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+                <span className="truncate">
+                  {s.press} · {s.title}
+                </span>
+              </a>
             </li>
           ))}
         </ul>
       )}
-
-      {res?.groups.map((g) => (
-        <div key={g.theme} className="flex flex-col gap-2">
-          <h4 className="flex items-center gap-2 text-base font-bold">
-            {g.theme}
-            <span className="rounded-md bg-surface-3 px-1.5 text-sm tabular-nums text-muted">{g.reasons.length}</span>
-          </h4>
-          <ul className="flex flex-col gap-2">
-            {g.reasons.map((r) => (
-              <li key={r.stock_code} className="rounded-xl border border-line p-3">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-semibold">{r.stock_name}</span>
-                  <ChangeRate rate={r.change_pct} className="text-sm" />
-                </div>
-                <p className={`mt-1 text-base leading-relaxed break-keep ${r.basis === "UNCLEAR" ? "text-muted" : ""}`}>{r.reason}</p>
-                {r.sources.length > 0 && (
-                  <ul className="mt-1.5 flex flex-col gap-0.5">
-                    {r.sources.map((s) => (
-                      <li key={s.url}>
-                        <a
-                          href={s.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex min-h-12 items-center gap-1.5 text-sm text-muted hover:text-ink"
-                        >
-                          <ExternalLink className="size-3.5 shrink-0" aria-hidden />
-                          <span className="truncate">
-                            {s.press} · {s.title}
-                          </span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-
-      {res && res.groups.length > 0 && (
-        <p className="text-sm text-muted">
-          AI는 기사·공시 제목만 보고 정리했고, 제목에 없는 숫자는 지웠어요. 예측이나 매매 추천이 아니에요.
-        </p>
-      )}
-    </section>
+    </div>
   );
 }

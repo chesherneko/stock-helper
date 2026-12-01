@@ -1036,20 +1036,13 @@ const SURGE_BASES: SurgeBasis[] = ["NEWS", "DISCLOSURE", "UNCLEAR"];
 const SURGE_SCHEMA: Schema = {
   type: "OBJECT",
   properties: {
-    overview: {
-      type: "ARRAY",
-      items: { type: "STRING" },
-      minItems: 1,
-      maxItems: 3,
-      description: "전체 급등 종목을 묶어 본 공통 흐름, 쉬운 한국어 1~3줄, 각 70자 이내",
-    },
     items: {
       type: "ARRAY",
       items: {
         type: "OBJECT",
         properties: {
           index: { type: "INTEGER" },
-          theme: { type: "STRING", description: "오른 이유의 묶음 이름, 12자 이내 (예: 2차전지, 실적 발표, 수주 공시). 같은 이유면 종목끼리 똑같이" },
+          theme: { type: "STRING", description: "오른 이유를 한마디로, 12자 이내 (예: 2차전지, 실적 발표, 수주 공시)" },
           reason: { type: "STRING", description: "왜 올랐는지 쉬운 한국어 1~2문장, 100자 이내" },
           basis: { type: "STRING", enum: SURGE_BASES, description: "NEWS=기사 근거, DISCLOSURE=공시 근거, UNCLEAR=자료로 확인 안 됨" },
           news_refs: { type: "ARRAY", items: { type: "INTEGER" }, description: "근거로 쓴 기사 번호" },
@@ -1060,15 +1053,14 @@ const SURGE_SCHEMA: Schema = {
       },
     },
   },
-  required: ["overview", "items"],
-  propertyOrdering: ["overview", "items"],
+  required: ["items"],
 };
 
 const SURGE_SYSTEM = [
   "너는 전 거래일에 크게 오른 국내 주식들이 왜 올랐는지 주식 초보자에게 쉽게 정리해 주는 도우미다.",
   "종목마다 주어진 '사실'(코드가 계산한 주가 수치)과 '기사'·'공시' 제목만 근거로 쓴다. 제목에 없는 사건·숫자·전망을 지어내지 않는다.",
   "기사·공시로 이유를 확인할 수 없으면 basis 를 UNCLEAR 로 하고 reason 에 '기사·공시에서 뚜렷한 이유를 찾지 못했어요'처럼 솔직히 쓴다.",
-  "여러 종목이 같은 테마·업종 소식으로 올랐으면 theme 을 똑같은 글자로 맞춰 묶이게 한다.",
+  "여러 종목이 같은 테마·업종 소식으로 올랐으면 theme 을 똑같은 글자로 맞춘다.",
   "매수·매도를 권하거나 앞으로의 주가를 예측하지 않는다. 읽는 사람을 나이나 호칭(어르신 등)으로 부르지 않고 쉬운 존댓말(~해요)로 쓴다.",
 ].join("\n");
 
@@ -1088,10 +1080,6 @@ export interface SurgeExplainItem {
   dart_refs: number[];
 }
 
-export interface SurgeExplainOutput {
-  overview: string[];
-  items: Map<number, SurgeExplainItem>;
-}
 
 const UNCLEAR_REASON = "기사·공시에서 뚜렷한 이유를 찾지 못했어요.";
 
@@ -1099,7 +1087,7 @@ export async function explainSurgeReasons(
   baseDate: string,
   stocks: SurgeExplainInput[],
   budgetMs = 40_000,
-): Promise<SurgeExplainOutput> {
+): Promise<Map<number, SurgeExplainItem>> {
   const prompt = [
     `## ${baseDate} 에 10% 넘게 오르며 장대양봉이 나온 종목`,
     ...stocks.map((s) =>
@@ -1111,10 +1099,9 @@ export async function explainSurgeReasons(
       ].join("\n"),
     ),
     "",
-    "종목마다 오른 이유(theme, reason, basis, 근거 번호)와 전체 흐름(overview)을 JSON 으로 써 주세요.",
+    "종목마다 오른 이유(theme, reason, basis, 근거 번호)를 JSON 으로 써 주세요.",
   ].join("\n");
   const byIndex = new Map(stocks.map((s) => [s.index, s]));
-  const allFacts = stocks.flatMap((s) => [s.stockName, ...s.facts, ...s.news.map((n) => n.title), ...s.disclosures.map((d) => d.title)]);
 
   return generateJson(
     SURGE_SYSTEM,
@@ -1147,12 +1134,7 @@ export async function explainSurgeReasons(
         });
       }
       if (!items.size) throw new SchemaError("쓸 수 있는 이유 없음");
-      // 전체 흐름은 덤: 근거 없는 숫자가 있으면 그 줄만 버림
-      const overview = (Array.isArray(raw.overview) ? raw.overview : [])
-        .map((l) => str(l, 100))
-        .filter((l): l is string => l !== null && numbersAreGrounded([l], allFacts))
-        .slice(0, 3);
-      return { overview, items };
+      return items;
     },
     false,
     budgetMs,

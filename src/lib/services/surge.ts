@@ -9,14 +9,13 @@ import type {
   SurgeResponse,
   SurgeSeenIn,
   SurgeSourceLink,
-  SurgeThemeGroup,
 } from "@/types";
 import { normalizeStockCode, STOCK_CODE_RE } from "@/lib/stockCode";
 import { kstDate } from "@/lib/time/kst";
 import { getStock } from "@/lib/repo/stocks";
 import { getMeta, saveMeta } from "@/lib/repo/radar";
 import { fetchDailyBars, fetchRiseList } from "@/lib/adapters/marketData";
-import { explainSurgeReasons, type SurgeExplainInput, type SurgeExplainOutput } from "@/lib/adapters/gemini";
+import { explainSurgeReasons, type SurgeExplainInput, type SurgeExplainItem } from "@/lib/adapters/gemini";
 import { isGoogleNewsUrl, resolveOriginalUrls, type NewsItem } from "@/lib/adapters/googleNews";
 import type { DartDisclosure } from "@/lib/adapters/opendart";
 import { UpstreamError, isRetryableAi, noticeOf } from "@/lib/adapters/upstream";
@@ -354,18 +353,6 @@ function fallbackReason(m: StockMaterial): SurgeReason {
   return { ...base, theme: "이유 확인 어려움", reason: "최근 기사·공시를 찾지 못했어요.", basis: "UNCLEAR", sources: [] };
 }
 
-function groupByTheme(reasons: SurgeReason[]): SurgeThemeGroup[] {
-  const groups = new Map<string, SurgeReason[]>();
-  for (const r of reasons) groups.set(r.theme, [...(groups.get(r.theme) ?? []), r]);
-  return [...groups.entries()]
-    .map(([theme, list]) => ({ theme, reasons: list.sort((a, b) => b.change_pct - a.change_pct) }))
-    .sort((a, b) => {
-      const ua = a.reasons[0].basis === "UNCLEAR" ? 1 : 0;
-      const ub = b.reasons[0].basis === "UNCLEAR" ? 1 : 0;
-      return ua - ub || b.reasons.length - a.reasons.length || b.reasons[0].change_pct - a.reasons[0].change_pct;
-    });
-}
-
 async function sourceLinks(m: StockMaterial, newsRefs: number[], dartRefs: number[]): Promise<SurgeSourceLink[]> {
   const news = newsRefs.map((n) => m.news[n - 1]).filter(Boolean).slice(0, SOURCE_LINKS);
   const resolved = await resolveOriginalUrls(news.map((n) => ({ ...n, via_google: isGoogleNewsUrl(n.url) })));
@@ -384,8 +371,7 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
     ok: true,
     ai_generated: false,
     base_date: list.base_date,
-    overview: [],
-    groups: [],
+    reasons: [],
     notice,
     generated_at: now,
     cached: false,
@@ -401,7 +387,8 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
     | { today?: string; entries?: Record<string, SurgeReasonsResponse> }
     | undefined;
   const storedBody = stored?.today === today ? stored.entries?.[key] : undefined;
-  if (storedBody) {
+  // 예전 모양(테마 묶음)으로 저장된 정리는 쓰지 않음
+  if (storedBody && Array.isArray(storedBody.reasons)) {
     aiStore.set(key, { today, body: storedBody });
     return { ...storedBody, cached: true };
   }
@@ -417,7 +404,7 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
     disclosures: m.disclosures.map((d, j) => ({ n: j + 1, title: d.report_nm, date: d.rcept_dt.slice(5) })),
   }));
 
-  let ai: SurgeExplainOutput | null = null;
+  let ai: Map<number, SurgeExplainItem> | null = null;
   let notice: string | null = null;
   let retry = false;
   try {
@@ -432,7 +419,7 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
 
   const reasons: SurgeReason[] = await Promise.all(
     materials.map(async (m, i) => {
-      const r = ai?.items.get(i + 1);
+      const r = ai?.get(i + 1);
       if (!r) return fallbackReason(m);
       return {
         stock_code: m.item.stock_code,
@@ -454,8 +441,7 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
     ok: ai !== null,
     ai_generated: ai !== null,
     base_date: list.base_date,
-    overview: ai?.overview ?? [],
-    groups: groupByTheme(reasons),
+    reasons,
     notice: notes.length ? notes.join(" ") : null,
     ...(retry ? { retry: true } : {}),
     generated_at: now,
