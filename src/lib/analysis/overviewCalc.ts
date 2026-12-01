@@ -1,14 +1,11 @@
 import type { AnalystReportItem, FlowSummary, InvestorDay, InvestorFlowSummary, OhlcvBar } from "@/types";
 import { recentDays, summarizeFlow } from "./investorFlow";
+import { round1 } from "@/lib/math";
 
 /**
  * [종목 정보] 주요 정보 · 수급 · 애널리스트 카드의 순수 계산 (외부 요청 없음, 테스트 대상).
  * 화면에 보이는 비율·위치·연속 일수·괴리율은 모두 이 파일에서 만듭니다.
  */
-
-function round1(v: number): number {
-  return Math.round(v * 10) / 10;
-}
 
 function finite(v: number | null | undefined): v is number {
   return typeof v === "number" && Number.isFinite(v);

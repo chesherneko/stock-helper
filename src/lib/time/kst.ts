@@ -15,6 +15,11 @@ export function kstDate(at: Date = new Date()): string {
   return KST_DATE.format(at); // en-CA 는 YYYY-MM-DD 형식
 }
 
+/** KST 기준 YYYYMMDD (DART·네이버 요청용) */
+export function kstYmd(at: Date = new Date()): string {
+  return kstDate(at).replace(/-/g, "");
+}
+
 /** KST 기준 HH:MM */
 export function kstTime(at: Date = new Date()): string {
   return new Intl.DateTimeFormat("ko-KR", {

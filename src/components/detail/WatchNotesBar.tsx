@@ -5,6 +5,7 @@ import { ChevronDown, NotebookPen } from "lucide-react";
 import type { WatchlistItem } from "@/types";
 import { WATCHLIST_MEMO_MAX } from "@/types";
 import { useApp } from "@/components/layout/AppProvider";
+import { won } from "@/lib/format/money";
 
 /** "12,345" ↔ 12345 */
 function toInput(n: number | null): string {
@@ -65,8 +66,8 @@ export function WatchNotesBar({ item }: { item: WatchlistItem }) {
   };
 
   const summary = [
-    item.target_price ? `목표 ${item.target_price.toLocaleString("ko-KR")}원` : null,
-    item.stop_price ? `손절 ${item.stop_price.toLocaleString("ko-KR")}원` : null,
+    item.target_price ? `목표 ${won(item.target_price)}` : null,
+    item.stop_price ? `손절 ${won(item.stop_price)}` : null,
   ]
     .filter(Boolean)
     .join(" · ");

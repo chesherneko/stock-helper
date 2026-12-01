@@ -1,5 +1,6 @@
 import type { ChartMarker, LinePoint, MaAlignment, OhlcvBar } from "@/types";
 import { DOWN_COLOR, UP_COLOR } from "./chartColors";
+import { round2 } from "@/lib/math";
 
 /**
  * [Phase 3] 이동평균선 · 볼린저 밴드 (모두 코드 계산, LLM 미사용)
@@ -22,10 +23,6 @@ export function sma(bars: OhlcvBar[], period: number): LinePoint[] {
     if (i >= period - 1) out.push({ time: bars[i].time, value: round2(sum / period) });
   }
   return out;
-}
-
-function round2(v: number): number {
-  return Math.round(v * 100) / 100;
 }
 
 export interface CrossEvent {

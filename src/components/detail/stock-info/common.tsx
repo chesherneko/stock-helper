@@ -2,7 +2,6 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
-import { formatKrwShort } from "@/lib/format/money";
 
 /** [종목 정보] 6개 섹션 id (퀵 점프 바와 카드가 함께 씀) */
 export const SECTIONS = [
@@ -127,53 +126,4 @@ export function KeyValue({ label, value }: { label: string; value: ReactNode }) 
       <span className="text-right font-semibold tabular-nums">{value}</span>
     </div>
   );
-}
-
-// ─────────────────────────────────────────────────────────────
-// 표시 도우미 (계산은 서버가 끝냈고, 여기서는 글자로만 바꿈)
-// ─────────────────────────────────────────────────────────────
-
-export function won(v: number | null | undefined): string {
-  return v === null || v === undefined || !Number.isFinite(v) ? "—" : `${Math.round(v).toLocaleString("ko-KR")}원`;
-}
-
-/** 억원 → "1,049조 4,070억원" / "182억원" / "0.2억원" */
-export function eokText(eok: number | null | undefined): string {
-  if (eok === null || eok === undefined || !Number.isFinite(eok)) return "—";
-  if (Math.abs(eok) < 1) return `${eok.toFixed(1)}억원`;
-  return `${formatKrwShort(eok * 1e8)}원`;
-}
-
-/** 억원 → 좁은 표용 "1,049조" / "7,889억" */
-export function eokCompact(eok: number | null | undefined): string {
-  if (eok === null || eok === undefined || !Number.isFinite(eok)) return "—";
-  if (Math.abs(eok) >= 10_000) return `${Math.round(eok / 10_000).toLocaleString("ko-KR")}조`;
-  return `${Math.round(eok).toLocaleString("ko-KR")}억`;
-}
-
-/** 원 → "19조 5,253억" */
-export function krw(v: number | null | undefined): string {
-  return v === null || v === undefined ? "—" : formatKrwShort(v);
-}
-
-export function pct(v: number | null | undefined, sign = true): string {
-  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
-  return `${sign && v > 0 ? "+" : ""}${v.toFixed(1)}%`;
-}
-
-export function signTone(v: number | null | undefined): "up" | "down" | undefined {
-  if (v === null || v === undefined || v === 0) return undefined;
-  return v > 0 ? "up" : "down";
-}
-
-/** "2026-06-19" → "2026년 6월 19일" */
-export function dateKo(iso: string | null | undefined): string {
-  const m = iso?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return m ? `${m[1]}년 ${Number(m[2])}월 ${Number(m[3])}일` : "—";
-}
-
-/** "2026-11-24" → "26.11.24" (좁은 목록용) */
-export function dateShort(iso: string | null | undefined): string {
-  const m = iso?.match(/^\d{2}(\d{2})-(\d{2})-(\d{2})$/);
-  return m ? `${m[1]}.${m[2]}.${m[3]}` : "—";
 }

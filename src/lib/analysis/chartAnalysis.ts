@@ -4,6 +4,7 @@ import { MA_PERIODS, bandBreaks, bandMarkers, bollinger, crossMarkers, findCross
 import { supportResistanceLevels, volumeProfile } from "./supportResistance";
 import { PATTERN_LABEL, detectCandlePatterns, patternMarkers } from "./candlePatterns";
 import { DEFAULT_RANGE, TIMEFRAMES, barsForRange } from "./chartTimeframe";
+import { won } from "@/lib/format/money";
 
 /**
  * [Phase 3] 프리셋별 오버레이 + 상단 1줄 해설 (100% 코드, LLM 미사용)
@@ -27,10 +28,6 @@ export interface PresetResult {
   points: SummaryPoint[];
   last_close: number;
   change_pct: number;
-}
-
-export function won(n: number): string {
-  return `${Math.round(n).toLocaleString("ko-KR")}원`;
 }
 
 export function signedPct(v: number, digits = 1): string {

@@ -1,4 +1,5 @@
 import type { OhlcvBar, PriceLevel, VolumeProfile, VolumeProfileBucket } from "@/types";
+import { round1 } from "@/lib/math";
 
 /**
  * [Phase 3] 수평 지지·저항 & 매물대 (모두 코드 계산)
@@ -106,10 +107,6 @@ export function supportResistanceLevels(bars: OhlcvBar[], lastClose: number): Pr
     ...res.map((l, i) => ({ ...l, label: `${i + 1}차 저항` })),
     ...sup.map((l, i) => ({ ...l, label: `${i + 1}차 지지` })),
   ];
-}
-
-function round1(v: number): number {
-  return Math.round(v * 10) / 10;
 }
 
 /**

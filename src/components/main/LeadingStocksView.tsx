@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 import type { HeatmapMarketFilter } from "@/types";
-import { marketLabel } from "@/types";
+import { marketLabel, toStockItem } from "@/types";
 import { useApp } from "@/components/layout/AppProvider";
 import { useHeatmap } from "@/lib/client/useHeatmap";
-import { formatKrwShort } from "@/lib/format/money";
+import { formatKrwShort, won } from "@/lib/format/money";
 import { ChangeRate } from "@/components/ui/ChangeRate";
 import { StockAvatar } from "@/components/ui/StockAvatar";
-import { SkeletonLines } from "@/components/ui/PhaseNotice";
-import { ErrorBox, NoticeList } from "@/components/detail/DetailCommon";
+import { LoadingBox } from "@/components/ui/Skeleton";
+import { ErrorBox, NoticeList } from "@/components/ui/Notice";
 import { MarketFilter, MarketRefresh } from "./MarketCommon";
 
 /** [오늘 돈 몰리는 곳] — /api/heatmap 의 거래대금 상위 정렬 리스트 */
@@ -28,10 +28,7 @@ export function LeadingStocksView() {
       {data && <NoticeList notices={data.notices} />}
 
       {loading && !data ? (
-        <div className="rounded-2xl border border-line p-5" aria-busy="true">
-          <p className="mb-3 text-[0.9375rem] text-muted">오늘 거래대금 순위를 모으고 있어요…</p>
-          <SkeletonLines rows={5} />
-        </div>
+        <LoadingBox message="오늘 거래대금 순위를 모으고 있어요…" />
       ) : error && !data ? (
         <ErrorBox message={error} onRetry={retry} />
       ) : list.length === 0 ? (
@@ -55,12 +52,7 @@ export function LeadingStocksView() {
                   type="button"
                   aria-current={isSel ? "true" : undefined}
                   onClick={() =>
-                    selectStock({
-                      stock_code: i.stock_code,
-                      stock_name: i.stock_name,
-                      market: i.market,
-                      custom_sector: i.custom_sector,
-                    })
+                    selectStock(toStockItem(i))
                   }
                   className={`grid min-h-16 w-full grid-cols-[2rem_1fr_auto] items-center gap-3 px-4 py-2 text-left transition-colors sm:grid-cols-[2rem_1fr_7rem_6.5rem] ${
                     isSel ? "bg-surface-2" : "hover:bg-surface-2/70"
@@ -78,7 +70,7 @@ export function LeadingStocksView() {
                     </span>
                   </span>
                   <span className="text-right">
-                    <span className="block text-base font-semibold tabular-nums">{i.price.toLocaleString("ko-KR")}원</span>
+                    <span className="block text-base font-semibold tabular-nums">{won(i.price)}</span>
                     <ChangeRate rate={i.change_pct} className="text-sm" />
                   </span>
                   <span className="hidden text-right text-base font-semibold tabular-nums sm:block">

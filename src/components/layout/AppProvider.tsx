@@ -14,7 +14,7 @@ import type { DataSource, StockSearchItem, WatchlistItem, WatchlistPatchBody } f
 import { api, ApiError } from "@/lib/client/api";
 import { sha256Hex } from "@/lib/client/sha256";
 import { STORAGE_KEYS, readStorage, writeStorage } from "@/lib/client/storage";
-import { type MarketStatus, kstMarketStatus } from "@/lib/briefing/kst";
+import { type MarketStatus, kstMarketStatus } from "@/lib/time/kst";
 
 /** [Phase 6] 자동 갱신 주기 (장중 + 화면이 보일 때만) */
 export const AUTO_REFRESH_MS = 2 * 60_000;

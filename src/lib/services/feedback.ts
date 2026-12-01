@@ -1,7 +1,7 @@
 import "server-only";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { RepoError } from "@/lib/repo/errors";
-import { kstDate, kstTime } from "@/lib/briefing/kst";
+import { kstDate, kstTime } from "@/lib/time/kst";
 import { checkRateLimit } from "@/lib/net/rateLimit";
 
 /**

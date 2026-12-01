@@ -1,6 +1,7 @@
 import "server-only";
 import type { AnalystReportItem, InvestorDay, RevenueMix } from "@/types";
 import { STOCK_CODE_RE, normalizeStockCode } from "@/lib/stockCode";
+import { stripTagsLoose } from "@/lib/text/html";
 import { MarketDataError, getText, parseHangeulKrw, parseNaverTrend, signedRatio, toIsoDate } from "./marketData";
 
 /**
@@ -23,15 +24,6 @@ export function numOrNull(v: unknown): number | null {
   const s = v.replace(/[,\s]/g, "").replace(/(배|원|%|주)$/u, "").replace(/^\+/, "");
   if (!s || !/^-?\d+(\.\d+)?$/.test(s)) return null;
   return Number(s);
-}
-
-function stripTags(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -223,7 +215,7 @@ function tableById(html: string, id: string): string | null {
 }
 
 function cellsOf(html: string): string[] {
-  return [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTags(m[1]));
+  return [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTagsLoose(m[1]));
 }
 
 /** 시세표(cTB11)에서 머리글이 label 로 시작하는 행의 값 */
@@ -231,7 +223,7 @@ function rowValue(table: string | null, label: string): string | null {
   if (!table) return null;
   for (const row of table.split(/<tr[\s>]/i)) {
     const th = row.match(/<th[^>]*>([\s\S]*?)<\/th>/i)?.[1];
-    if (th && stripTags(th).replace(/\s/g, "").startsWith(label)) return cellsOf(row)[0] ?? null;
+    if (th && stripTagsLoose(th).replace(/\s/g, "").startsWith(label)) return cellsOf(row)[0] ?? null;
   }
   return null;
 }

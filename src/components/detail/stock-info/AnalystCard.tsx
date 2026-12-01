@@ -3,7 +3,9 @@
 import type { AnalystConsensus } from "@/types";
 import { Badge } from "@/components/ui/Badge";
 import { RangeBar } from "./charts/RangeBar";
-import { CardSkeleton, CollapsedCard, Expand, InfoCard, dateShort, won } from "./common";
+import { CardSkeleton, CollapsedCard, Expand, InfoCard } from "./common";
+import { won } from "@/lib/format/money";
+import { dateShort } from "@/lib/format/date";
 
 const OPINIONS = ["매도", "비중축소", "중립", "매수", "강력매수"] as const;
 

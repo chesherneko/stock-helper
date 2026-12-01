@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { BriefingTodayResponse } from "@/types";
 import { getSupabaseServer } from "@/lib/supabase/server";
-import { kstDate } from "@/lib/briefing/kst";
+import { kstDate } from "@/lib/time/kst";
 import { parseStoredBriefing } from "@/lib/briefing/compose";
 
 export const dynamic = "force-dynamic";

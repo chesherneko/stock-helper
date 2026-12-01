@@ -1,11 +1,11 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
 import type { HeatmapMarketFilter, HeatmapResponse } from "@/types";
-import { formatKst } from "@/lib/client/useStockResource";
+import { formatKst } from "@/lib/format/date";
 import { Segmented } from "@/components/ui/Segmented";
+import { RefreshButton } from "@/components/ui/RefreshButton";
 
-export const MARKET_ITEMS: { value: HeatmapMarketFilter; label: string }[] = [
+const MARKET_ITEMS: { value: HeatmapMarketFilter; label: string }[] = [
   { value: "ALL", label: "전체" },
   { value: "KOSPI", label: "코스피" },
   { value: "KOSDAQ", label: "코스닥" },
@@ -33,15 +33,7 @@ export function MarketRefresh({
           {data.stale ? " · 이전 시세" : ""}
         </span>
       )}
-      <button
-        type="button"
-        onClick={onRefresh}
-        disabled={refreshing}
-        className="flex min-h-12 items-center gap-1.5 rounded-xl bg-surface-2 px-4 text-[0.9375rem] font-semibold transition-colors hover:bg-surface-3 disabled:opacity-60"
-      >
-        <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
-        {refreshing ? "불러오는 중" : "새로고침"}
-      </button>
+      <RefreshButton refreshing={refreshing} onRefresh={onRefresh} />
     </div>
   );
 }

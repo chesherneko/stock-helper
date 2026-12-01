@@ -9,7 +9,3 @@ export const STOCK_CODE_RE = /^[0-9A-Z]{6}$/;
 export function normalizeStockCode(raw: unknown): string {
   return typeof raw === "string" ? raw.trim().toUpperCase() : "";
 }
-
-export function isStockCode(raw: unknown): boolean {
-  return STOCK_CODE_RE.test(normalizeStockCode(raw));
-}

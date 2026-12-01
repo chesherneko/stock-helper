@@ -91,7 +91,7 @@ AI 코딩 도구는 반드시 기존 코드의 아키텍처(`route.ts → lib/se
 ### 6.3 장중 시간 인식 + 선택형 자동 새로고침 (2분 주기)
 PC 모니터 옆에 HTS 보조창으로 띄워둘 때 수동 새로고침 번거로움을 없애되, 장 외 시간에는 불필요한 호출을 완전히 막는다.
 
-- **장 운영 시간 판별 유틸 (`src/lib/briefing/kst.ts` 확장):**
+- **장 운영 시간 판별 유틸 (`src/lib/time/kst.ts` (당시 `src/lib/briefing/kst.ts`) 확장):**
   - KST 기준 평일 `08:55 ~ 15:35`을 `MARKET_OPEN`, 평일 `08:00 ~ 08:54`를 `PRE_MARKET`, 그 외 및 주말을 `MARKET_CLOSED`로 판별.
 - **UI (`TopBriefingBar.tsx`, `MarketHeatmap.tsx`, `WatchlistView.tsx`):**
   - 상단 바에 현재 시장 상태 배지 표시(`● 장중` / `장 시작 전` / `장 마감 · 직전 종가`).

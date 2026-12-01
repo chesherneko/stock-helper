@@ -49,9 +49,3 @@ export function describeStop(c: TargetCheck): string | null {
   }
   return `${Math.abs(c.stopGapPct).toFixed(1)}% 더 내리면 이탈`;
 }
-
-/** +4.2% / -2.8% / 0.0% */
-export function formatGap(v: number): string {
-  const s = Math.abs(v).toFixed(1);
-  return v > 0 ? `+${s}%` : v < 0 ? `-${s}%` : `${s}%`;
-}

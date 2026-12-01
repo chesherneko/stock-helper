@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ExternalLink, Sparkles } from "lucide-react";
+import { ExternalLink, Sparkles } from "lucide-react";
 import type { ArticleBlock, NewsLink, NewsReadResponse, NewsSummaryResponse } from "@/types";
 import { api } from "@/lib/client/api";
-import { formatKst } from "@/lib/client/useStockResource";
-import { SkeletonLines } from "@/components/ui/PhaseNotice";
+import { formatKst } from "@/lib/format/date";
+import { LoadingBox } from "@/components/ui/Skeleton";
 import { useAutoRetry } from "@/lib/client/useAutoRetry";
-import { AutoRetryNote } from "./DetailCommon";
+import { AutoRetryNote, MiniTag } from "@/components/ui/Notice";
 
 /**
  * 본문 사진: 언론사 서버에서 바로 불러옴 (우리 서버는 저장·중계하지 않음).
@@ -37,14 +37,9 @@ function ArticleSummary({ summary }: { summary: NewsSummaryResponse | null }) {
       <p className="mb-2 flex items-center gap-1.5 text-sm font-bold">
         <Sparkles className="size-4" aria-hidden />
         요약
-        <span className="rounded-md bg-surface-3 px-1.5 py-0.5 text-xs font-semibold text-muted">AI</span>
+        <MiniTag>AI</MiniTag>
       </p>
-      {!summary && (
-        <div aria-busy="true">
-          <p className="mb-2 text-sm text-muted">기사를 요약하고 있어요…</p>
-          <SkeletonLines rows={2} />
-        </div>
-      )}
+      {!summary && <LoadingBox message="기사를 요약하고 있어요…" rows={2} boxed={false} small />}
       {summary?.ok && (
         <ul className="space-y-1.5 text-base leading-relaxed">
           {summary.lines.map((l, i) => (
@@ -87,18 +82,20 @@ function Block({ block }: { block: ArticleBlock }) {
   }
 }
 
+/** 본문 보기에 필요한 기사 정보 (NewsLink·RadarNewsItem 모두 그대로 넘길 수 있음) */
+export type NewsArticleRef = Pick<NewsLink, "title" | "press" | "published_at" | "url">;
+
 /**
- * 읽기 모드: 서버가 그 순간 원문에서 뽑은 본문을 패널 안에서 보여줍니다.
+ * 기사 본문 (AI 요약 + 원문에서 그 순간 뽑은 본문 + 원문 링크).
  * 본문은 저장하지 않고, 큰 글씨 모드(rem 단위)를 그대로 따릅니다.
+ * 화면에서는 직접 쓰지 말고 NewsReaderSheet 로 띄우세요.
  */
-export function NewsReader({ news, onBack, inSheet = false }: { news: NewsLink; onBack: () => void; inSheet?: boolean }) {
+export function NewsReader({ news }: { news: NewsArticleRef }) {
   const [data, setData] = useState<NewsReadResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<NewsSummaryResponse | null>(null);
-  const topRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!inSheet) topRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
     const ctrl = new AbortController();
     setData(null);
     setError(null);
@@ -107,7 +104,7 @@ export function NewsReader({ news, onBack, inSheet = false }: { news: NewsLink; 
       .then((r) => !ctrl.signal.aborted && setData(r))
       .catch((e: unknown) => !ctrl.signal.aborted && setError(e instanceof Error ? e.message : "본문을 불러오지 못했어요."));
     return () => ctrl.abort();
-  }, [news.url, inSheet]);
+  }, [news.url]);
 
   // 기사 요약은 본문과 따로, 동시에 요청 (요약이 늦어도 본문은 먼저 보임)
   const summaryCtrl = useRef<AbortController | null>(null);
@@ -154,17 +151,7 @@ export function NewsReader({ news, onBack, inSheet = false }: { news: NewsLink; 
   );
 
   return (
-    <article ref={topRef} className="flex flex-col gap-4 scroll-mt-4">
-      {!inSheet && (
-        <button
-          type="button"
-          onClick={onBack}
-          className="flex min-h-12 items-center gap-1.5 self-start rounded-xl bg-surface-2 px-4 font-semibold hover:bg-surface-3"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          이슈 요약으로 돌아가기
-        </button>
-      )}
+    <article className="flex flex-col gap-4">
 
       <header className="border-b border-line pb-4">
         <p className="mb-1 text-sm font-semibold text-muted">
@@ -175,12 +162,7 @@ export function NewsReader({ news, onBack, inSheet = false }: { news: NewsLink; 
         {data?.ok && data.byline && <p className="mt-1 text-sm text-muted">{data.byline}</p>}
       </header>
 
-      {!data && !error && (
-        <div aria-busy="true">
-          <p className="mb-3 text-[0.9375rem] text-muted">원문에서 본문을 가져오고 있어요…</p>
-          <SkeletonLines rows={5} />
-        </div>
-      )}
+      {!data && !error && <LoadingBox message="원문에서 본문을 가져오고 있어요…" boxed={false} />}
 
       {(error || (data && !data.ok)) && (
         <div className="flex flex-col gap-3 rounded-2xl bg-surface-2 p-5">

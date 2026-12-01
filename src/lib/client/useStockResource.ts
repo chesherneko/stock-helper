@@ -109,29 +109,3 @@ export function useStockResource<T>(code: string, fetcher: StockFetcher<T>, cach
   const reload = useCallback(() => load(false, true), [load]);
   return { data, error, loading, refreshing, refresh, retry, reload };
 }
-
-/** ISO → "11월 28일 오후 5:47" (한국 시간) */
-export function formatKst(iso: string | null | undefined): string {
-  if (!iso) return "-";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "-";
-  return d.toLocaleString("ko-KR", {
-    timeZone: "Asia/Seoul",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-/** ISO → "12분 전" / "3시간 전" / "2일 전" */
-export function timeAgo(iso: string, now = Date.now()): string {
-  const t = new Date(iso).getTime();
-  if (!Number.isFinite(t) || t <= 0) return "";
-  const min = Math.max(0, Math.round((now - t) / 60000));
-  if (min < 1) return "방금";
-  if (min < 60) return `${min}분 전`;
-  const h = Math.round(min / 60);
-  if (h < 24) return `${h}시간 전`;
-  return `${Math.round(h / 24)}일 전`;
-}

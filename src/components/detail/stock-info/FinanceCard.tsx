@@ -3,11 +3,11 @@
 import { ExternalLink, Sparkles } from "lucide-react";
 import { FS_DIV_LABEL, type FinancialPeriodRow, type FinancialResponse, type FinancialSummary, type SignalLevel } from "@/types";
 import type { AutoRetryState } from "@/lib/client/useAutoRetry";
-import { formatEok, formatPercent } from "@/lib/format/money";
+import { formatEok, formatPercent, krw } from "@/lib/format/money";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
-import { AutoRetryNote, ErrorBox, SourceTag } from "../DetailCommon";
+import { AutoRetryNote, ErrorBox, SourceTag } from "@/components/ui/Notice";
 import { StackBar } from "./charts/MiniBars";
-import { CardSkeleton, Expand, InfoCard, Stat, krw } from "./common";
+import { CardSkeleton, Expand, InfoCard, Stat } from "./common";
 
 const SIGNAL: Record<SignalLevel, { tone: BadgeTone; icon: string; label: string }> = {
   GREEN: { tone: "good", icon: "🟢", label: "재무 안정" },

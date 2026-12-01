@@ -47,3 +47,37 @@ export function formatShares(qty: number | null | undefined): string {
   if (abs >= 10_000) return `${sign}${(abs / 10_000).toFixed(1)}만주`;
   return `${sign}${abs.toLocaleString("ko-KR")}주`;
 }
+
+// ─────────────────────────────────────────────────────────────
+// 화면 표시용 (값이 없으면 "—")
+// ─────────────────────────────────────────────────────────────
+
+/** 12345.6 → "12,346원" */
+export function won(v: number | null | undefined): string {
+  return v === null || v === undefined || !Number.isFinite(v) ? "—" : `${Math.round(v).toLocaleString("ko-KR")}원`;
+}
+
+/** 원 → "19조 5,253억" */
+export function krw(v: number | null | undefined): string {
+  return v === null || v === undefined ? "—" : formatKrwShort(v);
+}
+
+/** 억원 → "1,049조 4,070억원" / "182억원" / "0.2억원" */
+export function eokText(eok: number | null | undefined): string {
+  if (eok === null || eok === undefined || !Number.isFinite(eok)) return "—";
+  if (Math.abs(eok) < 1) return `${eok.toFixed(1)}억원`;
+  return `${formatKrwShort(eok * 1e8)}원`;
+}
+
+/** 억원 → 좁은 표용 "1,049조" / "7,889억" */
+export function eokCompact(eok: number | null | undefined): string {
+  if (eok === null || eok === undefined || !Number.isFinite(eok)) return "—";
+  if (Math.abs(eok) >= 10_000) return `${Math.round(eok / 10_000).toLocaleString("ko-KR")}조`;
+  return `${Math.round(eok).toLocaleString("ko-KR")}억`;
+}
+
+/** 12.34 → "+12.3%" (sign=false 면 부호 없이), 값이 없으면 "—" */
+export function pct(v: number | null | undefined, sign = true): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  return `${sign && v > 0 ? "+" : ""}${v.toFixed(1)}%`;
+}

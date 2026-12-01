@@ -36,11 +36,3 @@ export function Badge({
     </span>
   );
 }
-
-export function MarketBadge({ market }: { market: string }) {
-  return (
-    <span className="text-muted">
-      {market === "KOSPI" ? "코스피" : market === "KOSDAQ" ? "코스닥" : market}
-    </span>
-  );
-}

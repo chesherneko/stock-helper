@@ -3,7 +3,6 @@ import { timed } from "@/lib/net/timing";
 import type {
   AnalystConsensus,
   HeatmapItem,
-  HeatmapPayload,
   InvestorDay,
   OhlcvBar,
   OverviewDividendFallback,
@@ -15,7 +14,6 @@ import type {
 } from "@/types";
 import { assertStockCode } from "@/lib/repo/watchlist";
 import { getStock, listStocksBySector } from "@/lib/repo/stocks";
-import { readCache } from "@/lib/repo/cache";
 import { fetchNaverOverview, fetchRevenueMix, type NaverOverviewRaw, type ParsedWiseReport } from "@/lib/adapters/naverOverview";
 import {
   buildInvestorFlowSummary,
@@ -29,6 +27,7 @@ import {
 import { getDailyBarsQuiet } from "./stockChart";
 import { getInvestorFlow } from "./stockInvestors";
 import { getQuotes } from "./watchlistQuotes";
+import { readHeatmapSnapshot } from "./marketHeatmap";
 
 /**
  * [종목 정보] overview 조립 — 시세·52주·수급·동종업계·애널리스트·배당 보조값.
@@ -144,10 +143,7 @@ function buildDividendFallback(raw: NaverOverviewRaw): OverviewDividendFallback 
 
 /** 히트맵 스냅샷(외부 요청 0회)에서 시가총액·PER 보충용 맵 */
 async function snapshotByCode(): Promise<Map<string, HeatmapItem>> {
-  const snap = await readCache<HeatmapPayload>("heatmap_cache", "ALL", { allowExpired: true }).catch(() => null);
-  const map = new Map<string, HeatmapItem>();
-  for (const i of [...(snap?.payload.items ?? []), ...(snap?.payload.top_trading ?? [])]) map.set(i.stock_code, i);
-  return map;
+  return (await readHeatmapSnapshot()).byCode;
 }
 
 /** 네이버 동일업종이 비었을 때: stock_master 같은 섹터 종목 중 시가총액이 큰 4개 + 시세 */
