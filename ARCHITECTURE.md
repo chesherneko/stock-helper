@@ -105,6 +105,8 @@ const close = useCallback(() => setReading(null), []);
 | 파일 | 내용 |
 | --- | --- |
 | `detail/DetailCommon.tsx` | `RefreshRow`(기준 시각 + 새로고침), `SectionTitle` |
+| `detail/oscillatorZonesPrimitive.ts` | 차트 하단 0~100 보조지표 칸의 과매수·과매도 음영 + 칸 제목 (lightweight-charts 프리미티브) |
+| `detail/OscillatorFigure.tsx` | 도움말 스토캐스틱·RSI 설명 그림 (SVG, 라이트/다크 자동) |
 | `detail/stock-info/common.tsx` | `SECTIONS`, `InfoCard`, `CollapsedCard`, `CardSkeleton`, `Expand`, `Stat`, `KeyValue` |
 | `main/MarketCommon.tsx` | `MarketFilter`(전체·코스피·코스닥), `MarketRefresh` — 히트맵·순위 공용 |
 | `main/radar/radarCommon.tsx` | `useRadarData`, `ImpactBadge`, `SyncBar` |
@@ -135,6 +137,7 @@ const close = useCallback(() => setReading(null), []);
 | `time/kst.ts` | `kstDate`(YYYY-MM-DD), `kstYmd`(YYYYMMDD), `kstTime`(HH:MM), `kstClock`, `kstMarketStatus` — 서버가 UTC 라 날짜 계산은 꼭 이것으로 |
 | `text/html.ts` | `cleanHtmlText`(기사 제목·요약), `decodeEntities`, `stripTagsLoose`(시세 표 칸) |
 | `math.ts` | `round1`, `round2` |
+| `analysis/oscillators.ts` | 스토캐스틱 슬로우(8·2·3)·RSI(9) 계산, 골든·데드크로스·기준선 돌파 신호, 1줄 판단 문구. 차트 하단 보조지표 칸은 `ChartAnalysisResponse.oscillator` 로 내려가 같은 차트의 아래 칸(pane 1)에 그려짐 |
 | `stockCode.ts` | `STOCK_CODE_RE`, `normalizeStockCode` |
 | `types/stock.ts` | `marketLabel`(코스피/코스닥), `toStockItem`(시세 항목 → `selectStock` 용 4필드) |
 | `repo/cache.ts` | Supabase 캐시 테이블 읽기·쓰기 (`readCache`/`writeCache`, 인메모리 폴백) |
