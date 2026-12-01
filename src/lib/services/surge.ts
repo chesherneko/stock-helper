@@ -177,7 +177,7 @@ async function scanMarket(today: string): Promise<Scan> {
     if (e.base && (!base_date || e.base > base_date)) base_date = e.base;
     if (e.hit) hits.push({ ...candidates[i], candle: e.hit });
   });
-  if (failed) notices.push(`${failed}개 종목은 일봉을 받지 못해 빼고 찾았어요.`);
+  // 일봉을 못 받은 종목은 조용히 빼고 찾음 (화면 안내 없이 로그로만 남김)
   console.info("[surge]", JSON.stringify({ coverage, candidates: candidates.length, hits: hits.length, failed }));
   return { today, at: Date.now(), coverage, base_date, hits, scanned, notices };
 }
