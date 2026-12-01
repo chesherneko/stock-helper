@@ -116,11 +116,50 @@ function isBlockSignal(status: number): boolean {
   return status === 429 || status === 403;
 }
 
+/** 다시 시도 설정 (배치 스크립트용. 레이더 화면은 기본값 0 = 바로 실패) */
+export interface DartRetryOptions {
+  /** 일시 오류일 때 추가로 시도할 횟수 */
+  retries?: number;
+  /** n번째 재시도 전 기다릴 시간 (ms). 기본: 10초 → 30초 → 60초 */
+  delayMs?: (attempt: number) => number;
+  /** 재시도 직전 알림 (로그용) */
+  onRetry?: (attempt: number, err: UpstreamError) => void;
+}
+
+const DEFAULT_RETRY_DELAYS = [10_000, 30_000, 60_000];
+
+/** 응답 앞부분을 한 줄로 (로그용, 인증키는 들어가지 않음) */
+function snippet(text: string): string {
+  return text.replace(/\s+/g, " ").trim().slice(0, 160) || "(빈 응답)";
+}
+
 /**
  * 제한기를 거쳐 DART JSON API 호출. status "000"·"013" 은 정상 반환,
  * "020"·HTTP 429/403 은 회로를 끊고 DartCircuitOpenError, 그 밖의 오류는 UpstreamError.
+ * 연결 실패·시간 초과·HTTP 5xx·JSON 이 아닌 응답(점검 안내 HTML, 잘린 응답 등)은 retryable 로 표시되고,
+ * retry.retries 만큼 간격을 두고 다시 시도합니다 (재시도도 제한기를 거침).
  */
 export async function dartLimitedJson(
+  limiter: DartRateLimiter,
+  apiKey: string,
+  path: string,
+  params: Record<string, string>,
+  retry: DartRetryOptions = {},
+): Promise<DartJson> {
+  const retries = Math.max(0, retry.retries ?? 0);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await dartJsonOnce(limiter, apiKey, path, params);
+    } catch (err) {
+      if (!(err instanceof UpstreamError) || !err.retryable || err instanceof DartCircuitOpenError || attempt >= retries) throw err;
+      retry.onRetry?.(attempt + 1, err);
+      const delay = retry.delayMs?.(attempt + 1) ?? DEFAULT_RETRY_DELAYS[Math.min(attempt, DEFAULT_RETRY_DELAYS.length - 1)];
+      await sleep(delay);
+    }
+  }
+}
+
+async function dartJsonOnce(
   limiter: DartRateLimiter,
   apiKey: string,
   path: string,
@@ -128,17 +167,36 @@ export async function dartLimitedJson(
 ): Promise<DartJson> {
   return limiter.run(async () => {
     const qs = new URLSearchParams({ crtfc_key: apiKey, ...params });
-    const res = await fetchWithTimeout("dart", `${DART_BASE}/${path}?${qs.toString()}`, {}, 15_000);
+    let res: Response;
+    try {
+      res = await fetchWithTimeout("dart", `${DART_BASE}/${path}?${qs.toString()}`, {}, 15_000);
+    } catch (err) {
+      // 연결 실패·시간 초과는 잠시 뒤 풀릴 수 있음
+      if (err instanceof UpstreamError) throw new UpstreamError("dart", "error", err.message, { cause: err.cause, retryable: true });
+      throw err;
+    }
     if (isBlockSignal(res.status)) {
       limiter.trip(`HTTP ${res.status}`);
       throw new DartCircuitOpenError(`HTTP ${res.status}`);
     }
-    if (!res.ok) throw new UpstreamError("dart", "error", `Open DART 서버 응답 오류(${res.status})예요.`);
+    if (!res.ok) {
+      throw new UpstreamError("dart", "error", `Open DART 서버 응답 오류(${res.status})예요.`, { retryable: res.status >= 500 });
+    }
+    let text = "";
     let json: DartJson;
     try {
-      json = (await res.json()) as DartJson;
-    } catch {
-      throw new UpstreamError("dart", "error", "Open DART 응답을 읽지 못했어요.");
+      text = await res.text();
+      json = JSON.parse(text) as DartJson;
+    } catch (err) {
+      // JSON 대신 XML 로 요청 제한(020)을 알려 오는 경우도 회로를 끊음
+      if (/<status>\s*020\s*<\/status>/.test(text)) {
+        limiter.trip("status 020");
+        throw new DartCircuitOpenError("status 020");
+      }
+      throw new UpstreamError("dart", "error", "Open DART 응답을 읽지 못했어요.", {
+        cause: new Error(`JSON 이 아닌 응답 (HTTP ${res.status}): ${snippet(text)}`, { cause: err }),
+        retryable: true,
+      });
     }
     const status = String(json.status ?? "");
     if (status === "000" || status === DART_NO_DATA) return { ...json, status };
@@ -147,7 +205,10 @@ export async function dartLimitedJson(
       throw new DartCircuitOpenError("status 020");
     }
     const kind = status === "010" || status === "011" || status === "901" ? "missing_key" : "error";
-    throw new UpstreamError("dart", kind, `Open DART 오류(${status}): ${json.message ?? "알 수 없는 오류"}`);
+    // 800: 시스템 점검, 900: 정의되지 않은 오류 → 잠시 뒤 풀릴 수 있음
+    throw new UpstreamError("dart", kind, `Open DART 오류(${status}): ${json.message ?? "알 수 없는 오류"}`, {
+      retryable: status === "800" || status === "900",
+    });
   });
 }
 
