@@ -53,7 +53,7 @@ export interface SurgeReason {
   stock_code: string;
   stock_name: string;
   change_pct: number;
-  /** 묶음 이름 (예: "2차전지", "실적 발표"). 이유를 찾지 못하면 "이유 확인 어려움" */
+  /** 이유를 한마디로 (예: "2차전지", "실적 발표"). 이유를 찾지 못하면 "이유 확인 어려움" */
   theme: string;
   reason: string;
   /** NEWS·DISCLOSURE: 자료에 근거 / UNCLEAR: 자료로 확인 안 됨 */
@@ -61,19 +61,13 @@ export interface SurgeReason {
   sources: SurgeSourceLink[];
 }
 
-export interface SurgeThemeGroup {
-  theme: string;
-  reasons: SurgeReason[];
-}
-
 /** GET /api/surge/reasons */
 export interface SurgeReasonsResponse {
   ok: boolean;
   ai_generated: boolean;
   base_date: string | null;
-  /** 전체 흐름 2~3줄 (AI 실패 시 빈 배열) */
-  overview: string[];
-  groups: SurgeThemeGroup[];
+  /** 종목별 이유 (목록 각 줄 아래에 붙여 보여 줌) */
+  reasons: SurgeReason[];
   notice: string | null;
   /** AI 가 붐벼 잠시 뒤 다시 하면 될 때 */
   retry?: boolean;
