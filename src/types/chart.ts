@@ -1,14 +1,14 @@
 /** [Phase 3] 차트 분석 탭 */
 export type ChartPreset = "ma" | "sr" | "bb" | "candle" | "stoch" | "rsi" | "none";
 
-/** 드롭다운에 보이는 6종 (none 은 [초기화] 버튼 전용) */
+/** 드롭다운에 보이는 6종 (none 은 [초기화] 버튼 전용). 이 순서가 [설명] 팝업 탭 순서도 정함 */
 export const CHART_PRESETS: { value: Exclude<ChartPreset, "none">; label: string }[] = [
   { value: "ma", label: "이동평균선 & 정배열" },
+  { value: "stoch", label: "스토캐스틱 슬로우 (8·2·3)" },
+  { value: "rsi", label: "RSI (9)" },
   { value: "sr", label: "수평 지지·저항 & 매물대" },
   { value: "bb", label: "볼린저 밴드 (변동성)" },
   { value: "candle", label: "핵심 캔들 패턴" },
-  { value: "stoch", label: "스토캐스틱 슬로우 (8·2·3)" },
-  { value: "rsi", label: "RSI (9)" },
 ];
 
 export const CHART_PRESET_VALUES: readonly ChartPreset[] = ["ma", "sr", "bb", "candle", "stoch", "rsi", "none"];
