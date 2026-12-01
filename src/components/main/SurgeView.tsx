@@ -19,7 +19,7 @@ import { AutoRetryNote, EmptyBox, ErrorBox, HintLine, MiniTag, NoticeList, Sourc
 
 /**
  * [급등 장대양봉] 5번째 메인 탭.
- * 전 거래일 10% 이상 상승 + 장대양봉 종목 목록 → [AI에게 왜 올랐는지 묻기] 한 번으로 모든 종목의 이유를 테마별로 정리.
+ * 전 거래일 10% 이상 상승 + 장대양봉 종목 목록 → 이어서 AI 가 모든 종목의 상승 이유를 한 번에 테마별로 정리 (버튼 없이 자동).
  */
 
 type Where = "ALL" | "watch" | "leading" | "heatmap";
@@ -50,6 +50,7 @@ export function SurgeView() {
     ] as const
   ).map((c) => ({ ...c, count: items.filter((i) => inWhere(i, c.id)).length }));
   const shown = items.filter((i) => inWhere(i, where));
+  const hitCodes = useMemo(() => (data?.items ?? []).map((i) => i.stock_code).sort(), [data]);
 
   return (
     <section aria-label="급등 장대양봉" className="flex flex-col gap-3 px-2">
@@ -124,57 +125,52 @@ export function SurgeView() {
               })}
             </ul>
           )}
-          <SurgeReasons codes={codes} count={items.length} baseDate={data?.base_date ?? null} />
+          <SurgeReasons codes={codes} hitCodes={hitCodes} baseDate={data?.base_date ?? null} />
         </>
       )}
     </section>
   );
 }
 
-/** 찾은 종목 전부를 한 번에 AI 에게 물어 테마별로 정리 (버튼을 눌렀을 때만) */
-function SurgeReasons({ codes, count, baseDate }: { codes: string[]; count: number; baseDate: string | null }) {
-  const [res, setRes] = useState<SurgeReasonsResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+/**
+ * 찾은 종목 전부를 한 번에 AI 에게 물어 테마별로 정리.
+ * 목록이 뜨면 바로 이어서 불러오고(버튼 없이), 같은 종목 묶음이면 브라우저에 30분 보관해 탭을 오가도 다시 묻지 않음.
+ */
+const REASONS_TTL_MS = 30 * 60_000;
 
-  const run = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setRes(await api.getSurgeReasons(codes));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "AI 정리를 불러오지 못했어요.");
-    } finally {
-      setLoading(false);
-    }
-  };
-  const autoRetry = useAutoRetry(!!res && !res.ok && !!res.retry, () => void run(), `${baseDate}:${codes.join(",")}`);
+function SurgeReasons({ codes, hitCodes, baseDate }: { codes: string[]; hitCodes: string[]; baseDate: string | null }) {
+  const key = `${baseDate}:${hitCodes.join(",")}|${codes.join(",")}`;
+  const { data: res, error, loading, refreshing, refresh } = useStockResource<SurgeReasonsResponse>(
+    key,
+    (_k, _force, signal) => api.getSurgeReasons(codes, signal),
+    { kind: "surge-reasons", ttlMs: REASONS_TTL_MS },
+  );
+  const busy = loading || refreshing;
+  const autoRetry = useAutoRetry(!!res && !res.ok && !!res.retry, () => void refresh(), key);
+  const count = hitCodes.length;
 
   return (
     <section className="flex flex-col gap-3 rounded-2xl border border-line p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-lg font-bold">
+            <Sparkles className={`size-[1.1rem] ${busy ? "animate-pulse" : ""}`} aria-hidden />
             왜 올랐을까?
             {res && res.groups.length > 0 && <SourceTag ai={res.ai_generated} />}
           </h3>
           <p className="text-[0.9375rem] text-muted break-keep">
-            위 {count}개 종목의 최근 기사·공시 제목을 모아 AI에게 한 번에 물어보고, 같은 이유끼리 묶어 정리해 드려요.
+            위 {count}개 종목의 최근 기사·공시 제목을 모아 AI에게 한 번에 물어보고, 같은 이유끼리 묶어 정리했어요.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void run()}
-          disabled={loading}
-          className="flex min-h-12 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 font-semibold text-on-primary hover:opacity-90 disabled:opacity-60"
-        >
-          <Sparkles className={`size-4 ${loading ? "animate-pulse" : ""}`} aria-hidden />
-          {loading ? "기사 모으고 묻는 중…" : res ? "다시 묻기" : "AI에게 이유 묻기"}
-        </button>
+        {res && <RefreshButton refreshing={refreshing} onRefresh={refresh} busyLabel="다시 묻는 중" />}
       </div>
       {loading && !res && <LoadingBox message="종목마다 기사·공시를 모아 AI에게 묻고 있어요… (30초쯤 걸려요)" />}
-      <AutoRetryNote state={autoRetry} busy={loading} />
-      {(error || res?.notice) && <NoticeList notices={[error ?? res?.notice ?? ""]} />}
+      <AutoRetryNote state={autoRetry} busy={busy} />
+      {error && !res ? (
+        <ErrorBox message={error} onRetry={refresh} />
+      ) : (
+        (error || res?.notice) && <NoticeList notices={[error ?? res?.notice ?? ""]} />
+      )}
 
       {res && res.overview.length > 0 && (
         <ul className="space-y-1.5 rounded-xl bg-surface-2 p-4 text-base leading-relaxed">
