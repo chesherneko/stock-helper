@@ -15,9 +15,11 @@ import type {
 import type {
   ChartAiResponse,
   ChartAnalysisResponse,
+  ChartMarker,
   ChartPreset,
   ChartRange,
   OhlcvBar,
+  OscillatorPanel,
   StockSearchItem,
   SummaryPoint,
 } from "@/types";
@@ -35,6 +37,7 @@ import { AutoRetryNote, ErrorBox, NoticeList, SourceTag } from "@/components/ui/
 import { useAutoRetry } from "@/lib/client/useAutoRetry";
 import { ChartHelpModal } from "./ChartHelpModal";
 import { VolumeProfilePrimitive, type VolumeProfileColors } from "./volumeProfilePrimitive";
+import { OscillatorZonesPrimitive, type OscZoneColors } from "./oscillatorZonesPrimitive";
 import { won } from "@/lib/format/money";
 
 type LW = typeof import("lightweight-charts");
@@ -47,12 +50,31 @@ interface ChartApi {
   markers: ISeriesMarkersPluginApi<Time>;
 }
 
+/** 하단 보조지표 패널(스토캐스틱·RSI): 거래량 아래 별도 칸(pane 1)에 그리고, 바꿀 때 칸째 지움 */
+interface OscOverlay {
+  series: ISeriesApi<"Line">[];
+  markers: ISeriesMarkersPluginApi<Time> | null;
+  zones: OscillatorZonesPrimitive | null;
+}
+
 /** 프리셋마다 새로 그렸다가 바꿀 때 모두 지우는 오버레이 */
 interface Overlay {
   lines: ISeriesApi<"Line">[];
   priceLines: IPriceLine[];
   profile: VolumeProfilePrimitive | null;
+  osc: OscOverlay | null;
 }
+
+const EMPTY_OVERLAY = (): Overlay => ({ lines: [], priceLines: [], profile: null, osc: null });
+
+/** 보조지표 패널이 들어가는 칸 번호 (0 = 캔들·거래량) */
+const OSC_PANE = 1;
+/**
+ * 캔들 칸 : 보조지표 칸 높이 비율. 컨테이너를 24rem → 35rem 으로 늘리면서 약 11rem 을 보조지표에 주므로
+ * 캔들 칸 높이는 보조지표가 없을 때와 거의 같게 유지됩니다.
+ */
+const MAIN_STRETCH = 24;
+const OSC_STRETCH = 11;
 
 function candleColor(b: OhlcvBar): string {
   return b.close > b.open ? UP_COLOR : b.close < b.open ? DOWN_COLOR : FLAT_COLOR;
@@ -69,6 +91,17 @@ function profileColors(theme: ChartTheme): VolumeProfileColors {
     : { bar: "rgba(107, 118, 132, 0.18)", poc: "rgba(245, 158, 11, 0.4)" };
 }
 
+function oscZoneColors(theme: ChartTheme): OscZoneColors {
+  return {
+    up: theme.dark ? "rgba(229, 57, 53, 0.12)" : "rgba(229, 57, 53, 0.08)",
+    down: theme.dark ? "rgba(30, 136, 229, 0.12)" : "rgba(30, 136, 229, 0.08)",
+    text: theme.ink,
+    textBg: hexAlphaSafe(theme.bg, 0.85),
+    fontSize: Math.round(theme.fontSize * 0.8),
+    fontFamily: theme.fontFamily,
+  };
+}
+
 function chartOptions(theme: ChartTheme, lw: LW) {
   return {
     layout: {
@@ -76,6 +109,7 @@ function chartOptions(theme: ChartTheme, lw: LW) {
       textColor: theme.muted,
       fontSize: Math.round(theme.fontSize * 0.75),
       fontFamily: theme.fontFamily,
+      panes: { separatorColor: theme.line, separatorHoverColor: hexAlphaSafe(theme.line, 0.6), enableResize: false },
     },
     grid: {
       vertLines: { color: hexAlphaSafe(theme.line, 0.6) },
@@ -120,6 +154,8 @@ const PRESET_LABEL: Record<ChartPreset, string> = {
   sr: "수평 지지·저항 & 매물대",
   bb: "볼린저 밴드",
   candle: "핵심 캔들 패턴",
+  stoch: "스토캐스틱 슬로우 (8·2·3)",
+  rsi: "RSI (9)",
   none: "캔들만",
 };
 
@@ -140,7 +176,7 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
 
   const elRef = useRef<HTMLDivElement>(null);
   const [chartApi, setChartApi] = useState<ChartApi | null>(null);
-  const overlayRef = useRef<Overlay>({ lines: [], priceLines: [], profile: null });
+  const overlayRef = useRef<Overlay>(EMPTY_OVERLAY());
   const barsKeyRef = useRef("");
   /** [Phase 6] 내 목표가·손절가 점선 (프리셋과 무관하게 항상 표시) */
   const watchLinesRef = useRef<IPriceLine[]>([]);
@@ -233,7 +269,7 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
     return () => {
       disposed = true;
       ro?.disconnect();
-      overlayRef.current = { lines: [], priceLines: [], profile: null };
+      overlayRef.current = EMPTY_OVERLAY();
       watchLinesRef.current = [];
       barsKeyRef.current = "";
       chart?.remove();
@@ -248,6 +284,7 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
     if (!chartApi) return;
     chartApi.chart.applyOptions(chartOptions(theme, chartApi.lw));
     overlayRef.current.profile?.setColors(profileColors(theme));
+    overlayRef.current.osc?.zones?.setColors(oscZoneColors(theme));
   }, [chartApi, theme]);
 
   // ── 캔들 + 거래량 (일봉이 바뀔 때만 다시 넣음) ──
@@ -277,7 +314,14 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
     for (const pl of o.priceLines) a.candle.removePriceLine(pl);
     if (o.profile) a.candle.detachPrimitive(o.profile);
     a.markers.setMarkers([]);
-    overlayRef.current = { lines: [], priceLines: [], profile: null };
+    if (o.osc) {
+      o.osc.markers?.detach();
+      if (o.osc.zones) o.osc.series[0]?.detachPrimitive(o.osc.zones);
+      for (const s of o.osc.series) a.chart.removeSeries(s);
+    }
+    // 빈 칸은 보통 자동으로 사라지지만, 혹시 남아 있으면 지워 캔들 칸 높이를 원래대로
+    while (a.chart.panes().length > 1) a.chart.removePane(a.chart.panes().length - 1);
+    overlayRef.current = EMPTY_OVERLAY();
   }, []);
 
   useEffect(() => {
@@ -316,11 +360,8 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
       candle.attachPrimitive(p);
       o.profile = p;
     }
-    markers.setMarkers(
-      [...data.markers]
-        .sort((a, b) => a.time.localeCompare(b.time))
-        .map((m): SeriesMarker<Time> => ({ time: m.time, position: m.position, shape: m.shape, color: m.color, text: m.text })),
-    );
+    markers.setMarkers(toSeriesMarkers(data.markers));
+    if (data.oscillator) o.osc = drawOscillator(chartApi, data.oscillator, theme);
     // theme 는 매물대 생성 시점 색에만 쓰고, 이후 변경은 테마 effect 가 반영
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chartApi, data, preset, range, stock.stock_code, clearOverlay]);
@@ -363,6 +404,7 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
 
   const showData = data && data.stock_code === stock.stock_code ? data : null;
   const current = showData && showData.preset === preset && showData.range === range ? showData : null;
+  const oscShown = !!current?.oscillator;
 
   return (
     <div className="flex flex-col gap-4">
@@ -431,8 +473,10 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
         <div
           ref={elRef}
           role="img"
-          aria-label={`${stock.stock_name} ${RANGE_LABEL[range]} 차트, ${PRESET_LABEL[preset]}`}
-          className="h-[24rem] w-full overflow-hidden rounded-2xl border border-line"
+          aria-label={`${stock.stock_name} ${RANGE_LABEL[range]} 차트, ${PRESET_LABEL[preset]}${
+            oscShown ? ", 아래 칸에 보조지표" : ""
+          }`}
+          className={`${oscShown ? "h-[35rem]" : "h-[24rem]"} w-full overflow-hidden rounded-2xl border border-line`}
         />
         {loading && (
           <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
@@ -456,6 +500,65 @@ export function ChartTab({ stock }: { stock: StockSearchItem }) {
   );
 }
 
+function toSeriesMarkers(list: ChartMarker[]): SeriesMarker<Time>[] {
+  return [...list]
+    .sort((a, b) => a.time.localeCompare(b.time))
+    .map((m): SeriesMarker<Time> => ({ time: m.time, position: m.position, shape: m.shape, color: m.color, text: m.text }));
+}
+
+/**
+ * 스토캐스틱·RSI 를 거래량 아래 별도 칸에 그림.
+ * 같은 차트의 다른 칸이라 시간축(스크롤·확대)은 라이브러리가 캔들과 똑같이 맞춰 줍니다.
+ */
+function drawOscillator(a: ChartApi, osc: OscillatorPanel, theme: ChartTheme): OscOverlay {
+  const { lw, chart } = a;
+  // 0~100 고정 눈금 (값이 몰려 있어도 늘리지 않음)
+  const fixed = () => ({ priceRange: { minValue: 0, maxValue: 100 } });
+  const series = osc.lines.map((line) => {
+    const s = chart.addSeries(
+      lw.LineSeries,
+      {
+        color: line.color,
+        lineWidth: line.width,
+        lineStyle: line.style === 2 ? lw.LineStyle.Dashed : lw.LineStyle.Solid,
+        priceLineVisible: false,
+        lastValueVisible: true,
+        crosshairMarkerVisible: true,
+        autoscaleInfoProvider: fixed,
+        priceFormat: { type: "price", precision: 1, minMove: 0.1 },
+      },
+      OSC_PANE,
+    );
+    s.setData(line.points);
+    return s;
+  });
+  const first = series[0];
+  if (!first) return { series, markers: null, zones: null };
+  first.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.06 } });
+  for (const g of osc.guides) {
+    first.createPriceLine({
+      price: g.value,
+      color: g.color,
+      lineWidth: 1,
+      lineStyle: g.style === 2 ? lw.LineStyle.Dashed : lw.LineStyle.Solid,
+      axisLabelVisible: true,
+      title: "",
+    });
+  }
+  const zones = new OscillatorZonesPrimitive(osc.zones, osc.title, oscZoneColors(theme));
+  first.attachPrimitive(zones);
+  // 글자는 가장 최근 신호에만 달아 겹치지 않게 (나머지는 화살표·동그라미만, 뜻은 아래 범례)
+  const sorted = toSeriesMarkers(osc.markers);
+  const markers = lw.createSeriesMarkers(
+    first,
+    sorted.map((m, i) => (i === sorted.length - 1 ? m : { ...m, text: "" })),
+  );
+  const panes = chart.panes();
+  panes[0]?.setStretchFactor(MAIN_STRETCH);
+  panes[OSC_PANE]?.setStretchFactor(OSC_STRETCH);
+  return { series, markers, zones };
+}
+
 function Swatch({ color, dashed = false }: { color: string; dashed?: boolean }) {
   return (
     <span
@@ -469,9 +572,11 @@ function Swatch({ color, dashed = false }: { color: string; dashed?: boolean }) 
 /** 선 범례 + 지지·저항 가격 목록 + 매물대 설명 */
 function ChartLegend({ data }: { data: ChartAnalysisResponse }) {
   const poc = data.volume_profile ? data.volume_profile.buckets[data.volume_profile.max_index] : null;
-  if (!data.lines.length && !data.levels.length && !data.markers.length && !poc) return null;
+  const osc = data.oscillator;
+  if (!data.lines.length && !data.levels.length && !data.markers.length && !poc && !osc) return null;
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-line p-4">
+      {osc && <OscLegend osc={osc} />}
       {data.lines.length > 0 && (
         <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-[0.9375rem]">
           {data.lines.map((l) => (
@@ -515,6 +620,39 @@ function ChartLegend({ data }: { data: ChartAnalysisResponse }) {
           차트 위 화살표 {data.markers.length}개: 빨강 ▲ 상승 신호 · 파랑 ▼ 하락 신호
         </p>
       )}
+    </div>
+  );
+}
+
+/** 하단 보조지표 칸 범례: 선 + 기준선 + 신호 표시 설명 */
+function OscLegend({ osc }: { osc: OscillatorPanel }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-[0.9375rem] font-semibold">
+        아래 칸: {osc.title} <span className="font-normal text-muted">(0~100)</span>
+      </p>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-[0.9375rem]">
+        {osc.lines.map((l) => (
+          <li key={l.id} className="flex items-center gap-1.5">
+            <Swatch color={l.color} dashed={l.style === 2} />
+            {l.name}
+            {l.points.length > 0 && (
+              <strong className="font-semibold tabular-nums">{l.points[l.points.length - 1].value.toFixed(1)}</strong>
+            )}
+          </li>
+        ))}
+        {osc.guides.map((g) => (
+          <li key={g.value} className="flex items-center gap-1.5 text-muted">
+            <Swatch color={g.color} dashed />
+            {g.value} {g.label}
+          </li>
+        ))}
+      </ul>
+      <p className="text-[0.9375rem] text-muted">
+        {osc.markers.length > 0
+          ? `아래 칸 화살표 ${osc.markers.length}개: 빨강 ▲ 반등 신호 · 파랑 ▼ 주의 신호${osc.kind === "rsi" ? " · 빨간 동그라미 과열" : ""}`
+          : "이 기간에는 아래 칸 신호가 없어요."}
+      </p>
     </div>
   );
 }
@@ -623,7 +761,7 @@ function AiExplain({ code }: { code: string }) {
           <div className="min-w-0">
             <h3 className="text-lg font-bold">AI 쉬운 해설</h3>
             <p className="text-[0.9375rem] text-muted break-keep">
-              이동평균선, 지지·저항, 볼린저 밴드, 캔들 패턴을 한꺼번에 살펴보고
+              이동평균선, 지지·저항, 볼린저 밴드, 캔들 패턴, 스토캐스틱, RSI를 한꺼번에 살펴보고
               <br />
               지금 흐름, 눈여겨볼 가격, 주의할 점을 쉬운 말 3줄로 정리해 드려요.
             </p>

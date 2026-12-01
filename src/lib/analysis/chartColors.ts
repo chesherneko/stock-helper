@@ -13,3 +13,12 @@ export const MA_COLORS: Record<number, string> = {
 
 export const BB_COLORS = { middle: "#F59E0B", band: "#8B5CF6" };
 export const LEVEL_COLORS = { RESISTANCE: UP_COLOR, SUPPORT: DOWN_COLOR };
+
+/** 하단 보조지표: 스토캐스틱 %K(진한 주황) · %D(보라 점선), RSI(청록) */
+export const OSC_COLORS = {
+  stochK: "#EA580C",
+  stochD: "#8B5CF6",
+  rsi: "#0891B2",
+  /** 50 중립선 */
+  mid: "#9CA3AF",
+};

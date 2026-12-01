@@ -1,9 +1,33 @@
-import type { ChartLine, ChartMarker, ChartPreset, ChartRange, MaAlignment, OhlcvBar, PriceLevel, SummaryPoint, VolumeProfile } from "@/types";
-import { BB_COLORS, MA_COLORS } from "./chartColors";
+import type {
+  ChartLine,
+  ChartMarker,
+  ChartPreset,
+  ChartRange,
+  MaAlignment,
+  OhlcvBar,
+  OscillatorPanel,
+  PriceLevel,
+  SummaryPoint,
+  VolumeProfile,
+} from "@/types";
+import { BB_COLORS, DOWN_COLOR, MA_COLORS, OSC_COLORS, UP_COLOR } from "./chartColors";
 import { MA_PERIODS, bandBreaks, bandMarkers, bollinger, crossMarkers, findCrosses, maAlignment, sma, CROSS_LOOKBACK } from "./chartIndicators";
 import { supportResistanceLevels, volumeProfile } from "./supportResistance";
 import { PATTERN_LABEL, detectCandlePatterns, patternMarkers } from "./candlePatterns";
 import { DEFAULT_RANGE, TIMEFRAMES, barsForRange } from "./chartTimeframe";
+import {
+  OSC_SIGNAL_LABEL,
+  RSI,
+  STOCH,
+  oscMarkers,
+  rsi,
+  rsiSignals,
+  rsiVerdict,
+  stochSignals,
+  stochVerdict,
+  stochasticSlow,
+  type OscSignal,
+} from "./oscillators";
 import { won } from "@/lib/format/money";
 
 /**
@@ -23,6 +47,8 @@ export interface PresetResult {
   markers: ChartMarker[];
   levels: PriceLevel[];
   volume_profile: VolumeProfile | null;
+  /** 하단 0~100 보조지표 패널 (스토캐스틱·RSI) */
+  oscillator: OscillatorPanel | null;
   comment: string;
   /** 해설 배너에 한 줄씩 보여줄 항목 (모두 코드 계산) */
   points: SummaryPoint[];
@@ -88,6 +114,7 @@ export function analyzePreset(daily: OhlcvBar[], preset: ChartPreset, range: Cha
     markers: [],
     levels: [],
     volume_profile: null,
+    oscillator: null,
     comment: `${head} (전일 대비 ${signedPct(changePct, 2)})`,
     points: [],
     last_close: lastClose,
@@ -225,10 +252,89 @@ export function analyzePreset(daily: OhlcvBar[], preset: ChartPreset, range: Cha
       return withPoints({ markers: patternMarkers(hits) }, points);
     }
 
+    case "stoch": {
+      // 전체 이력으로 계산 → 화면 기간만 잘라 보냄 (3개월이어도 첫 봉부터 값이 있음)
+      const st = stochasticSlow(allBars);
+      const signals = stochSignals(st);
+      const k = st.k[st.k.length - 1];
+      const d = st.d[st.d.length - 1];
+      const oscillator: OscillatorPanel = {
+        kind: "stoch",
+        title: `스토캐스틱 슬로우 (${STOCH.k}·${STOCH.slowK}·${STOCH.d})`,
+        lines: [
+          { id: "stoch_k", name: "Slow %K", color: OSC_COLORS.stochK, width: 2, style: 0, points: inView(st.k) },
+          { id: "stoch_d", name: "Slow %D", color: OSC_COLORS.stochD, width: 2, style: 2, points: inView(st.d) },
+        ],
+        guides: [
+          { value: STOCH.overbought, label: "과매수", color: UP_COLOR, style: 2 },
+          { value: STOCH.oversold, label: "과매도", color: DOWN_COLOR, style: 2 },
+        ],
+        zones: [
+          { from: STOCH.overbought, to: 100, tone: "up" },
+          { from: 0, to: STOCH.oversold, tone: "down" },
+        ],
+        markers: oscMarkers(inView(signals)),
+      };
+      if (!(k && d && k.time === last.time && d.time === last.time)) {
+        return withPoints({ oscillator }, [{ label: "스토캐스틱", value: `계산할 ${unit === "week" ? "주봉" : "일봉"}이 부족해요`, tone: "neutral" }]);
+      }
+      const v = stochVerdict(k.value, d.value, signals);
+      const points: SummaryPoint[] = [
+        { label: "현재", value: `Slow %K ${k.value.toFixed(1)} / %D ${d.value.toFixed(1)}`, tone: "neutral" },
+        { label: "판단", value: v.text, tone: v.tone },
+      ];
+      const sig = lastSignal(signals);
+      if (sig) points.push(signalPoint(sig, unit));
+      return withPoints({ oscillator }, points);
+    }
+
+    case "rsi": {
+      const line = rsi(allBars);
+      const signals = rsiSignals(line);
+      const r = line[line.length - 1];
+      const oscillator: OscillatorPanel = {
+        kind: "rsi",
+        title: `RSI (${RSI.period})`,
+        lines: [{ id: "rsi", name: `RSI(${RSI.period})`, color: OSC_COLORS.rsi, width: 2, style: 0, points: inView(line) }],
+        guides: [
+          { value: RSI.overbought, label: "과매수", color: UP_COLOR, style: 2 },
+          { value: RSI.mid, label: "중립", color: OSC_COLORS.mid, style: 2 },
+          { value: RSI.oversold, label: "과매도", color: DOWN_COLOR, style: 2 },
+        ],
+        zones: [
+          { from: RSI.overbought, to: 100, tone: "up" },
+          { from: 0, to: RSI.oversold, tone: "down" },
+        ],
+        markers: oscMarkers(inView(signals)),
+      };
+      if (!(r && r.time === last.time)) {
+        return withPoints({ oscillator }, [{ label: "RSI", value: `계산할 ${unit === "week" ? "주봉" : "일봉"}이 부족해요`, tone: "neutral" }]);
+      }
+      const v = rsiVerdict(r.value, signals);
+      const points: SummaryPoint[] = [
+        { label: "현재", value: `RSI(${RSI.period}) ${r.value.toFixed(1)}`, tone: "neutral" },
+        { label: "판단", value: v.text, tone: v.tone },
+      ];
+      const sig = lastSignal(signals);
+      if (sig) points.push(signalPoint(sig, unit));
+      return withPoints({ oscillator }, points);
+    }
+
     case "none":
     default:
       return base;
   }
+}
+
+/** 최근 CROSS_LOOKBACK 봉 안의 마지막 신호 */
+function lastSignal(signals: OscSignal[]): OscSignal | undefined {
+  const s = signals[signals.length - 1];
+  return s && s.bars_ago < CROSS_LOOKBACK ? s : undefined;
+}
+
+function signalPoint(s: OscSignal, unit: "day" | "week"): SummaryPoint {
+  const up = s.kind === "STOCH_GOLDEN" || s.kind === "RSI_OVERSOLD_EXIT" || s.kind === "RSI_OVERBOUGHT_ENTER";
+  return { label: "최근 신호", value: `${OSC_SIGNAL_LABEL[s.kind]} · ${md(s.time)} (${ago(s.bars_ago, unit)})`, tone: up ? "up" : "down" };
 }
 
 const FACT_PRESETS: { preset: ChartPreset; name: string }[] = [
@@ -236,6 +342,8 @@ const FACT_PRESETS: { preset: ChartPreset; name: string }[] = [
   { preset: "sr", name: "지지·저항" },
   { preset: "bb", name: "볼린저 밴드" },
   { preset: "candle", name: "캔들 패턴" },
+  { preset: "stoch", name: `스토캐스틱 슬로우 ${STOCH.k}·${STOCH.slowK}·${STOCH.d}, 과매수 ${STOCH.overbought}·과매도 ${STOCH.oversold}` },
+  { preset: "rsi", name: `RSI ${RSI.period}, 과매수 ${RSI.overbought}·과매도 ${RSI.oversold}` },
 ];
 
 /**

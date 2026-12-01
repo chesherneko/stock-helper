@@ -34,6 +34,7 @@ import imgComboUpDeadDark from "./help-images/dark/combo-up-dead.webp";
 import imgComboDownDeadLight from "./help-images/light/combo-down-dead.webp";
 import imgComboDownDeadDark from "./help-images/dark/combo-down-dead.webp";
 import { HelpGuide, type HelpGuideKey } from "./HelpGuide";
+import { RsiFigure, StochFigure } from "./OscillatorFigure";
 import { CloseButton } from "@/components/ui/CloseButton";
 
 /**
@@ -146,6 +147,109 @@ const B = ({ children, c }: { children: ReactNode; c?: "up" | "down" }) => (
   <strong className={`font-bold ${c === "up" ? "text-up" : c === "down" ? "text-down" : ""}`}>{children}</strong>
 );
 
+/** 설정값 한눈에: 숫자 칩 + 뜻 */
+function Settings({ items }: { items: { value: string; meaning: ReactNode }[] }) {
+  return (
+    <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {items.map((it) => (
+        <div key={it.value} className="flex items-start gap-3 rounded-xl bg-surface-2 px-3 py-2.5">
+          <dt className="shrink-0 rounded-lg bg-surface px-2 py-0.5 text-base font-bold tabular-nums shadow-card">{it.value}</dt>
+          <dd className="text-[0.9375rem] leading-snug break-keep">{it.meaning}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function OscFigure({ children, caption }: { children: ReactNode; caption: string }) {
+  return (
+    <figure className="overflow-hidden rounded-2xl border border-line bg-surface">
+      <div className="px-2 pt-2">{children}</div>
+      <figcaption className="border-t border-line bg-surface-2 px-4 py-2 text-[0.9375rem] text-muted">{caption}</figcaption>
+    </figure>
+  );
+}
+
+const STOCH_CONTENT = (
+  <>
+    <Lead>최근 8일 동안 주가가 움직인 폭에서, 지금 가격이 위쪽인지 아래쪽인지 0~100 점수로 보여줘요.</Lead>
+    <Points
+      items={[
+        "100에 가까우면 최근 8일 중 가장 높은 쪽, 0에 가까우면 가장 낮은 쪽에서 끝났다는 뜻이에요.",
+        <>
+          차트 <B>거래량 아래 칸</B>에 따로 그려요. <B>주황 실선</B>이 Slow %K(빠른 선), <B>보라 점선</B>이 Slow %D(느린 선)예요.
+        </>,
+      ]}
+    />
+    <Settings
+      items={[
+        { value: "8", meaning: "최근 8일(주봉은 8주)의 가장 높은 값·낮은 값과 비교해요." },
+        { value: "2", meaning: "그 점수를 2일 평균 내서 흔들림을 줄인 게 주황 선(%K)이에요." },
+        { value: "3", meaning: "주황 선을 다시 3일 평균 낸 게 보라 선(%D)이에요." },
+        { value: "80 / 20", meaning: <>80 위는 <B c="up">과매수</B>(많이 올라 숨찬 상태), 20 아래는 <B c="down">과매도</B>(많이 내려 지친 상태)예요.</> },
+      ]}
+    />
+    <OscFigure caption="주황 = Slow %K, 보라 점선 = Slow %D, 위 빨간 칸 = 80 이상, 아래 파란 칸 = 20 이하">
+      <StochFigure />
+    </OscFigure>
+    <Points
+      items={[
+        <>
+          <B c="up">골든크로스(▲)</B>: 20 근처 아래에서 주황 선이 보라 선을 위로 뚫으면, 지친 주가가 다시 힘을 내는 <B c="up">반등 신호</B>로 봐요.
+        </>,
+        <>
+          <B c="down">데드크로스(▼)</B>: 80 근처 위에서 주황 선이 보라 선을 아래로 뚫으면, 오르던 힘이 빠지는 <B c="down">주의 신호</B>로 봐요.
+        </>,
+        "20~80 사이에서 두 선이 엇갈리는 건 자주 생겨서 표시하지 않아요.",
+      ]}
+    />
+    <Caution>
+      강하게 오르는 때에는 80 위에 오래 머물기도 해요. 과매수라고 바로 내린다는 뜻은 아니니, 이동평균선 같은 큰 흐름과 함께 보세요.
+    </Caution>
+  </>
+);
+
+const RSI_CONTENT = (
+  <>
+    <Lead>최근 9일 동안 오른 힘과 내린 힘 중 어느 쪽이 셌는지 0~100 점수로 보여줘요.</Lead>
+    <Points
+      items={[
+        "50보다 높으면 오른 힘이, 낮으면 내린 힘이 더 셌다는 뜻이에요.",
+        <>
+          차트 <B>거래량 아래 칸</B>에 <B>청록색 선</B> 하나로 그려요.
+        </>,
+      ]}
+    />
+    <Settings
+      items={[
+        { value: "9", meaning: "최근 9일(주봉은 9주) 동안의 오르내림으로 계산해요. 짧게 사고파는 데 많이 쓰는 값이에요." },
+        { value: "70", meaning: <>위는 <B c="up">과매수</B>. 짧은 기간에 많이 올라 숨찬 상태예요.</> },
+        { value: "50", meaning: "가운데 선. 위면 강한 편, 아래면 약한 편이에요." },
+        { value: "30", meaning: <>아래는 <B c="down">과매도</B>. 많이 내려 지친 상태예요.</> },
+      ]}
+    />
+    <OscFigure caption="청록 = RSI(9), 위 빨간 칸 = 70 이상, 아래 파란 칸 = 30 이하, 회색 점선 = 50">
+      <RsiFigure />
+    </OscFigure>
+    <Points
+      items={[
+        <>
+          <B c="up">30 돌파(▲)</B>: 30 아래에 있다가 다시 위로 올라오면, 바닥에서 사는 사람이 들어오는 <B c="up">반등 신호</B>로 봐요.
+        </>,
+        <>
+          <B c="up">과열(●)</B>: 70을 위로 뚫으면 단기 과열이에요. 서둘러 따라 사지 않는 게 좋아요.
+        </>,
+        <>
+          <B c="down">70 이탈(▼)</B>: 70 위에 있다가 아래로 꺾이면, 이익을 챙기려는 매도가 나올 수 있다는 <B c="down">주의 신호</B>예요.
+        </>,
+      ]}
+    />
+    <Caution>
+      강하게 오르는 때에는 RSI가 70 위에 오래 머물 수 있어요. 70을 넘었다고 바로 팔 신호는 아니니, 꺾여 내려오는지를 함께 보세요.
+    </Caution>
+  </>
+);
+
 const CONTENT: Record<Exclude<HelpKey, "ma">, ReactNode> & { ma: null } = {
   ma: null, // MaContent 에서 따로 그림 (가이드 버튼이 섹션 안에 들어가야 해서)
   sr: (
@@ -207,6 +311,8 @@ const CONTENT: Record<Exclude<HelpKey, "ma">, ReactNode> & { ma: null } = {
       <Caution>캔들 모양은 하루 이틀의 모습이에요. 이동평균선이나 지지·저항선과 함께 보세요.</Caution>
     </>
   ),
+  stoch: STOCH_CONTENT,
+  rsi: RSI_CONTENT,
 };
 
 // ─────────────────────────────────────────────────────────────
@@ -390,7 +496,9 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
 
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
-  }, [tab]);
+    // 탭이 6개라 좁은 화면에서는 고른 탭이 가려질 수 있음 → 보이게 가로로 밀어 줌
+    panelRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab, open]);
 
   if (!open || typeof document === "undefined") return null;
 
