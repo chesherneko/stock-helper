@@ -9,6 +9,7 @@ import { DetailDrawer } from "@/components/detail/DetailDrawer";
 import { useApp } from "./AppProvider";
 import { TopBriefingBar } from "./TopBriefingBar";
 import { PinModal } from "./PinModal";
+import { WhatsNewModal } from "./WhatsNewModal";
 
 /**
  * SPEC 3.1 반응형 셸
@@ -68,6 +69,7 @@ export function ResponsiveShell({ supabaseReady }: { supabaseReady: boolean }) {
       {!isWide && <DetailDrawer open={drawerOpen} onClose={closeDrawer} />}
 
       <PinModal />
+      <WhatsNewModal />
 
       {toast && (
         <div

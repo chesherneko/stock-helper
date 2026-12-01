@@ -5,6 +5,8 @@ export const STORAGE_KEYS = {
   theme: "stock-helper:theme",
   /** [Phase 6] 장중 2분 자동 갱신 ("1" = 켬, 기본 꺼짐) */
   autoRefresh: "stock-helper:auto-refresh",
+  /** [새 기능 공지] 마지막으로 본 공지 날짜 (YYYY-MM-DD) — 이 날짜까지의 공지는 다시 띄우지 않음 */
+  noticeSeen: "stock-helper:notice-seen",
 } as const;
 
 export function readStorage(key: string): string | null {

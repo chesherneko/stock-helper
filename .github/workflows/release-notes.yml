@@ -1,0 +1,42 @@
+name: 새 기능 공지
+
+on:
+  schedule:
+    # 매일 08:05 KST = UTC 23:05 (주말 포함). 받침으로 08:30 KST 한 번 더.
+    # GitHub 스케줄은 혼잡하면 늦거나 건너뛸 수 있어요. 오늘 기록이 이미 있으면 예약 실행은 건너뜁니다.
+    # 정시 실행은 외부 예약 서비스(cron-job.org 등)가 매일 08:00 에 workflow_dispatch 를 호출해 맡아요 (README 참고).
+    - cron: "5 23 * * *"
+    - cron: "30 23 * * *"
+  workflow_dispatch: # Actions 탭의 "Run workflow" 버튼으로 수동 실행
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TZ: Asia/Seoul
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+      GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+      GEMINI_FALLBACK_MODEL: ${{ secrets.GEMINI_FALLBACK_MODEL }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          # 지난 공지 이후의 main 기록 전체가 필요해요
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run notes:generate

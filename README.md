@@ -158,6 +158,22 @@ npm run briefing:generate                # 실제 저장 → 새로고침하면 
 - **PC (Chrome·Edge):** 주소창 오른쪽의 **앱 설치** 아이콘(⊕) 또는 ⋮ → **앱 설치** → 작업 표시줄에 고정.
 - 오프라인 캐시(Service Worker)는 일부러 넣지 않았습니다. 시세가 오래된 캐시에 갇히지 않고, 열 때마다 최신 값을 받습니다.
 
+## 새 기능 공지 (매일 08:00)
+
+전날 08:00 ~ 오늘 08:00(KST)에 main 에 합쳐진 변경을 모아, 그날 처음 들어왔을 때 **[새로 추가된 기능]** 창을 한 번 띄워요.
+
+- `npm run notes:generate` (`scripts/generate-release-notes.ts`, 워크플로 **새 기능 공지**)
+  1. 커밋 제목 접두어로 코드가 나눠요: `feat` → 새 기능, `fix`·`perf` → 맨 아래 "자잘한 수정"에 한데 모음, `refactor`·`ci`·`docs` 등 → 화면에서 달라지는 게 없어 뺌.
+  2. Gemini 가 사용자용 짧은 문장으로 다듬어요(같은 기능을 이어서 손본 건 하나로 합침). 실패하면 커밋 제목 그대로 저장.
+  3. `release_notes` 에 날짜별 1행 저장. **새 기능이 없던 날은 공지가 뜨지 않아요** (기록만 남겨 다음 날 시작 시각으로 씀).
+- 화면은 `/api/notices`(최근 7일)에서 이 기기가 아직 안 본 공지만 보여 주고, [확인했어요]를 누르면 다시 뜨지 않아요. 며칠 안 들어오셨으면 안 본 날 것을 모아서 한 번에 보여 줘요. "봤음"은 기기(브라우저)마다 따로 기억해요.
+- `npm run notes:generate -- --dry-run` 은 DB 에 쓰지 않고 결과만 출력해요.
+
+처음 한 번 설정:
+1. Supabase SQL Editor 에서 `supabase/migrations/007_release_notes.sql` 실행
+2. cron-job.org 에 아침 브리핑과 같은 방식으로 **매일 08:00 (Asia/Seoul)** 작업을 하나 더 추가: `POST https://api.github.com/repos/<소유자>/<저장소>/actions/workflows/release-notes.yml/dispatches`, 본문 `{"ref":"main"}` (헤더는 브리핑 작업과 같음). GitHub 자체 예약(08:05·08:30)은 받침이라, 외부 예약이 이미 돌았으면 건너뛰어요.
+   GitHub Secrets 는 브리핑과 같은 값(`NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`)을 그대로 써요.
+
 ## 문의 버튼
 상단 **문의** 버튼으로 쓴 글을 관리자 메일로 보내고, Supabase `feedback` 테이블에도 남깁니다(메일이 실패해도 글은 남음).
 1. Supabase SQL Editor에서 `supabase/migrations/003_feedback.sql` 실행
