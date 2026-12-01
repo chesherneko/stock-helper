@@ -71,7 +71,7 @@ export function SurgeView() {
       <div className="flex flex-wrap items-center gap-2">
         <HintLine>
           {data?.base_date ? <b className="text-ink">{monthDay(data.base_date)}</b> : "전 거래일"}에 10% 넘게 오르면서
-          장대양봉(몸통 5% 이상 + 거래량 평소 1.5배 이상)이 나온 종목이에요. 종목마다 아래에 AI가 정리한 오른 이유를 붙였어요.
+          장대양봉(몸통 5% 이상 + 거래량 평소 1.5배 이상)이 나온 종목이에요.
         </HintLine>
         {data && (
           <span className="ml-auto text-sm text-muted tabular-nums">오늘 {hhmm(data.updated_at)}에 찾은 결과 · 하루 동안 그대로 써요</span>
