@@ -16,7 +16,14 @@ import { SyncBar, useRadarData } from "./radarCommon";
 
 type KeywordFilter = NewsKeyword | "ALL";
 
-/** [키워드 뉴스] DART 에 나오지 않는 인물·글로벌 계약 기사 (최근 48시간) */
+/** [단독] 칩은 키워드와 상관없이 [단독] 머리말 기사를 모두 보여 줌 */
+function inKeyword(item: RadarNewsItem, kw: KeywordFilter): boolean {
+  if (kw === "ALL") return true;
+  if (kw === "EXCLUSIVE") return item.exclusive;
+  return item.keyword === kw;
+}
+
+/** [키워드 뉴스] DART 에 나오지 않는 인물·글로벌 계약·주제 키워드 기사 (최근 48시간) */
 export function KeywordNewsPanel() {
   const { selectStock, selected } = useApp();
   const [kw, setKw] = useState<KeywordFilter>("ALL");
@@ -27,19 +34,19 @@ export function KeywordNewsPanel() {
     5 * 60_000,
   );
   const items = useMemo(() => data?.items ?? [], [data]);
-  const shown = kw === "ALL" ? items : items.filter((i) => i.keyword === kw);
+  const shown = items.filter((i) => inKeyword(i, kw));
 
   const closeReader = useCallback(() => setReading(null), []);
 
   const chips = [
     { id: "ALL" as KeywordFilter, label: "전체", count: items.length },
-    ...NEWS_KEYWORDS.map((k) => ({ id: k as KeywordFilter, label: NEWS_KEYWORD_LABEL[k], count: items.filter((i) => i.keyword === k).length })),
+    ...NEWS_KEYWORDS.map((k) => ({ id: k as KeywordFilter, label: NEWS_KEYWORD_LABEL[k], count: items.filter((i) => inKeyword(i, k)).length })),
   ];
 
   return (
     <div className="flex flex-col gap-3">
       <SyncBar syncedLabel={data?.synced_at ? `${hhmm(data.synced_at)} 기준` : null} refreshing={refreshing} onRefresh={refresh} />
-      <HintLine>공시에는 나오지 않는 인물 발언과 애플·아마존·글로벌 제약사 계약 기사를 모았어요. 기사 제목을 누르면 본문을 읽을 수 있어요.</HintLine>
+      <HintLine>공시에는 나오지 않는 인물 발언, 글로벌 계약, 단독·조단위 계약·기술이전·비만·데이터센터 기사를 모았어요. 주제 키워드는 상장 종목 이름이 나온 기사만 보여 드려요. 기사 제목을 누르면 본문을 읽을 수 있어요.</HintLine>
       {data && <NoticeList notices={data.notices} />}
       <ChipGroup<KeywordFilter> layout="scroll" label="키워드 고르기" items={chips} value={kw} onChange={setKw} />
 
@@ -59,7 +66,8 @@ export function KeywordNewsPanel() {
                 className="flex w-full flex-col gap-2 p-4 text-left transition-colors hover:bg-surface-2/70"
               >
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
-                  <Badge tone="info">{NEWS_KEYWORD_LABEL[n.keyword]}</Badge>
+                  {n.keyword !== "EXCLUSIVE" && <Badge tone="info">{NEWS_KEYWORD_LABEL[n.keyword]}</Badge>}
+                  {n.exclusive && <Badge tone="neutral">단독</Badge>}
                   <span>{timeAgo(n.published_at)}</span>
                   <span aria-hidden>·</span>
                   <span>{n.press}</span>
@@ -74,6 +82,9 @@ export function KeywordNewsPanel() {
                   <span className="flex-1">{n.title}</span>
                   <BookOpen className="mt-1 size-4 shrink-0 text-muted" aria-label="본문 읽기" />
                 </span>
+                {n.exclusive && (
+                  <span className="text-sm text-muted">공시로 확인되기 전 보도일 수 있어요.</span>
+                )}
                 {n.summary && (
                   <span className="text-[0.9375rem] leading-relaxed text-muted break-keep">
                     {n.summary}
