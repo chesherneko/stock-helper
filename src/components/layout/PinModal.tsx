@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Delete, Lock } from "lucide-react";
+import { useDialog } from "@/lib/client/useDialog";
 import { PIN_RE, useApp } from "./AppProvider";
 
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
@@ -26,14 +27,8 @@ export function PinModal() {
     }
   }, [pinModalOpen]);
 
-  useEffect(() => {
-    if (!pinModalOpen || !isChange) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closePinModal();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [pinModalOpen, isChange, closePinModal]);
+  // 처음 PIN 을 정할 때는 Esc 로 닫지 않음 (PIN 이 있어야 관심종목을 쓸 수 있음)
+  useDialog(pinModalOpen && isChange, closePinModal);
 
   if (!pinModalOpen) return null;
 

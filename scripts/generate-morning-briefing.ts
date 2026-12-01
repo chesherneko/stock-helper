@@ -46,7 +46,7 @@ function envValue(name: string): string {
 
 async function makeBriefing() {
   // env 를 읽은 뒤에 불러와야 GEMINI_* 값이 반영됩니다.
-  const { kstDate, kstTime } = await import("../src/lib/briefing/kst");
+  const { kstDate, kstTime } = await import("../src/lib/time/kst");
   const { fetchBriefingIndices, indexFact, FX_SYMBOL, BRIEFING_SYMBOLS } = await import("../src/lib/briefing/marketIndices");
   const { fetchBriefingNews } = await import("../src/lib/briefing/briefingNews");
   const { fallbackBriefingText, assembleBriefing } = await import("../src/lib/briefing/compose");

@@ -3,7 +3,8 @@
 import { ChevronRight } from "lucide-react";
 import type { PeerComparison, PeerStockItem } from "@/types";
 import { ChangeRate } from "@/components/ui/ChangeRate";
-import { CardSkeleton, CollapsedCard, InfoCard, eokCompact } from "./common";
+import { CardSkeleton, CollapsedCard, InfoCard } from "./common";
+import { eokCompact } from "@/lib/format/money";
 
 function perText(v: number | null): string {
   return v === null ? "—" : `${v.toFixed(1)}배`;

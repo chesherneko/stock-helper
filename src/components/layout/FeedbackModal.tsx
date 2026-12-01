@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, MessageSquareText } from "lucide-react";
 import { api } from "@/lib/client/api";
+import { useDialog } from "@/lib/client/useDialog";
 import { useApp } from "./AppProvider";
 
 const MAX = 2000;
@@ -21,12 +22,8 @@ export function FeedbackModal({ open, onClose }: { open: boolean; onClose: () =>
     setError(null);
     setSent(null);
     setTimeout(() => ref.current?.focus(), 0);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open]);
+  useDialog(open, onClose);
 
   if (!open) return null;
 

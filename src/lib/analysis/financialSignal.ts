@@ -10,6 +10,7 @@ import type {
   SignalLevel,
 } from "@/types";
 import { formatKrwShort, formatPercent } from "@/lib/format/money";
+import { round1 } from "@/lib/math";
 
 /**
  * [Phase 2] 재무제표 정규화 + 규칙 기반 신호등 (SPEC 기능 5).
@@ -272,10 +273,6 @@ export interface FinancialSignalResult {
   level: SignalLevel;
   reasons: string[];
   metrics: FinancialMetrics;
-}
-
-function round1(v: number): number {
-  return Math.round(v * 10) / 10;
 }
 
 export function computeMetrics({ annual, quarterly, isFinancial }: FinancialSignalInput): FinancialMetrics {

@@ -13,6 +13,7 @@ import { RepoError } from "@/lib/repo/errors";
 import { memDb } from "@/lib/repo/memoryStore";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { MarketDataError, fetchMarketSnapshot } from "@/lib/adapters/marketData";
+import { round2 } from "@/lib/math";
 
 /** heatmap_cache 2분 TTL. force=true 여도 30초 안에 다시 받지 않음 (외부 요청 폭주 방지) */
 export const HEATMAP_TTL_MS = 2 * 60 * 1000;
@@ -81,10 +82,6 @@ function rememberInDemo(items: HeatmapItem[]) {
   }
 }
 
-function round2(v: number): number {
-  return Math.round(v * 100) / 100;
-}
-
 /** 거래대금 상위 + 시가총액 상위를 합쳐 중복 없이 최대 100개 */
 export function pickTiles(candidates: HeatmapItem[]): HeatmapItem[] {
   const byTv = [...candidates].sort((a, b) => b.trading_value - a.trading_value);
@@ -147,6 +144,19 @@ async function refreshAll() {
   rememberInDemo(payloads.get("ALL")?.items ?? []);
   console.info("[heatmap]", JSON.stringify({ requests: snap.requests, stocks: snap.items.length }));
   return { payloads, notices: snap.notices };
+}
+
+/**
+ * 마지막으로 저장된 전체 시장 스냅샷(만료된 것도 포함)을 종목코드로 찾는 맵. 외부 요청 0회.
+ * 관심종목 시세·종목 정보(동종업계 시가총액) 보충에 함께 씁니다.
+ */
+export async function readHeatmapSnapshot(): Promise<{ byCode: Map<string, HeatmapItem>; updatedAt: string; fresh: boolean }> {
+  const snap = await readCache<HeatmapPayload>("heatmap_cache", "ALL", { allowExpired: true }).catch(() => null);
+  const byCode = new Map<string, HeatmapItem>();
+  for (const i of [...(snap?.payload.items ?? []), ...(snap?.payload.top_trading ?? [])]) byCode.set(i.stock_code, i);
+  const updatedAt = snap?.payload.updated_at ?? "";
+  const fresh = !!snap && Date.now() - new Date(updatedAt).getTime() < HEATMAP_TTL_MS;
+  return { byCode, updatedAt, fresh };
 }
 
 export function parseMarket(raw: string | null): HeatmapMarketFilter {

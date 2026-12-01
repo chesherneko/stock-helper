@@ -3,7 +3,8 @@
 import type { DividendHistory, DividendTrend, OverviewDividendFallback } from "@/types";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { DividendBars } from "./charts/MiniBars";
-import { CardSkeleton, CollapsedCard, Expand, InfoCard, Stat, pct, won } from "./common";
+import { CardSkeleton, CollapsedCard, Expand, InfoCard, Stat } from "./common";
+import { pct, won } from "@/lib/format/money";
 
 const TREND: Record<DividendTrend, { tone: BadgeTone; icon: string; label: string }> = {
   UP: { tone: "up", icon: "▲", label: "배당 증가" },

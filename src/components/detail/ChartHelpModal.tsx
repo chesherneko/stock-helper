@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, PlayCircle, TriangleAlert, X } from "lucide-react";
+import { ChevronRight, PlayCircle, TriangleAlert } from "lucide-react";
 import type { ChartPreset } from "@/types";
 import { CHART_PRESETS } from "@/types";
 import Image, { type StaticImageData } from "next/image";
+import { useDialog } from "@/lib/client/useDialog";
 import imgMaCrossLight from "./help-images/light/ma-cross.webp";
 import imgMaCrossDark from "./help-images/dark/ma-cross.webp";
 import imgMaOrderLight from "./help-images/light/ma-order.webp";
@@ -33,6 +34,7 @@ import imgComboUpDeadDark from "./help-images/dark/combo-up-dead.webp";
 import imgComboDownDeadLight from "./help-images/light/combo-down-dead.webp";
 import imgComboDownDeadDark from "./help-images/dark/combo-down-dead.webp";
 import { HelpGuide, type HelpGuideKey } from "./HelpGuide";
+import { CloseButton } from "@/components/ui/CloseButton";
 
 /**
  * [차트 분석] 기법 도움말 팝업.
@@ -383,23 +385,8 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
     if (!open) setGuide(null);
   }, [open, initial]);
 
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.activeElement as HTMLElement | null;
-    panelRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        if (guideRef.current) setGuide(null);
-        else onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      prev?.focus?.();
-    };
-  }, [open, onClose]);
+  // Esc: 큰 그림 안내가 열려 있으면 그것만 닫고, 아니면 팝업을 닫음
+  useDialog(open, () => (guideRef.current ? setGuide(null) : onClose()), { focusRef: panelRef, restoreFocus: true, capture: true });
 
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
@@ -437,14 +424,7 @@ export function ChartHelpModal({ open, initial, onClose }: { open: boolean; init
           <h2 id="chart-help-title" className="flex-1 text-xl font-bold">
             차트 기법 쉽게 보기
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="설명 닫기"
-            className="flex min-h-12 min-w-12 items-center justify-center rounded-xl text-muted hover:bg-surface-2 hover:text-ink"
-          >
-            <X className="size-6" aria-hidden />
-          </button>
+          <CloseButton label="설명 닫기" onClick={onClose} />
         </div>
         <div role="tablist" aria-label="기법" className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-line px-4 py-2.5">
           {CHART_PRESETS.map((p) => {

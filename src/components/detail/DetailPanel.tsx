@@ -4,7 +4,7 @@ import { marketLabel, type StockOverviewResponse, type StockQuote } from "@/type
 
 import { useEffect, useState } from "react";
 import { useApp } from "@/components/layout/AppProvider";
-import { CandlestickChart, ClipboardList, MousePointerClick, Newspaper, Star, X } from "lucide-react";
+import { CandlestickChart, ClipboardList, MousePointerClick, Newspaper, Star } from "lucide-react";
 import { StockAvatar } from "@/components/ui/StockAvatar";
 import { InlineQuote } from "@/components/ui/QuoteCell";
 import { useQuotes } from "@/lib/client/useQuotes";
@@ -16,6 +16,7 @@ import { FINANCIALS_CLIENT_CACHE, StockInfoTab, fetchFinancials } from "./stock-
 import { cacheKeyOf, prefetchResource } from "@/lib/client/resourceCache";
 import { ChartTab } from "./ChartTab";
 import { WatchNotesBar } from "./WatchNotesBar";
+import { CloseButton } from "@/components/ui/CloseButton";
 
 type DetailTab = "issue" | "info" | "chart";
 
@@ -103,14 +104,7 @@ export function DetailPanel({ onClose }: { onClose?: () => void }) {
           {inList ? "관심 해제" : "관심 담기"}
         </button>
         {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="상세 닫기"
-            className="flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-surface-2 hover:text-ink"
-          >
-            <X className="size-6" aria-hidden />
-          </button>
+          <CloseButton label="상세 닫기" onClick={onClose} />
         )}
         </div>
       </div>

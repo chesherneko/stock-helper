@@ -34,3 +34,16 @@ export function cleanHtmlText(raw: string | undefined | null): string {
   for (let i = 0; i < 2; i++) s = decodeEntities(s);
   return s.replace(/<\/?[a-zA-Z][^>]*>/g, "").replace(/\s+/g, " ").trim();
 }
+
+/**
+ * 표 칸 같은 짧은 HTML 조각 → 글자. 태그는 공백으로 바꾸고 &nbsp;·&amp; 만 복원 (네이버 시세·개요 표 읽기용).
+ * 기사 제목·요약처럼 엔티티가 다양한 글은 cleanHtmlText 를 쓰세요.
+ */
+export function stripTagsLoose(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}

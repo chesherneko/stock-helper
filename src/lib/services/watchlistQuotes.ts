@@ -1,11 +1,10 @@
 import "server-only";
-import type { HeatmapItem, HeatmapPayload, QuotesResponse, StockQuote } from "@/types";
-import { readCache } from "@/lib/repo/cache";
+import type { HeatmapItem, QuotesResponse, StockQuote } from "@/types";
 import { RepoError } from "@/lib/repo/errors";
 import { WATCHLIST_MAX } from "@/lib/repo/watchlist";
 import { STOCK_CODE_RE, normalizeStockCode } from "@/lib/stockCode";
 import { MarketDataError, fetchNaverQuote } from "@/lib/adapters/marketData";
-import { HEATMAP_TTL_MS } from "./marketHeatmap";
+import { readHeatmapSnapshot } from "./marketHeatmap";
 
 /**
  * [Phase 5] 관심종목·상세 헤더 현재가.
@@ -92,11 +91,7 @@ export async function getQuotes(codes: string[]): Promise<QuotesResponse> {
   if (codes.length === 0) return { quotes, notices, updated_at: new Date().toISOString() };
 
   // 1) 히트맵 스냅샷 (만료된 것도 읽어 두고, 신선할 때만 바로 사용)
-  const snap = await readCache<HeatmapPayload>("heatmap_cache", "ALL", { allowExpired: true });
-  const snapByCode = new Map<string, HeatmapItem>();
-  for (const i of [...(snap?.payload.items ?? []), ...(snap?.payload.top_trading ?? [])]) snapByCode.set(i.stock_code, i);
-  const snapAt = snap?.payload.updated_at ?? "";
-  const snapFresh = !!snap && Date.now() - new Date(snapAt).getTime() < HEATMAP_TTL_MS;
+  const { byCode: snapByCode, updatedAt: snapAt, fresh: snapFresh } = await readHeatmapSnapshot();
 
   const missing: string[] = [];
   for (const c of codes) {

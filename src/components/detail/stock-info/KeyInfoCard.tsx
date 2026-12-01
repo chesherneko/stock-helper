@@ -3,10 +3,12 @@
 import type { ReactNode } from "react";
 import type { CompanyIntro, StockOverviewResponse } from "@/types";
 import { formatShares } from "@/lib/format/money";
-import { SourceTag } from "../DetailCommon";
+import { SourceTag } from "@/components/ui/Notice";
 import { RangeBar } from "./charts/RangeBar";
 import { FlowBars, RevenueDonut } from "./charts/MiniBars";
-import { CardSkeleton, Expand, InfoCard, KeyValue, Stat, dateKo, eokText, pct, won } from "./common";
+import { CardSkeleton, Expand, InfoCard, KeyValue, Stat } from "./common";
+import { eokText, pct, won } from "@/lib/format/money";
+import { dateKo } from "@/lib/format/date";
 
 function ratio(v: number | null, epsNegative: boolean): string {
   if (v === null) return epsNegative ? "적자" : "—";

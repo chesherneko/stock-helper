@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, KeyRound, MessageSquareText, Moon, RotateCw, Sun, Timer, Type } from "lucide-react";
 import type { AfterHoursItem, BriefingTodayResponse, MarketIndexQuote, MoodLevel, StockSearchItem } from "@/types";
 import { api } from "@/lib/client/api";
-import { type MarketStatus, kstTime } from "@/lib/briefing/kst";
+import { type MarketStatus, kstTime } from "@/lib/time/kst";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { ChangeRate } from "@/components/ui/ChangeRate";
 import { SearchBox } from "./SearchBox";

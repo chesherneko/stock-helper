@@ -24,7 +24,7 @@ import {
   judgeDisclosure,
   radarFacts,
 } from "@/lib/analysis/dartRadarRules";
-import { kstDate } from "@/lib/briefing/kst";
+import { kstTime, kstYmd } from "@/lib/time/kst";
 import {
   type PendingEntry,
   type RadarItemRow,
@@ -83,10 +83,6 @@ const aiMisses = new Map<string, number>();
 // ─────────────────────────────────────────────────────────────
 // 날짜 (KST, YYYYMMDD)
 // ─────────────────────────────────────────────────────────────
-
-export function kstYmd(at: Date = new Date()): string {
-  return kstDate(at).replace(/-/g, "");
-}
 
 function shiftYmd(ymd: string, days: number): string {
   const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8) + days));
@@ -533,9 +529,7 @@ async function restDartBreaker(reason: string): Promise<void> {
 async function breakerActive(): Promise<string | null> {
   const m = await getMeta("dart_breaker");
   if (m?.locked_until && new Date(m.locked_until).getTime() > Date.now()) {
-    const t = new Date(m.locked_until);
-    const hhmm = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false }).format(t);
-    return `Open DART 요청이 많아 잠시 쉬는 중이에요. ${hhmm} 뒤에 새 공시를 다시 확인해요. 지금은 저장된 결과만 보여드려요.`;
+    return `Open DART 요청이 많아 잠시 쉬는 중이에요. ${kstTime(new Date(m.locked_until))} 뒤에 새 공시를 다시 확인해요. 지금은 저장된 결과만 보여드려요.`;
   }
   return null;
 }

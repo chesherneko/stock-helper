@@ -1,6 +1,8 @@
 import "server-only";
 import type { InvestorDay, MarketSnapshotItem, OhlcvBar } from "@/types";
 import { STOCK_CODE_RE, normalizeStockCode } from "@/lib/stockCode";
+import { kstYmd } from "@/lib/time/kst";
+import { stripTagsLoose } from "@/lib/text/html";
 
 /**
  * [Phase 3] 시세 데이터 어댑터
@@ -154,22 +156,13 @@ export function parseNaverMarketValue(json: unknown, market: ListMarket): Market
   return out;
 }
 
-function stripTags(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 /**
  * finance.naver.com 거래상위(sise_quant) 표 HTML → 스냅샷.
  * 열 순서는 머리글(<th>)을 읽어 찾고, 단위는 거래대금 백만원 · 시가총액 억원.
  */
 export function parseNaverQuantHtml(html: string, market: ListMarket): MarketSnapshotItem[] {
   const table = html.match(/<table[^>]*class="type_2"[^>]*>([\s\S]*?)<\/table>/i)?.[1] ?? html;
-  const headers = [...table.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)].map((m) => stripTags(m[1]));
+  const headers = [...table.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)].map((m) => stripTagsLoose(m[1]));
   const col = (label: string, fallback: number) => {
     const i = headers.findIndex((h) => h.replace(/\s/g, "").startsWith(label));
     return i >= 0 ? i : fallback;
@@ -183,10 +176,10 @@ export function parseNaverQuantHtml(html: string, market: ListMarket): MarketSna
   for (const row of table.split(/<tr[\s>]/i)) {
     const code = row.match(/code=([0-9A-Za-z]{6})(?![0-9A-Za-z])/)?.[1]?.toUpperCase();
     if (!code) continue;
-    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTags(m[1]));
+    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTagsLoose(m[1]));
     const name = row.match(/<a[^>]*code=[0-9A-Za-z]{6}[^>]*>([\s\S]*?)<\/a>/i)?.[1];
     if (!name || cells.length <= Math.max(iPrice, iRate, iTv, iCap)) continue;
-    const stockName = stripTags(name);
+    const stockName = stripTagsLoose(name);
     if (!isPlainStock(stockName)) continue;
     const item: MarketSnapshotItem = {
       stock_code: code,
@@ -295,10 +288,6 @@ export async function fetchMarketSnapshot(): Promise<SnapshotResult> {
  */
 export const HISTORY_DAYS = 560;
 const MIN_BARS = 20;
-
-function kstYmd(d: Date): string {
-  return new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10).replace(/-/g, "");
-}
 
 function cleanBars(bars: OhlcvBar[]): OhlcvBar[] {
   const byDate = new Map<string, OhlcvBar>();
@@ -511,7 +500,7 @@ export function parseNaverTrend(json: unknown): InvestorDay[] {
 export function parseNaverFrgnHtml(html: string): InvestorDay[] {
   const out: InvestorDay[] = [];
   for (const row of html.split(/<tr[\s>]/i)) {
-    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTags(m[1]));
+    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTagsLoose(m[1]));
     if (cells.length < 7 || !/^\d{4}\.\d{2}\.\d{2}$/.test(cells[0])) continue;
     const institution = parseNum(cells[5]);
     const foreign = parseNum(cells[6]);

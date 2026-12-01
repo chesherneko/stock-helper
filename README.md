@@ -77,7 +77,7 @@ npm run seed:dart -- --corp-file=C:\path\corpCode.zip   # DART 다운로드가 �
 - 매핑을 아직 안 돌렸거나 데모 모드여도, 종목을 열 때 corpCode.xml로 고유번호를 찾아 채웁니다.
 
 ### 뉴스 읽기 모드
-- [핵심 뉴스]에서 제목을 누르면 `GET /api/news/read?url=...`가 그 순간 원문을 가져와 Readability로 본문만 뽑아 패널 안에 보여줘요. 오른쪽 ↗ 버튼은 원문을 새 창으로 엽니다.
+- [핵심 뉴스]에서 제목을 누르면 `GET /api/news/read?url=...`가 그 순간 원문을 가져와 Readability로 본문만 뽑아 아래에서 올라오는 기사 카드(`NewsReaderSheet`)에 보여줘요. [공시·테마 레이더 › 키워드 뉴스]도 같은 카드를 씁니다. 오른쪽 ↗ 버튼은 원문을 새 창으로 엽니다.
 - 본문은 저장·캐시하지 않아요(no-store). 종목 이슈 요약은 뉴스 제목·언론사·시각과 DART 공시만 씁니다.
 - 읽기 모드 맨 위 "요약"은 사용자가 기사를 열었을 때만 그 순간의 본문을 Gemini에 보내 2~4줄로 만들어요. 본문은 저장하지 않고 요약 문장만 서버 메모리에 6시간 기억해요 (`/api/news/summary`).
 - 유료·로그인 기사처럼 본문을 못 뽑으면 "원문에서 보기" 버튼으로 대신 열어요.
@@ -90,30 +90,7 @@ npm run seed:dart -- --corp-file=C:\path\corpCode.zip   # DART 다운로드가 �
 - Gemini는 `responseMimeType: "application/json"` + `responseSchema`로 받고, 코드로 다시 검증합니다. 재무 해설에 코드가 준 사실에 없는 숫자가 나오면 버리고 기본 문장을 씁니다.
 
 ## 폴더 구조
-```
-src/
-├── app/                 # page, layout, api/*
-├── components/
-│   ├── layout/          # AppProvider, ResponsiveShell, TopBriefingBar, SearchBox, PinModal
-│   ├── main/            # MainTabs, MarketHeatmap, WatchlistView, LeadingStocksView
-│   ├── detail/          # DetailPanel, DetailDrawer, IssueTab, FinancialTab, ChartTab
-│   └── ui/              # Tabs, Badge, ChangeRate, PhaseNotice
-├── lib/
-│   ├── supabase/        # server.ts, client.ts, env.ts
-│   ├── repo/            # 종목·관심종목 저장소 (Supabase ↔ 인메모리 폴백)
-│   ├── client/          # 브라우저용 API 클라이언트, SHA-256, localStorage
-│   ├── adapters/        # opendart, dartCommon, googleNews, gemini (Phase 2) · marketData (Phase 3)
-│   ├── briefing/        # KST 날짜, Yahoo 지표 수집, 브리핑 뉴스, 기본 문장 (Phase 4)
-│   ├── net/             # safeFetch (읽기 모드용 SSRF 방어 fetch)
-│   ├── news/            # reader (Readability 본문 추출)
-│   ├── analysis/        # financialSignal, disclosureKeywords (Phase 2) · 차트 지표 시그니처 (Phase 3)
-│   ├── services/        # 이슈·재무 조립 (캐시 → 외부 수집 → 판정 → 요약)
-│   └── data/            # 시드 종목
-└── types/               # 도메인 공용 타입
-supabase/
-├── migrations/001_init.sql
-└── seed.sql
-```
+폴더별 역할과 **여러 곳에서 다시 쓰는 공용 컴포넌트·모듈 목록**은 [ARCHITECTURE.md](./ARCHITECTURE.md)에 정리해 두었어요. 새 기능을 만들 때는 먼저 그 문서에서 쓸 수 있는 조각이 있는지 확인하세요.
 
 ## Phase 3: 시장 히트맵 / 차트 분석
 

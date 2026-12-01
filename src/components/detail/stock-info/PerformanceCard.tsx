@@ -4,7 +4,8 @@ import { useState } from "react";
 import type { PerformancePoint, PerformanceSeries } from "@/types";
 import { Segmented } from "@/components/ui/Segmented";
 import { PerformanceComboChart } from "./charts/PerformanceComboChart";
-import { CardSkeleton, CollapsedCard, Expand, InfoCard, krw, pct } from "./common";
+import { CardSkeleton, CollapsedCard, Expand, InfoCard } from "./common";
+import { krw, pct } from "@/lib/format/money";
 
 type Mode = "quarter" | "annual";
 

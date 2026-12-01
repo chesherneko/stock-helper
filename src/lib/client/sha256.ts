@@ -68,6 +68,3 @@ export async function sha256Hex(text: string): Promise<string> {
   }
   return sha256Js(bytes);
 }
-
-/** 테스트용 동기 버전 */
-export const __sha256JsForTest = (text: string) => sha256Js(new TextEncoder().encode(text));

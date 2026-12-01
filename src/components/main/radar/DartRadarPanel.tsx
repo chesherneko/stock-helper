@@ -10,9 +10,11 @@ import { useQuotes } from "@/lib/client/useQuotes";
 import { Badge } from "@/components/ui/Badge";
 import { ChangeRate } from "@/components/ui/ChangeRate";
 import { Segmented } from "@/components/ui/Segmented";
-import { SkeletonLines } from "@/components/ui/PhaseNotice";
-import { ErrorBox, NoticeList } from "@/components/detail/DetailCommon";
-import { EmptyBox, HintLine, ImpactBadge, ScrollChips, SyncBar, hhmm, monthDay, useRadarData } from "./radarCommon";
+import { LoadingBox } from "@/components/ui/Skeleton";
+import { AiMark, EmptyBox, ErrorBox, HintLine, NoticeList } from "@/components/ui/Notice";
+import { ChipGroup } from "@/components/ui/ChipGroup";
+import { hhmm, monthDay } from "@/lib/format/date";
+import { ImpactBadge, SyncBar, useRadarData } from "./radarCommon";
 
 type TagFilter = RadarTag | "ALL" | "GROWTH";
 const QUOTE_LIMIT = 45;
@@ -174,15 +176,10 @@ export function DartRadarPanel() {
 
       {data && <NoticeList notices={isGrowth && growth.data ? [...data.notices, ...growth.data.notices] : data.notices} />}
 
-      <ScrollChips<TagFilter> label="공시 종류 고르기" items={chips} value={tag} onChange={setTag} />
+      <ChipGroup<TagFilter> layout="scroll" label="공시 종류 고르기" items={chips} value={tag} onChange={setTag} />
 
       {loading && !data ? (
-        <div className="rounded-2xl border border-line p-5" aria-busy="true">
-          <p className="mb-3 text-[0.9375rem] text-muted">
-            {dayLabel} 공시를 훑어보고 있어요… 처음에는 30초쯤 걸릴 수 있어요.
-          </p>
-          <SkeletonLines rows={5} />
-        </div>
+        <LoadingBox message={`${dayLabel} 공시를 훑어보고 있어요… 처음에는 30초쯤 걸릴 수 있어요.`} />
       ) : error && !data ? (
         <ErrorBox message={error} onRetry={retry} />
       ) : shown.length === 0 ? (
@@ -264,9 +261,7 @@ function DartCard({
         <span className="text-base font-semibold leading-snug break-keep">{item.headline}</span>
         <span className="text-[0.9375rem] leading-relaxed text-muted break-keep">
           {item.summary}
-          {item.ai_generated && (
-            <span className="ml-1.5 rounded-md bg-surface-3 px-1.5 py-0.5 align-middle text-xs font-semibold">AI</span>
-          )}
+          {item.ai_generated && <AiMark />}
         </span>
       </button>
       <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-2">

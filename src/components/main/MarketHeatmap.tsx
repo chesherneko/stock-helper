@@ -3,17 +3,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ECharts } from "echarts/core";
 import type { HeatmapItem, HeatmapMarketFilter, HeatmapResponse, HeatmapSizeBy, SectorSummary } from "@/types";
-import { marketLabel } from "@/types";
+import { marketLabel, toStockItem } from "@/types";
 import { useApp } from "@/components/layout/AppProvider";
 import { useMediaQuery, WIDE_QUERY } from "@/lib/client/useMediaQuery";
 import { useHeatmap } from "@/lib/client/useHeatmap";
 import { useChartTheme, type ChartTheme } from "@/lib/client/chartTheme";
 import { heatColor, SATURATION_PCT } from "@/lib/client/heatColor";
-import { formatKrwShort } from "@/lib/format/money";
+import { formatKrwShort, won } from "@/lib/format/money";
 import { Segmented } from "@/components/ui/Segmented";
 import { ChangeRate } from "@/components/ui/ChangeRate";
-import { SkeletonLines } from "@/components/ui/PhaseNotice";
-import { ErrorBox, NoticeList } from "@/components/detail/DetailCommon";
+import { LoadingBox } from "@/components/ui/Skeleton";
+import { ErrorBox, NoticeList } from "@/components/ui/Notice";
 import { MarketFilter, MarketRefresh } from "./MarketCommon";
 
 const SIZE_ITEMS: { value: HeatmapSizeBy; label: string }[] = [
@@ -69,7 +69,7 @@ function tooltipHtml(theme: ChartTheme, i: HeatmapItem): string {
     `<div style="min-width:180px">` +
     `<div style="font-weight:700;font-size:1.05em;margin-bottom:4px">${i.stock_name} <span style="color:${theme.muted};font-weight:400">${i.stock_code}</span></div>` +
     `<div style="color:${theme.muted};margin-bottom:6px">${marketLabel(i.market)} · ${i.custom_sector}</div>` +
-    row("현재가", `${i.price.toLocaleString("ko-KR")}원`) +
+    row("현재가", `${won(i.price)}`) +
     `<div style="display:flex;justify-content:space-between;gap:16px"><span style="color:${theme.muted}">등락률</span><b style="color:${color}">${pctText(i.change_pct)}</b></div>` +
     row("거래대금", formatKrwShort(i.trading_value)) +
     row("시가총액", formatKrwShort(i.market_cap)) +
@@ -195,12 +195,7 @@ function Treemap({ data, sizeBy }: { data: HeatmapResponse; sizeBy: HeatmapSizeB
       inst.on("click", (p) => {
         const item = (p.data as { item?: HeatmapItem } | undefined)?.item;
         if (item) {
-          selectRef.current({
-            stock_code: item.stock_code,
-            stock_name: item.stock_name,
-            market: item.market,
-            custom_sector: item.custom_sector,
-          });
+          selectRef.current(toStockItem(item));
         }
       });
       ro = new ResizeObserver(() => inst?.resize());
@@ -289,12 +284,7 @@ function SectorTiles({ data, sizeBy }: { data: HeatmapResponse; sizeBy: HeatmapS
                 <button
                   type="button"
                   onClick={() =>
-                    selectStock({
-                      stock_code: i.stock_code,
-                      stock_name: i.stock_name,
-                      market: i.market,
-                      custom_sector: i.custom_sector,
-                    })
+                    selectStock(toStockItem(i))
                   }
                   aria-current={selected?.stock_code === i.stock_code ? "true" : undefined}
                   className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-surface-2"
@@ -306,7 +296,7 @@ function SectorTiles({ data, sizeBy }: { data: HeatmapResponse; sizeBy: HeatmapS
                     </span>
                   </span>
                   <span className="shrink-0 text-right">
-                    <span className="block text-base font-semibold tabular-nums">{i.price.toLocaleString("ko-KR")}원</span>
+                    <span className="block text-base font-semibold tabular-nums">{won(i.price)}</span>
                     <ChangeRate rate={i.change_pct} className="text-sm" />
                   </span>
                 </button>
@@ -360,10 +350,7 @@ export function MarketHeatmap() {
       )}
 
       {loading && !data ? (
-        <div className="rounded-2xl border border-line p-5" aria-busy="true">
-          <p className="mb-3 text-[0.9375rem] text-muted">코스피·코스닥 시세를 모으고 있어요…</p>
-          <SkeletonLines rows={4} />
-        </div>
+        <LoadingBox message="코스피·코스닥 시세를 모으고 있어요…" rows={4} />
       ) : error && !data ? (
         <ErrorBox message={error} onRetry={retry} />
       ) : data && data.items.length === 0 ? (

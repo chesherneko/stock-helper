@@ -6,12 +6,13 @@ import type { NewsKeyword, RadarNewsItem } from "@/types";
 import { NEWS_KEYWORDS, NEWS_KEYWORD_LABEL } from "@/types";
 import { useApp } from "@/components/layout/AppProvider";
 import { api } from "@/lib/client/api";
-import { timeAgo } from "@/lib/client/useStockResource";
+import { hhmm, timeAgo } from "@/lib/format/date";
 import { Badge } from "@/components/ui/Badge";
-import { SkeletonLines } from "@/components/ui/PhaseNotice";
-import { ErrorBox, NoticeList } from "@/components/detail/DetailCommon";
-import { NewsReaderSheet } from "@/components/detail/NewsReaderSheet";
-import { EmptyBox, HintLine, ScrollChips, SyncBar, hhmm, useRadarData } from "./radarCommon";
+import { LoadingBox } from "@/components/ui/Skeleton";
+import { AiMark, EmptyBox, ErrorBox, HintLine, NoticeList } from "@/components/ui/Notice";
+import { ChipGroup } from "@/components/ui/ChipGroup";
+import { NewsReaderSheet } from "@/components/news/NewsReaderSheet";
+import { SyncBar, useRadarData } from "./radarCommon";
 
 type KeywordFilter = NewsKeyword | "ALL";
 
@@ -40,13 +41,10 @@ export function KeywordNewsPanel() {
       <SyncBar syncedLabel={data?.synced_at ? `${hhmm(data.synced_at)} 기준` : null} refreshing={refreshing} onRefresh={refresh} />
       <HintLine>공시에는 나오지 않는 인물 발언과 애플·아마존·글로벌 제약사 계약 기사를 모았어요. 기사 제목을 누르면 본문을 읽을 수 있어요.</HintLine>
       {data && <NoticeList notices={data.notices} />}
-      <ScrollChips<KeywordFilter> label="키워드 고르기" items={chips} value={kw} onChange={setKw} />
+      <ChipGroup<KeywordFilter> layout="scroll" label="키워드 고르기" items={chips} value={kw} onChange={setKw} />
 
       {loading && !data ? (
-        <div className="rounded-2xl border border-line p-5" aria-busy="true">
-          <p className="mb-3 text-[0.9375rem] text-muted">키워드 뉴스를 모으고 있어요…</p>
-          <SkeletonLines rows={5} />
-        </div>
+        <LoadingBox message="키워드 뉴스를 모으고 있어요…" />
       ) : error && !data ? (
         <ErrorBox message={error} onRetry={retry} />
       ) : shown.length === 0 ? (
@@ -79,9 +77,7 @@ export function KeywordNewsPanel() {
                 {n.summary && (
                   <span className="text-[0.9375rem] leading-relaxed text-muted break-keep">
                     {n.summary}
-                    {n.ai_generated && (
-                      <span className="ml-1.5 rounded-md bg-surface-3 px-1.5 py-0.5 align-middle text-xs font-semibold">AI</span>
-                    )}
+                    {n.ai_generated && <AiMark />}
                   </span>
                 )}
               </button>
@@ -111,10 +107,7 @@ export function KeywordNewsPanel() {
         </ul>
       )}
       {data && error && <p className="text-sm text-muted">새로고침 실패: {error}</p>}
-      <NewsReaderSheet
-        news={reading && { title: reading.title, press: reading.press, published_at: reading.published_at, url: reading.url }}
-        onClose={closeReader}
-      />
+      <NewsReaderSheet news={reading} onClose={closeReader} />
     </div>
   );
 }

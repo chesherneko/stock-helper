@@ -1,15 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { BookOpen, ExternalLink, FileText, Loader2 } from "lucide-react";
 import type { NewsLink, RiskLevel, SentimentBadge, StockIssueResponse, StockSearchItem } from "@/types";
 import { api } from "@/lib/client/api";
-import { timeAgo, useStockResource, type StockFetcher } from "@/lib/client/useStockResource";
+import { useStockResource, type StockFetcher } from "@/lib/client/useStockResource";
+import { timeAgo } from "@/lib/format/date";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
-import { SkeletonLines } from "@/components/ui/PhaseNotice";
-import { AutoRetryNote, ChipBar, ErrorBox, NoticeList, RefreshRow, SectionTitle, SourceTag } from "./DetailCommon";
+import { LoadingBox, SkeletonLines } from "@/components/ui/Skeleton";
+import { RefreshRow, SectionTitle } from "./DetailCommon";
+import { AutoRetryNote, ErrorBox, NoticeList, SourceTag } from "@/components/ui/Notice";
+import { ChipGroup } from "@/components/ui/ChipGroup";
 import { useAutoRetry } from "@/lib/client/useAutoRetry";
-import { NewsReader } from "./NewsReader";
+import { NewsReaderSheet } from "@/components/news/NewsReaderSheet";
 
 const SENTIMENT: Record<SentimentBadge, { tone: BadgeTone; icon: string; label: string }> = {
   POSITIVE: { tone: "good", icon: "🟢", label: "호재" },
@@ -65,30 +68,26 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
   );
   const autoRetry = useAutoRetry(!!data?.ai_retry, reload, stock.stock_code);
   const [reading, setReading] = useState<NewsLink | null>(null);
-  // 고른 항목(요약·뉴스·공시)은 기사 읽기 화면에 다녀와도 유지
+  const closeReader = useCallback(() => setReading(null), []);
   const [section, setSection] = useState<IssueSection>("summary");
 
   if (loading) {
     return (
       <div className="flex flex-col gap-5" aria-busy="true">
-        <section className="rounded-2xl border border-line p-5">
-          <p className="mb-3 text-[0.9375rem] text-muted">뉴스와 공시를 모아 정리하고 있어요…</p>
-          <SkeletonLines rows={4} />
-        </section>
+        <LoadingBox message="뉴스와 공시를 모아 정리하고 있어요…" rows={4} />
         <SkeletonLines rows={3} />
       </div>
     );
   }
   if (error || !data) return <ErrorBox message={error ?? "이슈를 불러오지 못했어요."} onRetry={retry} />;
 
-  if (reading) return <NewsReader news={reading} onBack={() => setReading(null)} />;
-
   const s = SENTIMENT[data.sentiment_badge];
   const sensitiveCount = data.dart_alerts.filter((a) => a.is_sensitive).length;
 
   return (
     <div className="flex flex-col gap-4">
-      <ChipBar<IssueSection>
+      <ChipGroup<IssueSection>
+        layout="sticky"
         label="뉴스·공시 항목 고르기"
         value={section}
         onChange={setSection}
@@ -288,6 +287,7 @@ export function IssueTab({ stock }: { stock: StockSearchItem }) {
       {!data.ai_pending && (
         <RefreshRow generatedAt={data.generated_at} cached={data.cached} refreshing={refreshing} onRefresh={refresh} />
       )}
+      <NewsReaderSheet news={reading} onClose={closeReader} />
     </div>
   );
 }

@@ -39,6 +39,11 @@ export type StockSearchItem = Pick<
   "stock_code" | "stock_name" | "market" | "custom_sector"
 >;
 
+/** 시세·순위 항목처럼 필드가 더 많은 객체에서 종목 선택에 필요한 4개만 골라냄 (selectStock 에 넘길 때) */
+export function toStockItem(i: StockSearchItem): StockSearchItem {
+  return { stock_code: i.stock_code, stock_name: i.stock_name, market: i.market, custom_sector: i.custom_sector };
+}
+
 /** 관심종목 항목 (watchlists ⨝ stock_master) */
 export interface WatchlistItem extends StockSearchItem {
   sort_order: number;

@@ -28,13 +28,14 @@ import { checkTargets, describeStop, describeTarget } from "@/lib/analysis/price
 import { weekOfMonthLabel } from "@/lib/analysis/chartTimeframe";
 import { api } from "@/lib/client/api";
 import { useChartTheme, type ChartTheme } from "@/lib/client/chartTheme";
-import { formatKst } from "@/lib/client/useStockResource";
+import { formatKst } from "@/lib/format/date";
 import { DOWN_COLOR, FLAT_COLOR, LEVEL_COLORS, UP_COLOR } from "@/lib/analysis/chartColors";
 import { ChangeRate } from "@/components/ui/ChangeRate";
-import { AutoRetryNote, ErrorBox, NoticeList, SourceTag } from "./DetailCommon";
+import { AutoRetryNote, ErrorBox, NoticeList, SourceTag } from "@/components/ui/Notice";
 import { useAutoRetry } from "@/lib/client/useAutoRetry";
 import { ChartHelpModal } from "./ChartHelpModal";
 import { VolumeProfilePrimitive, type VolumeProfileColors } from "./volumeProfilePrimitive";
+import { won } from "@/lib/format/money";
 
 type LW = typeof import("lightweight-charts");
 
@@ -490,7 +491,7 @@ function ChartLegend({ data }: { data: ChartAnalysisResponse }) {
                 {lv.label}
               </span>
               <span className="text-right tabular-nums">
-                {lv.price.toLocaleString("ko-KR")}원{" "}
+                {won(lv.price)}{" "}
                 <span className="text-sm text-muted">
                   ({lv.distance_pct > 0 ? "+" : ""}
                   {lv.distance_pct.toFixed(1)}% · {lv.touches}회)
@@ -505,7 +506,7 @@ function ChartLegend({ data }: { data: ChartAnalysisResponse }) {
           <span aria-hidden className="inline-block h-3 w-5 rounded-sm bg-amber-500/45" />
           차트 오른쪽 가로 막대 = 가격대별 거래량(매물대). 가장 많이 거래된 구간{" "}
           <strong className="font-semibold text-ink tabular-nums">
-            {poc.price_from.toLocaleString("ko-KR")}~{poc.price_to.toLocaleString("ko-KR")}원
+            {poc.price_from.toLocaleString("ko-KR")}~{won(poc.price_to)}
           </strong>
         </p>
       )}
@@ -540,7 +541,7 @@ function SummaryCard({
         <>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span className="text-[0.9375rem] text-muted">현재가</span>
-            <span className="text-2xl font-bold tracking-tight tabular-nums">{data.last_close.toLocaleString("ko-KR")}원</span>
+            <span className="text-2xl font-bold tracking-tight tabular-nums">{won(data.last_close)}</span>
             <ChangeRate rate={data.change_pct} className="text-base" />
             <span className="text-sm text-muted">전일 대비</span>
           </div>
@@ -550,7 +551,7 @@ function SummaryCard({
                 <span className="flex flex-wrap items-center gap-x-1.5 rounded-lg bg-surface px-2.5 py-1 shadow-card">
                   <Swatch color={UP_COLOR} dashed />
                   <span className="text-muted">목표가</span>
-                  <span className="font-semibold tabular-nums">{targetPrice.toLocaleString("ko-KR")}원</span>
+                  <span className="font-semibold tabular-nums">{won(targetPrice)}</span>
                   <span className="font-bold text-up">
                     {check.targetHit ? "🎯 " : ""}
                     {describeTarget(check)}
@@ -561,7 +562,7 @@ function SummaryCard({
                 <span className="flex flex-wrap items-center gap-x-1.5 rounded-lg bg-surface px-2.5 py-1 shadow-card">
                   <Swatch color={DOWN_COLOR} dashed />
                   <span className="text-muted">손절가</span>
-                  <span className="font-semibold tabular-nums">{stopPrice.toLocaleString("ko-KR")}원</span>
+                  <span className="font-semibold tabular-nums">{won(stopPrice)}</span>
                   <span className="font-bold text-down">
                     {check.stopHit ? "⚠️ " : ""}
                     {describeStop(check)}

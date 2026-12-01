@@ -1,15 +1,11 @@
+import { cleanEnv } from "@/lib/adapters/env";
+
 /**
  * Supabase 환경 변수 판별.
  * 값이 비어 있거나 예시 값 그대로면 "미설정"으로 보고 데모(인메모리) 모드로 동작합니다.
+ * (모든 데이터 접근은 서버 API Route 가 service role 키로 하므로 브라우저용 anon 키는 코드에서 읽지 않습니다.)
  */
-function clean(v: string | undefined): string | null {
-  const s = (v ?? "").trim();
-  if (!s || s.includes("your-") || s === "undefined") return null;
-  return s;
-}
-
-export const supabaseUrl = clean(process.env.NEXT_PUBLIC_SUPABASE_URL);
-export const supabaseAnonKey = clean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+export const supabaseUrl = cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_URL);
 
 export function isValidSupabaseUrl(url: string | null): url is string {
   if (!url) return false;

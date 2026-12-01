@@ -1,5 +1,6 @@
 import type { StockQuote } from "@/types";
 import { ChangeRate } from "./ChangeRate";
+import { won } from "@/lib/format/money";
 
 /**
  * [Phase 5] 현재가(콤마) + 등락률.
@@ -33,7 +34,7 @@ export function QuoteCell({
   }
   return (
     <span className="shrink-0 text-right">
-      <span className={`block tabular-nums ${priceClass}`}>{quote.price.toLocaleString("ko-KR")}원</span>
+      <span className={`block tabular-nums ${priceClass}`}>{won(quote.price)}</span>
       <ChangeRate rate={quote.change_pct} className={`block ${rateClass}`} />
     </span>
   );
@@ -47,7 +48,7 @@ export function InlineQuote({ quote, loading }: { quote: StockQuote | null | und
   if (!quote) return null;
   return (
     <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
-      <span className="text-lg font-bold tabular-nums">{quote.price.toLocaleString("ko-KR")}원</span>
+      <span className="text-lg font-bold tabular-nums">{won(quote.price)}</span>
       <ChangeRate rate={quote.change_pct} className="text-base" />
     </span>
   );
