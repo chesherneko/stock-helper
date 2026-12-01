@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import {
   buildChips,
@@ -13,7 +13,7 @@ import {
 } from "@/lib/analysis/dartRadarRules";
 import { buildOpSeries, defaultBaseYear, evaluateGrowth, opProfitsByCorp } from "@/lib/analysis/highGrowth";
 import { buildStockMatcher, clusterKeywordNews } from "@/lib/analysis/keywordNews";
-import { DartCircuitOpenError, DartRateLimiter } from "@/lib/adapters/dartRateLimiter";
+import { DartCircuitOpenError, DartRateLimiter, dartLimitedJson } from "@/lib/adapters/dartRateLimiter";
 
 /** DART XML 표 흉내: [["이름", "값", ...], ...] → <TABLE> */
 function table(rows: string[][]): string {
@@ -256,6 +256,53 @@ describe("DART 속도 제한기", () => {
     let called = false;
     await expect(lim.run(async () => (called = true))).rejects.toBeInstanceOf(DartCircuitOpenError);
     expect(called).toBe(false);
+  });
+});
+
+describe("DART JSON 응답 처리·다시 시도", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  /** 차례대로 응답을 돌려주는 가짜 fetch */
+  function stubFetch(...bodies: { status?: number; body: string }[]) {
+    const fn = vi.fn(async () => {
+      const b = bodies.shift() ?? { body: "{}" };
+      return new Response(b.body, { status: b.status ?? 200 });
+    });
+    vi.stubGlobal("fetch", fn);
+    return fn;
+  }
+  const ok = JSON.stringify({ status: "000", list: [{ corp_code: "1" }] });
+
+  it("JSON 이 아닌 응답(점검 안내 HTML)은 다시 시도해서 성공하면 그대로 돌려준다", async () => {
+    const f = stubFetch({ body: "<html>시스템 점검 중</html>" }, { body: ok });
+    const lim = new DartRateLimiter({ concurrency: 1, minIntervalMs: 250 });
+    const notes: string[] = [];
+    const json = await dartLimitedJson(lim, "k", "x.json", {}, {
+      retries: 3,
+      delayMs: () => 1,
+      onRetry: (n, err) => notes.push(`${n}:${err.cause instanceof Error ? err.cause.message : ""}`),
+    });
+    expect(json.status).toBe("000");
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(notes[0]).toContain("시스템 점검 중");
+  });
+  it("재시도 횟수를 다 쓰면 원래 오류로 실패하고, 기본값(레이더)은 다시 시도하지 않는다", async () => {
+    const f = stubFetch({ body: "oops" }, { body: "oops" });
+    const lim = new DartRateLimiter({ concurrency: 1, minIntervalMs: 250 });
+    await expect(dartLimitedJson(lim, "k", "x.json", {})).rejects.toThrow("Open DART 응답을 읽지 못했어요.");
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+  it("XML 로 온 요청 제한(020)은 다시 시도하지 않고 회로를 끊는다", async () => {
+    const f = stubFetch({ body: "<result><status>020</status><message>제한</message></result>" }, { body: ok });
+    const lim = new DartRateLimiter({ concurrency: 1, minIntervalMs: 250 });
+    await expect(dartLimitedJson(lim, "k", "x.json", {}, { retries: 3, delayMs: () => 1 })).rejects.toBeInstanceOf(DartCircuitOpenError);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(lim.tripped).toBe(true);
+  });
+  it("인증키 오류처럼 다시 해도 안 풀리는 오류는 바로 실패한다", async () => {
+    const f = stubFetch({ body: JSON.stringify({ status: "010", message: "등록되지 않은 키" }) }, { body: ok });
+    const lim = new DartRateLimiter({ concurrency: 1, minIntervalMs: 250 });
+    await expect(dartLimitedJson(lim, "k", "x.json", {}, { retries: 3, delayMs: () => 1 })).rejects.toThrow("010");
+    expect(f).toHaveBeenCalledTimes(1);
   });
 });
 

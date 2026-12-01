@@ -9,6 +9,7 @@
  *  - stock_master 코스피·코스닥 종목(corp_code 있는 것)을 100개씩 묶어 fnlttMultiAcnt.json 호출
  *  - 묶음 × 2개 연도(기준연도, 기준연도-1) ≈ 54회를 동시성 1(순차) + 호출 사이 400ms 로 (약 30~40초)
  *  - status 020 · HTTP 429/403 이 오면 즉시 멈추고 DB 는 건드리지 않음 (지난번 결과 유지)
+ *  - 점검 안내 HTML·잘린 응답·5xx·시간 초과 같은 일시 오류는 묶음마다 최대 3번 다시 시도
  *
  * 판정 (100% 코드, src/lib/analysis/highGrowth.ts)
  *  1) 연결(CFS) 우선, 없으면 개별(OFS) — 두 보고서는 같은 구분만 섞음
@@ -103,6 +104,13 @@ async function main() {
         corp_code: chunk.join(","),
         bsns_year: String(year),
         reprt_code: "11011",
+      }, {
+        // 점검·과부하로 가끔 엉뚱한 응답이 오면 10초 → 30초 → 60초 뒤 다시 (요청 제한 신호는 재시도 없이 멈춤)
+        retries: 3,
+        onRetry: (n, err) => {
+          const why = err.cause instanceof Error ? err.cause.message : err.message;
+          warn(`${year}년 ${i + 1}/${chunks.length} 묶음 — ${why} → ${n}번째 다시 시도`);
+        },
       });
       rows.push(...((json.list ?? []) as MultiAcntRow[]));
       if ((i + 1) % 10 === 0) console.log(`  · ${year}년 ${i + 1}/${chunks.length} 묶음`);
@@ -125,6 +133,10 @@ async function main() {
   } catch (err) {
     if (err instanceof DartCircuitOpenError) {
       fail(`Open DART 가 요청 제한 신호(${err.reason})를 보내 바로 멈췄어요. DB 는 바꾸지 않았어요. 몇 시간 뒤 다시 실행해 주세요.`);
+    }
+    if (err instanceof Error && err.cause instanceof Error) {
+      // 무엇이 왔는지 로그에 남김 (예: 점검 안내 HTML 앞부분)
+      fail(`${err.message} (${err.cause.message}) DB 는 바꾸지 않았어요. 잠시 뒤 Actions 에서 다시 실행해 주세요.`);
     }
     throw err;
   }
