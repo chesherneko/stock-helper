@@ -34,7 +34,7 @@ src/
 ├── app/                    page, layout, api/* (라우트는 서비스 호출만)
 ├── components/
 │   ├── layout/             AppProvider(전역 상태), ResponsiveShell, TopBriefingBar, SearchBox, PinModal, FeedbackModal
-│   ├── main/               메인 탭: MainTabs, WatchlistView, MarketHeatmap, LeadingStocksView, MarketCommon
+│   ├── main/               메인 탭: MainTabs, WatchlistView, MarketHeatmap, LeadingStocksView, SurgeView(급등 장대양봉), MarketCommon
 │   │   └── radar/          [공시·테마 레이더]: RadarView, DartRadarPanel, KeywordNewsPanel, radarCommon
 │   ├── detail/             종목 상세: DetailPanel(PC)·DetailDrawer(모바일), IssueTab, ChartTab, ChartHelpModal, HelpGuide, WatchNotesBar
 │   │   ├── stock-info/     [종목 정보] 탭 카드들 + common(InfoCard 등)
@@ -85,7 +85,7 @@ const close = useCallback(() => setReading(null), []);
 | --- | --- | --- |
 | `ChipGroup` | 하나만 고르는 동그란 칩 줄. `layout="sticky"`(상세 탭 맨 위, 줄바꿈·고정) / `layout="scroll"`(목록 필터, 좁으면 가로 스크롤) | 종목 정보 퀵바, 뉴스·공시 항목, 레이더 공시 종류·키워드 |
 | `Segmented` | 2~3개 중 하나 고르는 토글 | 시장 필터, 오늘/전일 공시, 차트 기간, 실적 연간·분기 |
-| `Tabs` | 큰 탭(아이콘 + 이름) | 메인 탭, 상세 탭 |
+| `Tabs` | 큰 탭(아이콘 + 이름). `layout="grid"` 에서 개수가 홀수면 좁은 화면의 마지막 탭이 한 줄을 다 씀 | 메인 탭, 상세 탭 |
 | `RefreshButton` | [새로고침] 버튼(도는 아이콘). `busyLabel` 로 도는 중 문구 지정 | `RefreshRow`, `SyncBar`, `MarketRefresh` |
 | `CloseButton` | 팝업·시트·서랍 오른쪽 위 [X] (48px) | 상세 패널, 기사 시트, 차트 도움말 |
 | `ErrorBox` | 오류 문구 + [다시 시도] | 거의 모든 데이터 화면 |
@@ -138,6 +138,8 @@ const close = useCallback(() => setReading(null), []);
 | `text/html.ts` | `cleanHtmlText`(기사 제목·요약), `decodeEntities`, `stripTagsLoose`(시세 표 칸) |
 | `math.ts` | `round1`, `round2` |
 | `analysis/oscillators.ts` | 스토캐스틱 슬로우(8·2·3)·RSI(9) 계산, 골든·데드크로스·기준선 돌파 신호, 1줄 판단 문구. 차트 하단 보조지표 칸은 `ChartAnalysisResponse.oscillator` 로 내려가 같은 차트의 아래 칸(pane 1)에 그려짐 |
+| `analysis/surgeCandle.ts` | [급등 장대양봉] 전 거래일 10% 이상 상승 + 장대양봉(`candlePatterns.isLongBull` 재사용) 판정, AI 에 줄 사실 문장 |
+| `services/surge.ts` | 급등 장대양봉 후보 고르기(상승률 순위 → 장 시작 전엔 전 종목, 장중엔 거래 상위·관심종목) + 찾은 종목 전부를 Gemini 1회로 "왜 올랐나" 테마별 정리. 기사·공시는 `stockIssue.collectSources` 를 함께 씀 |
 | `stockCode.ts` | `STOCK_CODE_RE`, `normalizeStockCode` |
 | `types/stock.ts` | `marketLabel`(코스피/코스닥), `toStockItem`(시세 항목 → `selectStock` 용 4필드) |
 | `repo/cache.ts` | Supabase 캐시 테이블 읽기·쓰기 (`readCache`/`writeCache`, 인메모리 폴백) |

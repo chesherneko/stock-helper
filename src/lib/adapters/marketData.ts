@@ -213,19 +213,40 @@ const MARKETS: { market: ListMarket; sosok: 0 | 1 }[] = [
   { market: "KOSDAQ", sosok: 1 },
 ];
 
-async function fetchMarketValueList(market: ListMarket): Promise<MarketSnapshotItem[]> {
+/** m.stock.naver.com 순위 목록 (marketValue: 시가총액 상위 · up: 상승률 상위) — 응답 모양이 같음 */
+async function fetchMobileList(kind: "marketValue" | "up", market: ListMarket, label: string): Promise<MarketSnapshotItem[]> {
   const text = await getText(
     "네이버 금융",
-    `https://m.stock.naver.com/api/stocks/marketValue/${market}?page=1&pageSize=${LIST_SIZE}`,
+    `https://m.stock.naver.com/api/stocks/${kind}/${market}?page=1&pageSize=${LIST_SIZE}`,
     { referer: "https://m.stock.naver.com/" },
   );
   let json: unknown;
   try {
     json = JSON.parse(text);
   } catch (err) {
-    throw new MarketDataError("네이버 금융 시가총액 목록을 읽지 못했어요.", { cause: err });
+    throw new MarketDataError(`네이버 금융 ${label} 목록을 읽지 못했어요.`, { cause: err });
   }
   return parseNaverMarketValue(json, market);
+}
+
+function fetchMarketValueList(market: ListMarket): Promise<MarketSnapshotItem[]> {
+  return fetchMobileList("marketValue", market, "시가총액");
+}
+
+/**
+ * [급등 장대양봉] 코스피·코스닥 상승률 상위 각 100종목 (요청 2회).
+ * 네이버 순위는 "가장 최근 거래일" 기준이라, 장 시작 전·휴장일에는 전 거래일 순위가 됩니다.
+ */
+export async function fetchRiseList(): Promise<{ items: MarketSnapshotItem[]; notices: string[] }> {
+  const settled = await Promise.allSettled(MARKETS.map(({ market }) => fetchMobileList("up", market, "상승률")));
+  const items: MarketSnapshotItem[] = [];
+  const failed: string[] = [];
+  settled.forEach((r, i) => {
+    if (r.status === "fulfilled") items.push(...r.value);
+    else failed.push(MARKETS[i].market === "KOSPI" ? "코스피" : "코스닥");
+  });
+  const notices = failed.length ? [`${failed.join("·")} 상승률 순위를 받지 못했어요.`] : [];
+  return { items, notices };
 }
 
 async function fetchQuantList(market: ListMarket, sosok: 0 | 1): Promise<MarketSnapshotItem[]> {
@@ -362,9 +383,9 @@ export function parseYahooChart(json: unknown): OhlcvBar[] {
   return cleanBars(bars);
 }
 
-async function fetchNaverDaily(code: string): Promise<OhlcvBar[]> {
+async function fetchNaverDaily(code: string, historyDays: number): Promise<OhlcvBar[]> {
   const end = new Date();
-  const start = new Date(end.getTime() - HISTORY_DAYS * 86_400_000);
+  const start = new Date(end.getTime() - historyDays * 86_400_000);
   const text = await getText(
     "네이버 금융",
     `https://api.finance.naver.com/siseJson.naver?symbol=${code}&requestType=1&startTime=${kstYmd(start)}&endTime=${kstYmd(end)}&timeframe=day`,
@@ -373,10 +394,11 @@ async function fetchNaverDaily(code: string): Promise<OhlcvBar[]> {
   return parseNaverSiseJson(text);
 }
 
-async function fetchYahooDaily(symbol: string): Promise<OhlcvBar[]> {
+async function fetchYahooDaily(symbol: string, historyDays: number): Promise<OhlcvBar[]> {
+  const range = historyDays <= 90 ? "3mo" : "2y";
   const text = await getText(
     "Yahoo Finance",
-    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=2y&interval=1d`,
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`,
   );
   let json: unknown;
   try {
@@ -393,11 +415,14 @@ export interface DailyBarsResult {
   notices: string[];
 }
 
-/** 일봉 (오름차순). market 이 코스닥이면 Yahoo 폴백 때 .KQ 를 먼저 시도 */
-export async function fetchDailyBars(code: string, market: string): Promise<DailyBarsResult> {
+/**
+ * 일봉 (오름차순). market 이 코스닥이면 Yahoo 폴백 때 .KQ 를 먼저 시도.
+ * historyDays: 달력 기준 기간 (급등 장대양봉 판정처럼 최근 한두 달만 필요하면 짧게)
+ */
+export async function fetchDailyBars(code: string, market: string, historyDays = HISTORY_DAYS): Promise<DailyBarsResult> {
   let naverReason = "";
   try {
-    const bars = await fetchNaverDaily(code);
+    const bars = await fetchNaverDaily(code, historyDays);
     if (bars.length >= MIN_BARS) return { bars, source: "naver", notices: [] };
     naverReason = "네이버 금융 일봉이 비어 있어요.";
   } catch (err) {
@@ -408,7 +433,7 @@ export async function fetchDailyBars(code: string, market: string): Promise<Dail
   let lastErr: unknown = null;
   for (const sfx of suffixes) {
     try {
-      const bars = await fetchYahooDaily(`${code}${sfx}`);
+      const bars = await fetchYahooDaily(`${code}${sfx}`, historyDays);
       if (bars.length >= MIN_BARS) {
         return { bars, source: "yahoo", notices: [`${naverReason} 대신 Yahoo Finance 일봉으로 그렸어요.`] };
       }

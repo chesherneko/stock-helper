@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Flame, LayoutGrid, Radar, Star } from "lucide-react";
+import { Flame, LayoutGrid, Radar, Star, TrendingUp } from "lucide-react";
 import { Tabs, TabPanel } from "@/components/ui/Tabs";
 import { Card } from "@/components/ui/Card";
 import { useApp } from "@/components/layout/AppProvider";
@@ -9,8 +9,9 @@ import { MarketHeatmap } from "./MarketHeatmap";
 import { WatchlistView } from "./WatchlistView";
 import { LeadingStocksView } from "./LeadingStocksView";
 import { RadarView } from "./radar/RadarView";
+import { SurgeView } from "./SurgeView";
 
-type MainTab = "heatmap" | "watchlist" | "leading" | "radar";
+type MainTab = "heatmap" | "watchlist" | "leading" | "radar" | "surge";
 
 /** 좁은 칸(카드 폭 48rem 미만)에서는 짧은 이름으로 */
 function Label({ icon, short, long, extra }: { icon: ReactNode; short: string; long: string; extra?: ReactNode }) {
@@ -53,6 +54,7 @@ export function MainTabs() {
           },
           { key: "leading", label: <Label icon={<Flame className={ic} aria-hidden />} short="돈 몰리는 곳" long="오늘 돈 몰리는 곳" /> },
           { key: "radar", label: <Label icon={<Radar className={ic} aria-hidden />} short="공시 레이더" long="공시·테마 레이더" /> },
+          { key: "surge", label: <Label icon={<TrendingUp className={ic} aria-hidden />} short="급등주" long="급등 장대양봉" /> },
         ]}
       />
       <TabPanel idPrefix="main" tabKey={tab}>
@@ -60,6 +62,7 @@ export function MainTabs() {
         {tab === "watchlist" && <WatchlistView />}
         {tab === "leading" && <LeadingStocksView />}
         {tab === "radar" && <RadarView />}
+        {tab === "surge" && <SurgeView />}
       </TabPanel>
     </Card>
   );
