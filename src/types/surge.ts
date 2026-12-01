@@ -58,6 +58,8 @@ export interface SurgeReason {
   reason: string;
   /** NEWS·DISCLOSURE: 자료에 근거 / UNCLEAR: 자료로 확인 안 됨 */
   basis: "NEWS" | "DISCLOSURE" | "UNCLEAR";
+  /** HIGH: 급등한 날 주가 기사·공시에 이유가 직접 적혀 있음 / LOW: 짐작(추정). AI 정리가 아니면 없음 */
+  confidence?: "HIGH" | "LOW";
   sources: SurgeSourceLink[];
   /** false: AI 정리가 안 돼 기사·공시 제목을 그대로 보여 줌 (여러 묶음 중 일부만 실패했을 때 구분용) */
   ai_generated?: false;

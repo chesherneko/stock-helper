@@ -1,6 +1,7 @@
 import "server-only";
 import type {
   HeatmapItem,
+  StockIssue,
   MarketSnapshotItem,
   SurgeCoverage,
   SurgeItem,
@@ -21,6 +22,8 @@ import type { DartDisclosure } from "@/lib/adapters/opendart";
 import { UpstreamError, isRetryableAi, noticeOf } from "@/lib/adapters/upstream";
 import { SURGE_MIN_PCT, SURGE_RULE_TEXT, baseBarIndex, findSurgeCandle, surgeFacts, type SurgeCandle } from "@/lib/analysis/surgeCandle";
 import { filterNews } from "@/lib/analysis/newsFilter";
+import { pickSurgeNews, surgeNewsLabel, surgeNewsTiming, type PickedSurgeNews } from "@/lib/analysis/surgeNews";
+import { readCache } from "@/lib/repo/cache";
 import { stockNames } from "@/lib/analysis/stockAliases";
 import { getHeatmap } from "./marketHeatmap";
 import { resolveStock } from "./resolveStock";
@@ -45,9 +48,11 @@ const PARTIAL_TRADING = 60;
 const MAX_EXTRA = 40;
 const META_LIST = "surge_list";
 const META_REASONS = "surge_reasons";
+/** AI 정리 저장 키 앞머리. 기사 고르는 방식이 바뀌면 올려서 그날 이미 저장된 예전 정리를 쓰지 않게 함 */
+const REASONS_VERSION = "v2";
 /** AI 에게 한 번에 묻는 종목 수. 더 많으면 여러 묶음으로 나눠 동시에 물어봄 */
 const AI_BATCH = 25;
-const NEWS_PER_STOCK = 5;
+const NEWS_PER_STOCK = 7;
 const DART_PER_STOCK = 4;
 const SOURCE_LINKS = 2;
 
@@ -305,9 +310,23 @@ function daysBefore(ymd: string, days: number): string {
 
 interface StockMaterial {
   item: SurgeItem;
-  news: NewsItem[];
+  /** 점수 높은 순 (당일 주가 기사 우선, 전망·추측은 뒤로) */
+  news: PickedSurgeNews<NewsItem>[];
   disclosures: DartDisclosure[];
+  /** 같은 종목 [뉴스·공시] 탭 AI 요약 (급등한 날 장중 ~ 다음 거래일 장 전에 만든 것만) */
+  issueSummary: string | null;
   failed: boolean;
+}
+
+/** 이슈 탭이 이미 만들어 둔 AI 요약 재사용 (DB 1회 조회, 없으면 null). 다른 날 요약은 다른 주가 이야기라 쓰지 않음 */
+async function issueSummaryFor(code: string, surgeDate: string): Promise<string | null> {
+  const hit = await readCache<StockIssue>("stock_issue_cache", code, { allowExpired: true }).catch(() => null);
+  const p = hit?.payload;
+  if (!p?.ai_generated || !p.generated_at) return null;
+  const t = surgeNewsTiming(p.generated_at, surgeDate);
+  if (t !== "intraday" && t !== "after" && t !== "next") return null;
+  const text = [p.one_line_summary, p.summary].filter(Boolean).join(" — ");
+  return text ? Array.from(text).slice(0, 300).join("") : null;
 }
 
 async function gatherMaterial(item: SurgeItem): Promise<StockMaterial> {
@@ -318,33 +337,26 @@ async function gatherMaterial(item: SurgeItem): Promise<StockMaterial> {
     // 종목표에 없으면 공시 없이 기사만
   }
   const names = stockNames(item.stock_code, item.stock_name);
-  const [newsRes, dartRes] = await collectSources(item.stock_code, names, corpCode, false);
-  // 기준일 3일 전부터 나온 자료만 (오래된 소식이 이유로 붙지 않게)
+  const [[newsRes, dartRes], issueSummary] = await Promise.all([
+    collectSources(item.stock_code, names, corpCode, false),
+    issueSummaryFor(item.stock_code, item.date),
+  ]);
+  // 기준일 3일 전 ~ 다음 거래일 장 시작 전 기사만, 오른 이유가 적혀 있을 법한 기사부터
   const since = daysBefore(item.date, 3);
   const news =
-    newsRes.status === "fulfilled"
-      ? filterNews(newsRes.value, names)
-          .clusters.filter((c) => c.lead.published_at >= since)
-          .sort((a, b) => b.size - a.size || b.lead.published_at.localeCompare(a.lead.published_at))
-          .slice(0, NEWS_PER_STOCK)
-          .map((c) => c.lead)
-      : [];
+    newsRes.status === "fulfilled" ? pickSurgeNews(filterNews(newsRes.value, names).clusters, names, item.date, NEWS_PER_STOCK) : [];
   const disclosures =
     dartRes.status === "fulfilled" && dartRes.value
       ? dartRes.value.filter((d) => d.rcept_dt >= since.slice(0, 10)).slice(0, DART_PER_STOCK)
       : [];
-  return { item, news, disclosures, failed: newsRes.status === "rejected" && dartRes.status === "rejected" };
-}
-
-function kstMonthDay(iso: string): string {
-  return kstDate(new Date(iso)).slice(5);
+  return { item, news, disclosures, issueSummary, failed: newsRes.status === "rejected" && dartRes.status === "rejected" };
 }
 
 /** AI 없이: 가장 많이 보도된 기사 또는 최근 공시 제목을 그대로 */
 function fallbackReason(m: StockMaterial): SurgeReason {
   const base = { stock_code: m.item.stock_code, stock_name: m.item.stock_name, change_pct: m.item.change_pct, ai_generated: false as const };
   if (m.news.length) {
-    const n = m.news[0];
+    const n = m.news[0].news;
     return { ...base, theme: "관련 기사", reason: n.title, basis: "NEWS", sources: [{ title: n.title, url: n.url, press: n.press }] };
   }
   if (m.disclosures.length) {
@@ -355,7 +367,7 @@ function fallbackReason(m: StockMaterial): SurgeReason {
 }
 
 async function sourceLinks(m: StockMaterial, newsRefs: number[], dartRefs: number[]): Promise<SurgeSourceLink[]> {
-  const news = newsRefs.map((n) => m.news[n - 1]).filter(Boolean).slice(0, SOURCE_LINKS);
+  const news = newsRefs.map((n) => m.news[n - 1]?.news).filter(Boolean).slice(0, SOURCE_LINKS);
   const resolved = await resolveOriginalUrls(news.map((n) => ({ ...n, via_google: isGoogleNewsUrl(n.url) })));
   const dart = dartRefs.map((n) => m.disclosures[n - 1]).filter(Boolean).slice(0, SOURCE_LINKS);
   return [
@@ -381,7 +393,7 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
 
   // 같은 날·같은 종목 묶음이면 한 번 만든 정리를 그날 내내 씀 (메모리 → DB)
   const today = kstDate();
-  const key = `${list.base_date}:${targets.map((t) => t.stock_code).sort().join(",")}`;
+  const key = `${REASONS_VERSION}:${list.base_date}:${targets.map((t) => t.stock_code).sort().join(",")}`;
   const hit = aiStore.get(key);
   if (hit && hit.today === today) return { ...hit.body, cached: true };
   const stored = (await getMeta(META_REASONS).catch(() => null))?.value as
@@ -400,8 +412,16 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
     index: i + 1,
     stockName: m.item.stock_name,
     facts: surgeFacts(m.item, m.item.today_change_pct),
-    news: m.news.map((n, j) => ({ n: j + 1, title: n.title, press: n.press, date: kstMonthDay(n.published_at) })),
+    news: m.news.map((p, j) => ({
+      n: j + 1,
+      title: p.news.title,
+      press: p.news.press,
+      label: surgeNewsLabel(p.tag, p.news.published_at),
+      reported_by: p.reported_by,
+      speculative: p.tag.speculative || p.tag.indirect,
+    })),
     disclosures: m.disclosures.map((d, j) => ({ n: j + 1, title: d.report_nm, date: d.rcept_dt.slice(5) })),
+    issueSummary: m.issueSummary,
   }));
 
   // 종목이 많으면 AI_BATCH 개씩 나눠 동시에 물어봄 (번호는 전체 기준이라 그대로 합칠 수 있음)
@@ -434,6 +454,7 @@ export async function getSurgeReasons(extraCodes: string[]): Promise<SurgeReason
         theme: r.theme,
         reason: r.reason,
         basis: r.basis,
+        confidence: r.confidence,
         sources: await sourceLinks(m, r.news_refs, r.dart_refs),
       };
     }),

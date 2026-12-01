@@ -139,6 +139,7 @@ const close = useCallback(() => setReading(null), []);
 | `math.ts` | `round1`, `round2` |
 | `analysis/oscillators.ts` | 스토캐스틱 슬로우(8·2·3)·RSI(9) 계산, 골든·데드크로스·기준선 돌파 신호, 1줄 판단 문구. 차트 하단 보조지표 칸은 `ChartAnalysisResponse.oscillator` 로 내려가 같은 차트의 아래 칸(pane 1)에 그려짐 |
 | `analysis/surgeCandle.ts` | [급등 장대양봉] 전 거래일 10% 이상 상승 + 장대양봉(`candlePatterns.isLongBull` 재사용) 판정, AI 에 줄 사실 문장 |
+| `analysis/surgeNews.ts` | [급등 장대양봉] "왜 올랐나"에 쓸 기사 고르기: 시점(급등 당일 장중·마감 뒤 등)·주가 기사·전망/추측·다른 회사 중심 표시를 붙이고 점수순으로 정렬 |
 | `services/surge.ts` | 급등 장대양봉 후보 고르기(상승률 순위 → 장 시작 전엔 전 종목, 장중엔 거래 상위·관심종목) + 찾은 종목 전부를 Gemini 1회로 "왜 올랐나" 종목별 정리(화면은 각 종목 줄 아래에 표시). 목록·정리 모두 그날 처음 한 번만 만들고 `radar_meta`(surge_list·surge_reasons)에 저장해 하루 종일 재사용. 기사·공시는 `stockIssue.collectSources` 를 함께 씀 |
 | `stockCode.ts` | `STOCK_CODE_RE`, `normalizeStockCode` |
 | `types/stock.ts` | `marketLabel`(코스피/코스닥), `toStockItem`(시세 항목 → `selectStock` 용 4필드) |

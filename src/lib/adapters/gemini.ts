@@ -1032,6 +1032,8 @@ export async function summarizeKeywordNews(items: RadarNewsInput[], budgetMs = 2
 
 export type SurgeBasis = "NEWS" | "DISCLOSURE" | "UNCLEAR";
 const SURGE_BASES: SurgeBasis[] = ["NEWS", "DISCLOSURE", "UNCLEAR"];
+export type SurgeConfidence = "HIGH" | "LOW";
+const SURGE_CONFIDENCES: SurgeConfidence[] = ["HIGH", "LOW"];
 
 const SURGE_SCHEMA: Schema = {
   type: "OBJECT",
@@ -1045,11 +1047,16 @@ const SURGE_SCHEMA: Schema = {
           theme: { type: "STRING", description: "오른 이유를 한마디로, 12자 이내 (예: 2차전지, 실적 발표, 수주 공시)" },
           reason: { type: "STRING", description: "왜 올랐는지 쉬운 한국어 1~2문장, 100자 이내" },
           basis: { type: "STRING", enum: SURGE_BASES, description: "NEWS=기사 근거, DISCLOSURE=공시 근거, UNCLEAR=자료로 확인 안 됨" },
+          confidence: {
+            type: "STRING",
+            enum: SURGE_CONFIDENCES,
+            description: "HIGH=당일 주가 기사·공시에 오른 이유가 직접 적혀 있음, LOW=이유를 짐작만 할 수 있음(간접·전망 기사뿐)",
+          },
           news_refs: { type: "ARRAY", items: { type: "INTEGER" }, description: "근거로 쓴 기사 번호" },
           dart_refs: { type: "ARRAY", items: { type: "INTEGER" }, description: "근거로 쓴 공시 번호" },
         },
-        required: ["index", "theme", "reason", "basis", "news_refs", "dart_refs"],
-        propertyOrdering: ["index", "theme", "reason", "basis", "news_refs", "dart_refs"],
+        required: ["index", "theme", "reason", "basis", "confidence", "news_refs", "dart_refs"],
+        propertyOrdering: ["index", "theme", "reason", "basis", "confidence", "news_refs", "dart_refs"],
       },
     },
   },
@@ -1058,7 +1065,14 @@ const SURGE_SCHEMA: Schema = {
 
 const SURGE_SYSTEM = [
   "너는 전 거래일에 크게 오른 국내 주식들이 왜 올랐는지 주식 초보자에게 쉽게 정리해 주는 도우미다.",
-  "종목마다 주어진 '사실'(코드가 계산한 주가 수치)과 '기사'·'공시' 제목만 근거로 쓴다. 제목에 없는 사건·숫자·전망을 지어내지 않는다.",
+  "종목마다 주어진 '사실'(코드가 계산한 주가 수치)과 '기사'·'공시' 제목, '이슈 요약'만 근거로 쓴다. 자료에 없는 사건·숫자·전망을 지어내지 않는다.",
+  "기사 앞의 [ ] 안에는 코드가 붙인 표시가 있다. 이유를 고르는 순서:",
+  "1) '당일 장중'·'당일 장 마감 뒤' + '주가 기사'(특징주·상한가·급등·순매수 등) 제목에 적힌 원인 (예: '증안펀드·실적에 상한가' → 증안펀드 기대·실적)",
+  "2) 급등한 날 나온 공시 (실적·수주·자사주 등)",
+  "3) '이슈 요약'(같은 앱이 이 종목 기사를 더 많이 읽고 만든 요약)은 1)·2)를 확인하는 참고로만 쓰고, 근거 번호는 실제 기사·공시 번호로 단다.",
+  "'전망·추측' 표시 기사(물음표·가능성·초읽기 등)와 '다른 회사 중심' 기사는 오른 이유로 단정하지 않는다. 그런 기사만 있으면 '~라는 관측도 나와요'처럼 추측임을 밝히고 confidence 를 LOW 로 한다.",
+  "'주가 기사'가 수급(외국인·기관 순매수)만 말하면 그 사실을 이유로 쓰되, 다른 기사에 원인이 있으면 함께 쓴다.",
+  "당일 주가 기사나 공시에 원인이 직접 적혀 있을 때만 confidence 를 HIGH 로 한다.",
   "기사·공시로 이유를 확인할 수 없으면 basis 를 UNCLEAR 로 하고 reason 에 '기사·공시에서 뚜렷한 이유를 찾지 못했어요'처럼 솔직히 쓴다.",
   "여러 종목이 같은 테마·업종 소식으로 올랐으면 theme 을 똑같은 글자로 맞춘다.",
   "매수·매도를 권하거나 앞으로의 주가를 예측하지 않는다. 읽는 사람을 나이나 호칭(어르신 등)으로 부르지 않고 쉬운 존댓말(~해요)로 쓴다.",
@@ -1068,14 +1082,18 @@ export interface SurgeExplainInput {
   index: number;
   stockName: string;
   facts: string[];
-  news: { n: number; title: string; press: string; date: string }[];
+  /** label: 코드가 붙인 시점·종류 표시 (예: "당일 장중 14:46 · 주가 기사") */
+  news: { n: number; title: string; press: string; label: string; reported_by: number; speculative: boolean }[];
   disclosures: { n: number; title: string; date: string }[];
+  /** 같은 종목 이슈 탭 AI 요약 (있을 때만) */
+  issueSummary?: string | null;
 }
 
 export interface SurgeExplainItem {
   theme: string;
   reason: string;
   basis: SurgeBasis;
+  confidence: SurgeConfidence;
   news_refs: number[];
   dart_refs: number[];
 }
@@ -1094,12 +1112,15 @@ export async function explainSurgeReasons(
       [
         `[${s.index}] ${s.stockName}`,
         ...s.facts.map((f) => `- 사실: ${f}`),
-        ...(s.news.length ? s.news.map((n) => `- 기사 ${n.n}: ${n.title} (${n.press}, ${n.date})`) : ["- 기사: 없음"]),
+        ...(s.news.length
+          ? s.news.map((n) => `- 기사 ${n.n} [${n.label}${n.reported_by > 1 ? ` · ${n.reported_by}곳 보도` : ""}]: ${n.title} (${n.press})`)
+          : ["- 기사: 없음"]),
         ...(s.disclosures.length ? s.disclosures.map((d) => `- 공시 ${d.n}: ${d.title} (${d.date})`) : ["- 공시: 없음"]),
+        ...(s.issueSummary ? [`- 이슈 요약(참고): ${s.issueSummary}`] : []),
       ].join("\n"),
     ),
     "",
-    "종목마다 오른 이유(theme, reason, basis, 근거 번호)를 JSON 으로 써 주세요.",
+    "종목마다 오른 이유(theme, reason, basis, confidence, 근거 번호)를 JSON 으로 써 주세요.",
   ].join("\n");
   const byIndex = new Map(stocks.map((s) => [s.index, s]));
 
@@ -1119,16 +1140,28 @@ export async function explainSurgeReasons(
         let basis: SurgeBasis = SURGE_BASES.includes(r.basis as SurgeBasis) ? (r.basis as SurgeBasis) : "UNCLEAR";
         const news_refs = intList(r.news_refs, new Set(src.news.map((n) => n.n)));
         const dart_refs = intList(r.dart_refs, new Set(src.disclosures.map((d) => d.n)));
-        const grounds = [src.stockName, ...src.facts, ...src.news.map((n) => n.title), ...src.disclosures.map((d) => d.title)];
+        const grounds = [
+          src.stockName,
+          ...src.facts,
+          ...src.news.map((n) => n.title),
+          ...src.disclosures.map((d) => d.title),
+          ...(src.issueSummary ? [src.issueSummary] : []),
+        ];
         // 근거 번호가 하나도 없거나, 자료에 없는 숫자를 쓰면 이유를 믿지 않음
         if (!reason || !numbersAreGrounded([reason], grounds) || (basis !== "UNCLEAR" && !news_refs.length && !dart_refs.length)) {
           basis = "UNCLEAR";
           reason = UNCLEAR_REASON;
         }
+        // 근거가 전망·추측·다른 회사 기사뿐이면 코드가 "추정"으로 낮춤 (AI 가 HIGH 라고 해도)
+        const onlySpeculative =
+          !dart_refs.length && news_refs.length > 0 && news_refs.every((n) => src.news.find((x) => x.n === n)?.speculative);
+        const confidence: SurgeConfidence =
+          basis === "UNCLEAR" || onlySpeculative || r.confidence !== "HIGH" ? "LOW" : "HIGH";
         items.set(r.index, {
           theme: basis === "UNCLEAR" ? "이유 확인 어려움" : (theme ?? "기타"),
           reason,
           basis,
+          confidence,
           news_refs: basis === "UNCLEAR" ? [] : news_refs,
           dart_refs: basis === "UNCLEAR" ? [] : dart_refs,
         });
