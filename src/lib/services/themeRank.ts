@@ -3,7 +3,6 @@ import type { ThemeRankDay, ThemeRankPayload, ThemeRankResponse } from "@/types"
 import { THEME_MIN_CHANGE_PCT, guessTradeDate, isFinalTradeDate, rankThemes } from "@/lib/analysis/themeRank";
 import { MarketDataError, fetchRisingAtLeast } from "@/lib/adapters/marketData";
 import { fetchThemeMemberships } from "@/lib/adapters/naverThemes";
-import { readCache, writeCache } from "@/lib/repo/cache";
 import { RepoError } from "@/lib/repo/errors";
 import {
   readDailyRankBefore,
@@ -17,12 +16,12 @@ import { sectorMap } from "./marketSnapshot";
 
 /**
  * [테마 순위]
- *  - 당일: 상승률 순위(5% 이상) × 테마 소속표 → 테마별 종목 수 순. heatmap_cache 의 "themes:today" 키에 2분 보관
+ *  - 당일: 상승률 순위(5% 이상) × 테마 소속표 → 테마별 종목 수 순. 서버 메모리에 2분 보관
+ *    (heatmap_cache 는 cache_key 가 ALL·KOSPI·KOSDAQ 만 되도록 막혀 있어 쓰지 않음)
  *  - 장 마감 뒤(15:40~) 또는 장 시작 전에 계산한 값은 그 거래일 순위로 theme_rank_daily 에 한 번만 저장
  *  - 전일: theme_rank_daily 에서 오늘보다 앞선 가장 최근 1줄을 읽기만 함 (외부 요청 0회)
  */
 
-const TODAY_KEY = "themes:today";
 const TODAY_TTL_MS = 2 * 60 * 1000;
 const FORCE_MIN_INTERVAL_MS = 30 * 1000;
 
@@ -31,7 +30,10 @@ interface TodayCache {
   notices: string[];
 }
 
-const g = globalThis as unknown as { __themeTodayInflight?: Promise<TodayCache> };
+const g = globalThis as unknown as {
+  __themeTodayInflight?: Promise<TodayCache>;
+  __themeToday?: { at: number; body: TodayCache };
+};
 
 async function computeToday(): Promise<TodayCache> {
   const now = new Date();
@@ -53,18 +55,18 @@ async function computeToday(): Promise<TodayCache> {
   const noThemes = result.rising_count > 0 && themesOf.size === 0;
   const notices = [...rise.notices, ...(noThemes ? ["테마 분류를 아직 받아 두지 못했어요. 아침 작업이 한 번 돌면 채워져요."] : [])];
   const body = { rank, notices };
-  await writeCache("heatmap_cache", TODAY_KEY, body, TODAY_TTL_MS);
+  g.__themeToday = { at: now.getTime(), body };
   // 장 마감 값은 그 거래일 순위로 확정 저장 (테마 분류가 비어 있던 결과는 저장하지 않음)
   if (rank.final && !noThemes) await saveDailyRank(rank);
   return body;
 }
 
 async function getToday(force: boolean): Promise<ThemeRankResponse> {
-  const fresh = await readCache<TodayCache>("heatmap_cache", TODAY_KEY);
-  if (fresh) {
-    const age = Date.now() - new Date(fresh.updated_at).getTime();
-    if (!force || age < FORCE_MIN_INTERVAL_MS) {
-      return { day: "today", rank: fresh.payload.rank, stale: false, notices: fresh.payload.notices };
+  const hit = g.__themeToday;
+  if (hit) {
+    const age = Date.now() - hit.at;
+    if (age < TODAY_TTL_MS && (!force || age < FORCE_MIN_INTERVAL_MS)) {
+      return { day: "today", rank: hit.body.rank, stale: false, notices: hit.body.notices };
     }
   }
   try {
@@ -76,11 +78,11 @@ async function getToday(force: boolean): Promise<ThemeRankResponse> {
   } catch (err) {
     const reason = err instanceof MarketDataError ? err.message : "테마 순위를 정리하는 중 문제가 생겼어요.";
     if (!(err instanceof MarketDataError)) console.error("[themes] unexpected", err);
-    const last = await readCache<TodayCache>("heatmap_cache", TODAY_KEY, { allowExpired: true });
+    const last = g.__themeToday;
     if (last) {
       return {
         day: "today",
-        rank: last.payload.rank,
+        rank: last.body.rank,
         stale: true,
         notices: [`${reason} 마지막으로 정리해 둔 순위를 보여드려요.`],
       };
