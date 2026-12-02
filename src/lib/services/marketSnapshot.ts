@@ -28,7 +28,7 @@ export function commonStockCode(code: string): string | null {
  * stock_master 와 6자리 코드로 조인해 custom_sector 를 붙임 (미등록 '기타'). DB 왕복 1회.
  * 종목표에 없는 우선주는 본주의 섹터를 따라갑니다.
  */
-async function sectorMap(codes: string[]): Promise<Map<string, string>> {
+export async function sectorMap(codes: string[]): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   const lookup = [...new Set([...codes, ...codes.map(commonStockCode).filter((c): c is string => !!c)])];
   const sb = getSupabaseServer();

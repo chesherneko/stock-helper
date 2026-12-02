@@ -7,6 +7,8 @@ import type {
   ChartRange,
   FinancialResponse,
   MarketScope,
+  ThemeRankDay,
+  ThemeRankResponse,
   HighGrowthResponse,
   MarketSnapshotResponse,
   InvestorFlowResponse,
@@ -137,6 +139,9 @@ export const api = {
       signal,
       pinHash: storedPin(),
     }),
+  /** [테마 순위] today: 실시간(2분 캐시) · prev: 저장된 지난 거래일 마감 */
+  getThemeRank: (day: ThemeRankDay, force = false, signal?: AbortSignal) =>
+    request<ThemeRankResponse>(`/api/themes/rank?day=${day}${force ? "&force=true" : ""}`, { signal }),
   /** [새 기능 공지] 최근 7일 공지 (본 것 거르기는 화면에서) */
   getNotices: (signal?: AbortSignal) => request<ReleaseNotesResponse>("/api/notices", { signal }),
 };

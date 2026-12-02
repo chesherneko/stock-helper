@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { listedBeforeDayEnd, prevWeekday } from "@/lib/services/radarDart";
+import { listedBeforeDayEnd } from "@/lib/services/radarDart";
+import { prevWeekday } from "@/lib/time/kst";
 import type { ScanRow } from "@/lib/repo/radar";
 
 const scan = (updated_at: string) => ({ target_date: "20261127", updated_at }) as ScanRow;

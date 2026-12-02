@@ -116,6 +116,8 @@ interface NaverMobileStock {
   accumulatedTradingValueKrwHangeul?: string;
   marketValue?: string; // 억원
   marketValueHangeul?: string;
+  /** 시세 시각 (예: "2026-12-02T15:30:00+09:00") */
+  localTradedAt?: string;
 }
 
 /** 등락 방향(code/name)으로 부호를 붙인 숫자 (네이버는 하락에도 양수로 줄 때가 있음) */
@@ -214,19 +216,78 @@ const MARKETS: { market: ListMarket; sosok: 0 | 1 }[] = [
 ];
 
 /** m.stock.naver.com 순위 목록 (marketValue: 시가총액 상위 · up: 상승률 상위) — 응답 모양이 같음 */
-async function fetchMobileList(kind: "marketValue" | "up", market: ListMarket, label: string): Promise<MarketSnapshotItem[]> {
+async function fetchMobileJson(kind: "marketValue" | "up", market: ListMarket, label: string, page = 1): Promise<unknown> {
   const text = await getText(
     "네이버 금융",
-    `https://m.stock.naver.com/api/stocks/${kind}/${market}?page=1&pageSize=${LIST_SIZE}`,
+    `https://m.stock.naver.com/api/stocks/${kind}/${market}?page=${page}&pageSize=${LIST_SIZE}`,
     { referer: "https://m.stock.naver.com/" },
   );
-  let json: unknown;
   try {
-    json = JSON.parse(text);
+    return JSON.parse(text);
   } catch (err) {
     throw new MarketDataError(`네이버 금융 ${label} 목록을 읽지 못했어요.`, { cause: err });
   }
-  return parseNaverMarketValue(json, market);
+}
+
+async function fetchMobileList(kind: "marketValue" | "up", market: ListMarket, label: string): Promise<MarketSnapshotItem[]> {
+  return parseNaverMarketValue(await fetchMobileJson(kind, market, label), market);
+}
+
+/** 순위 목록 JSON 에서 가장 늦은 시세 날짜 (KST YYYY-MM-DD, 없으면 "") */
+export function latestTradeDate(json: unknown): string {
+  const stocks = (json as { stocks?: NaverMobileStock[] } | null)?.stocks;
+  if (!Array.isArray(stocks)) return "";
+  let best = "";
+  for (const s of stocks) {
+    const d = toIsoDate(s?.localTradedAt);
+    if (d > best) best = d;
+  }
+  return best;
+}
+
+/**
+ * [테마 순위] 코스피·코스닥 상승률 순위에서 minPct 이상 오른 종목 전부.
+ * 한 페이지(100개)의 마지막 종목도 minPct 이상이면 다음 페이지를 더 받습니다 (시장별 최대 maxPages).
+ * trade_date 는 응답의 시세 시각에서 읽고, 없으면 "".
+ */
+export async function fetchRisingAtLeast(
+  minPct: number,
+  maxPages = 5,
+): Promise<{ items: MarketSnapshotItem[]; trade_date: string; notices: string[] }> {
+  const perMarket = async (market: ListMarket) => {
+    const items: MarketSnapshotItem[] = [];
+    let date = "";
+    for (let page = 1; page <= maxPages; page++) {
+      const json = await fetchMobileJson("up", market, "상승률", page);
+      const raw = (json as { stocks?: NaverMobileStock[] } | null)?.stocks ?? [];
+      items.push(...parseNaverMarketValue(json, market));
+      const d = latestTradeDate(json);
+      if (d > date) date = d;
+      const last = raw[raw.length - 1];
+      const lastRate = last ? signedRatio(last.fluctuationsRatio, last.compareToPreviousPrice) : NaN;
+      if (raw.length < LIST_SIZE || !(lastRate >= minPct)) break;
+    }
+    return { items: items.filter((i) => i.change_pct >= minPct), date };
+  };
+  const settled = await Promise.allSettled(MARKETS.map(({ market }) => perMarket(market)));
+  const items: MarketSnapshotItem[] = [];
+  const failed: string[] = [];
+  let trade_date = "";
+  let firstError: unknown = null;
+  settled.forEach((r, i) => {
+    if (r.status === "fulfilled") {
+      items.push(...r.value.items);
+      if (r.value.date > trade_date) trade_date = r.value.date;
+    } else {
+      failed.push(MARKETS[i].market === "KOSPI" ? "코스피" : "코스닥");
+      firstError ??= r.reason;
+    }
+  });
+  if (failed.length === MARKETS.length) {
+    throw firstError instanceof MarketDataError ? firstError : new MarketDataError("상승률 순위를 받지 못했어요.");
+  }
+  const notices = failed.length ? [`${failed.join("·")} 상승률 순위를 받지 못해 빼고 셌어요.`] : [];
+  return { items, trade_date, notices };
 }
 
 function fetchMarketValueList(market: ListMarket): Promise<MarketSnapshotItem[]> {

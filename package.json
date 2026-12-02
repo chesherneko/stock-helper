@@ -12,6 +12,7 @@
     "briefing:generate": "tsx --conditions=react-server scripts/generate-morning-briefing.ts",
     "radar:growth": "tsx --conditions=react-server scripts/scan-high-growth.ts",
     "radar:sync": "tsx --conditions=react-server scripts/generate-morning-briefing.ts --radar-only",
+    "themes:sync": "tsx --conditions=react-server scripts/generate-morning-briefing.ts --themes-only",
     "notes:generate": "tsx --conditions=react-server scripts/generate-release-notes.ts"
   },
   "dependencies": {

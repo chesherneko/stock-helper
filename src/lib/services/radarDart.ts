@@ -24,7 +24,7 @@ import {
   judgeDisclosure,
   radarFacts,
 } from "@/lib/analysis/dartRadarRules";
-import { kstTime, kstYmd } from "@/lib/time/kst";
+import { kstTime, kstYmd, prevWeekday, shiftYmd } from "@/lib/time/kst";
 import {
   type PendingEntry,
   type RadarItemRow,
@@ -84,20 +84,6 @@ const aiMisses = new Map<string, number>();
 // 날짜 (KST, YYYYMMDD)
 // ─────────────────────────────────────────────────────────────
 
-function shiftYmd(ymd: string, days: number): string {
-  const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8) + days));
-  return d.toISOString().slice(0, 10).replace(/-/g, "");
-}
-
-/** 바로 앞 평일 (공휴일은 모르므로 공시가 0건이면 서비스가 하루 더 거슬러 감) */
-export function prevWeekday(ymd: string): string {
-  let d = shiftYmd(ymd, -1);
-  for (;;) {
-    const wd = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8))).getUTCDay();
-    if (wd !== 0 && wd !== 6) return d;
-    d = shiftYmd(d, -1);
-  }
-}
 
 const dashed = (ymd: string) => `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`;
 

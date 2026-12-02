@@ -26,6 +26,7 @@ import { pickSurgeNews, surgeNewsLabel, surgeNewsTiming, type PickedSurgeNews } 
 import { readCache } from "@/lib/repo/cache";
 import { stockNames } from "@/lib/analysis/stockAliases";
 import { getMarketSnapshot } from "./marketSnapshot";
+import { mapLimit } from "@/lib/async/mapLimit";
 import { resolveStock } from "./resolveStock";
 import { collectSources } from "./stockIssue";
 
@@ -90,19 +91,6 @@ const g = globalThis as unknown as {
 };
 const evalStore = (g.__surgeEval ??= new Map());
 const aiStore = (g.__surgeAi ??= new Map());
-
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
-}
 
 /** 종목 1개 일봉 판정 (30분 보관). 일봉을 못 받으면 null */
 async function evaluate(c: Candidate, today: string): Promise<Eval | null> {
