@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InvestorDay } from "@/types";
 import { recentDays, summarizeFlow } from "@/lib/analysis/investorFlow";
-import { parseNaverFrgnHtml, parseNaverTrend } from "@/lib/adapters/marketData";
+import { parseNaverTrend } from "@/lib/adapters/marketData";
 
 /** 최신일이 앞: foreign/institution 순매수 수량 목록 → InvestorDay[] */
 function days(foreign: number[], institution: number[] = foreign.map(() => 0)): InvestorDay[] {
@@ -57,14 +57,4 @@ describe("네이버 투자자 동향 파싱", () => {
     expect(() => parseNaverTrend({ message: "error" })).toThrow();
   });
 
-  it("frgn.naver HTML 표 (기관 6번째, 외국인 7번째 열)", () => {
-    const row = (date: string, inst: string, frgn: string) =>
-      `<tr><td><span>${date}</span></td><td>71,000</td><td>500</td><td>+0.71%</td><td>10,000,000</td>` +
-      `<td><span class="tah p11 red01">${inst}</span></td><td><span>${frgn}</span></td><td>3,000,000,000</td><td>50.1%</td></tr>`;
-    const html = `<table class="type2"><tr><th>날짜</th></tr>${row("2026.11.28", "+12,345", "-6,789")}${row("2026.11.27", "-1", "+2")}</table>`;
-    expect(parseNaverFrgnHtml(html)).toEqual([
-      { date: "2026-11-28", foreign: -6789, institution: 12345 },
-      { date: "2026-11-27", foreign: 2, institution: -1 },
-    ]);
-  });
 });

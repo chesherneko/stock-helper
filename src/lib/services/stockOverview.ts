@@ -249,7 +249,7 @@ async function load(code: string): Promise<{ body: StockOverviewResponse; ok: bo
   const name = master?.stock_name ?? (raw.basic.ok ? raw.basic.value?.stockName : null) ?? code;
   const quote = buildQuote(raw, wise, bars);
 
-  // 수급: integration 의 5거래일 → 없으면 기존 수급 칩 서비스(5분 캐시, trend → frgn 폴백)
+  // 수급: integration 의 5거래일 → 없으면 기존 수급 칩 서비스(5분 캐시, trend)
   let days: InvestorDay[] = raw.integration.ok ? raw.integration.value.investorDays : [];
   if (days.length === 0) {
     const flow = await timed("investors", () => getInvestorFlow(code)).catch(() => null);
