@@ -1,0 +1,33 @@
+name: 테마 순위 장 마감 저장
+
+on:
+  schedule:
+    # 평일 20:15 KST (= 11:15 UTC). 넥스트레이드 애프터마켓(~20:00)까지 끝난 뒤 그날 순위를 확정 저장.
+    # GitHub 스케줄은 늦게 돌 수 있지만, 다음 날 장 시작 전까지만 돌면 값은 같아요.
+    - cron: "15 11 * * 1-5"
+  workflow_dispatch: # Actions 탭의 "Run workflow" 버튼으로 수동 실행
+
+concurrency:
+  group: theme-rank
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TZ: Asia/Seoul
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # 테마 소속표 갱신(약 270회, 30~40초) + 그날 마감 순위 저장
+      - run: npm run themes:sync

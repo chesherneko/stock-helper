@@ -60,10 +60,10 @@ describe("거래일 판단", () => {
   // 2026-12-02(수) KST
   const at = (hhmm: string, day = "2026-12-02") => new Date(`${day}T${hhmm}:00+09:00`);
 
-  it("지난 거래일은 확정, 오늘은 15:40 부터 확정", () => {
+  it("지난 거래일은 확정, 오늘은 애프터마켓이 끝난 20:05 부터 확정", () => {
     expect(isFinalTradeDate("2026-12-01", at("10:00"))).toBe(true);
-    expect(isFinalTradeDate("2026-12-02", at("15:39"))).toBe(false);
-    expect(isFinalTradeDate("2026-12-02", at("15:40"))).toBe(true);
+    expect(isFinalTradeDate("2026-12-02", at("19:34"))).toBe(false);
+    expect(isFinalTradeDate("2026-12-02", at("20:05"))).toBe(true);
   });
 
   it("날짜를 못 받으면: 평일 9시 이후 오늘, 그 전·주말은 앞 평일", () => {
