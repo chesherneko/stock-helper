@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ThemeTag } from "@/types";
 import { guessTradeDate, isFinalTradeDate, rankThemes, type RisingStock } from "@/lib/analysis/themeRank";
-import { parseThemeListHtml, parseThemeMembersHtml } from "@/lib/adapters/naverThemes";
+import { parseThemeList, parseThemeMembers } from "@/lib/adapters/naverThemes";
 import { latestTradeDate } from "@/lib/adapters/marketData";
 
 const stock = (code: string, rate: number): RisingStock => ({
@@ -74,29 +74,35 @@ describe("거래일 판단", () => {
   });
 });
 
-describe("네이버 테마 페이지 읽기", () => {
-  it("테마 목록에서 번호·이름 (엔티티 복원, 중복 제거)", () => {
-    const html = `
-      <table class="type_1 theme"><tr>
-        <td class="col_type1"><a href="/sise/sise_group_detail.naver?type=theme&no=536">2차전지(LFP/리튬인산철)</a></td>
-        <td class="col_type1"><a href="/sise/sise_group_detail.naver?type=theme&amp;no=12">반도체 &amp; 장비</a></td>
-        <td class="col_type1"><a href="/sise/sise_group_detail.naver?type=theme&no=536">2차전지(LFP/리튬인산철)</a></td>
-      </tr></table>`;
-    expect(parseThemeListHtml(html)).toEqual([
-      { theme_no: "536", theme_name: "2차전지(LFP/리튬인산철)" },
-      { theme_no: "12", theme_name: "반도체 & 장비" },
+describe("네이버 테마 응답 읽기", () => {
+  it("테마 목록에서 번호·이름", () => {
+    const json = {
+      stockListSortType: "THEME",
+      groups: [
+        { no: 187, name: "핵융합에너지", totalCount: 8, changeRate: "11.55" },
+        { no: 536, name: " HBM(고대역폭메모리) ", totalCount: 35 },
+        { no: null, name: "이상한 줄" },
+      ],
+      totalCount: 265,
+    };
+    expect(parseThemeList(json)).toEqual([
+      { theme_no: "187", theme_name: "핵융합에너지" },
+      { theme_no: "536", theme_name: "HBM(고대역폭메모리)" },
     ]);
+    expect(() => parseThemeList({})).toThrow();
   });
 
-  it("테마 상세에서 종목 표 안의 종목코드만", () => {
-    const html = `
-      <div class="aside"><a href="/item/main.naver?code=005930">삼성전자</a></div>
-      <table class="type_5"><tbody>
-        <tr><td class="name"><div class="name_area"><a href="/item/main.naver?code=247540">에코프로비엠</a></div></td></tr>
-        <tr><td class="name"><div class="name_area"><a href="/item/main.naver?code=0088m0">영문코드</a></div></td></tr>
-        <tr><td class="name"><div class="name_area"><a href="/item/main.naver?code=247540">에코프로비엠</a></div></td></tr>
-      </tbody></table>`;
-    expect(parseThemeMembersHtml(html)).toEqual(["247540", "0088M0"]);
+  it("테마 종목에서 개별 주식 코드만 (영문 코드는 대문자, 중복 제거)", () => {
+    const json = {
+      stocks: [
+        { itemCode: "451220", stockName: "아이엠티", stockEndType: "stock" },
+        { itemCode: "0088m0", stockName: "영문코드", stockEndType: "stock" },
+        { itemCode: "069500", stockName: "KODEX 200", stockEndType: "etf" },
+        { itemCode: "451220", stockName: "아이엠티", stockEndType: "stock" },
+      ],
+      totalCount: 4,
+    };
+    expect(parseThemeMembers(json)).toEqual(["451220", "0088M0"]);
   });
 });
 

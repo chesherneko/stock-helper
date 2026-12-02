@@ -2,67 +2,84 @@ import "server-only";
 import type { ThemeTag } from "@/types";
 import { mapLimit } from "@/lib/async/mapLimit";
 import { normalizeStockCode, STOCK_CODE_RE } from "@/lib/stockCode";
-import { decodeEntities } from "@/lib/text/html";
 import { MarketDataError, getText } from "./marketData";
 
 /**
- * [테마 순위] 네이버 금융 테마 분류 (finance.naver.com, EUC-KR HTML).
- *  - 테마 목록: /sise/theme.naver?page=N (한 페이지 약 40개, 약 7페이지)
- *  - 테마별 종목: /sise/sise_group_detail.naver?type=theme&no=N
- * 테마 하나에 요청 1회라 전체가 약 270회 → 하루 한 번 아침 작업에서만 받습니다.
+ * [테마 순위] 네이버 증권 테마 분류 (m.stock.naver.com JSON).
+ *  - 테마 목록: /api/stocks/theme?page=N&pageSize=100 (약 265개 → 3회)
+ *  - 테마별 종목: /api/stocks/theme/{no}?page=1&pageSize=100 (테마당 1회, 100개 넘으면 다음 페이지)
+ * 옛 finance.naver.com 테마 페이지는 stock.naver.com 으로 넘어가 쓰지 않습니다.
+ * 전체가 약 270회 요청이라 하루 한 번 아침 작업에서만 받습니다.
  */
 
-const BASE = "https://finance.naver.com";
-const REFERER = `${BASE}/sise/theme.naver`;
-const MAX_LIST_PAGES = 15;
+const BASE = "https://m.stock.naver.com/api/stocks/theme";
+const REFERER = "https://m.stock.naver.com/";
+const PAGE_SIZE = 100;
+const MAX_PAGES = 10;
 const CONCURRENCY = 3;
 const PAUSE_MS = 150;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** 테마 목록 페이지 HTML → 테마 번호·이름 */
-export function parseThemeListHtml(html: string): ThemeTag[] {
+async function getJson(url: string): Promise<unknown> {
+  const text = await getText("네이버 금융", url, { referer: REFERER });
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new MarketDataError("네이버 금융 테마 응답을 읽지 못했어요.", { cause: err });
+  }
+}
+
+const totalOf = (json: unknown) => Number((json as { totalCount?: unknown } | null)?.totalCount) || 0;
+
+/** 테마 목록 JSON → 테마 번호·이름 */
+export function parseThemeList(json: unknown): ThemeTag[] {
+  const groups = (json as { groups?: { no?: unknown; name?: unknown }[] } | null)?.groups;
+  if (!Array.isArray(groups)) throw new MarketDataError("네이버 금융 테마 목록 형식이 바뀌었어요.");
   const out: ThemeTag[] = [];
-  const seen = new Set<string>();
-  const re = /sise_group_detail\.naver\?type=theme&(?:amp;)?no=(\d+)"[^>]*>([\s\S]*?)<\/a>/gi;
-  for (const m of html.matchAll(re)) {
-    const theme_no = m[1];
-    const theme_name = decodeEntities(m[2].replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
-    if (!theme_name || seen.has(theme_no)) continue;
-    seen.add(theme_no);
-    out.push({ theme_no, theme_name });
+  for (const g of groups) {
+    const theme_no = String(g?.no ?? "").trim();
+    const theme_name = String(g?.name ?? "").replace(/\s+/g, " ").trim();
+    if (/^\d+$/.test(theme_no) && theme_name) out.push({ theme_no, theme_name });
   }
   return out;
 }
 
-/** 테마 상세 페이지 HTML → 소속 종목코드 (종목 표 안의 종목 링크만) */
-export function parseThemeMembersHtml(html: string): string[] {
-  // 종목 표(type_5)가 있으면 그 안만 봅니다 (오른쪽 광고·인기 종목 링크 제외)
-  const table = html.match(/<table[^>]*class="type_5"[^>]*>([\s\S]*?)<\/table>/i)?.[1] ?? html;
-  const codes = new Set<string>();
-  for (const m of table.matchAll(/\/item\/main\.naver\?code=([0-9A-Za-z]{6})(?![0-9A-Za-z])/g)) {
-    const code = normalizeStockCode(m[1]);
-    if (STOCK_CODE_RE.test(code)) codes.add(code);
+/** 테마 종목 JSON → 개별 주식 종목코드 (ETF·ETN 등은 뺌) */
+export function parseThemeMembers(json: unknown): string[] {
+  const stocks = (json as { stocks?: { itemCode?: unknown; stockEndType?: unknown }[] } | null)?.stocks;
+  if (!Array.isArray(stocks)) throw new MarketDataError("네이버 금융 테마 종목 형식이 바뀌었어요.");
+  const out: string[] = [];
+  for (const s of stocks) {
+    if (s?.stockEndType && s.stockEndType !== "stock") continue;
+    const code = normalizeStockCode(String(s?.itemCode ?? ""));
+    if (STOCK_CODE_RE.test(code) && !out.includes(code)) out.push(code);
   }
-  return [...codes];
+  return out;
 }
 
-async function fetchHtml(url: string): Promise<string> {
-  return getText("네이버 금융", url, { encoding: "euc-kr", referer: REFERER });
-}
-
-/** 전체 테마 목록. 새 테마가 안 나오는 페이지에서 멈춤 */
+/** 전체 테마 목록 (totalCount 만큼 페이지를 넘김) */
 export async function fetchThemeList(): Promise<ThemeTag[]> {
   const all = new Map<string, ThemeTag>();
-  for (let page = 1; page <= MAX_LIST_PAGES; page++) {
-    const list = parseThemeListHtml(await fetchHtml(`${BASE}/sise/theme.naver?page=${page}`));
-    const before = all.size;
-    for (const t of list) if (!all.has(t.theme_no)) all.set(t.theme_no, t);
-    if (all.size === before) break;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const json = await getJson(`${BASE}?page=${page}&pageSize=${PAGE_SIZE}`);
+    for (const t of parseThemeList(json)) if (!all.has(t.theme_no)) all.set(t.theme_no, t);
+    if (page * PAGE_SIZE >= totalOf(json)) break;
     await sleep(PAUSE_MS);
   }
-  if (all.size === 0) throw new MarketDataError("네이버 금융 테마 목록 형식이 바뀌었어요.");
+  if (all.size === 0) throw new MarketDataError("네이버 금융 테마 목록이 비어 있어요.");
   return [...all.values()];
+}
+
+async function fetchThemeMembers(no: string): Promise<string[]> {
+  const codes: string[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const json = await getJson(`${BASE}/${encodeURIComponent(no)}?page=${page}&pageSize=${PAGE_SIZE}`);
+    codes.push(...parseThemeMembers(json));
+    await sleep(PAUSE_MS);
+    if (page * PAGE_SIZE >= totalOf(json)) break;
+  }
+  return [...new Set(codes)];
 }
 
 export interface ThemeMembership extends ThemeTag {
@@ -78,11 +95,7 @@ export async function fetchThemeMemberships(): Promise<{ rows: ThemeMembership[]
   let failed = 0;
   const lists = await mapLimit(themes, CONCURRENCY, async (t) => {
     try {
-      const codes = parseThemeMembersHtml(
-        await fetchHtml(`${BASE}/sise/sise_group_detail.naver?type=theme&no=${encodeURIComponent(t.theme_no)}`),
-      );
-      await sleep(PAUSE_MS);
-      return codes.map((stock_code) => ({ ...t, stock_code }));
+      return (await fetchThemeMembers(t.theme_no)).map((stock_code) => ({ ...t, stock_code }));
     } catch {
       failed++;
       return [];
