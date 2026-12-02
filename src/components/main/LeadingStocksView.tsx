@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import type { HeatmapMarketFilter } from "@/types";
+import type { MarketScope } from "@/types";
 import { marketLabel, toStockItem } from "@/types";
 import { useApp } from "@/components/layout/AppProvider";
-import { useHeatmap } from "@/lib/client/useHeatmap";
+import { useMarketSnapshot } from "@/lib/client/useMarketSnapshot";
 import { formatKrwShort, won } from "@/lib/format/money";
 import { ChangeRate } from "@/components/ui/ChangeRate";
 import { StockAvatar } from "@/components/ui/StockAvatar";
@@ -12,11 +12,11 @@ import { LoadingBox } from "@/components/ui/Skeleton";
 import { ErrorBox, NoticeList } from "@/components/ui/Notice";
 import { MarketFilter, MarketRefresh } from "./MarketCommon";
 
-/** [오늘 돈 몰리는 곳] — /api/heatmap 의 거래대금 상위 정렬 리스트 */
+/** [오늘 돈 몰리는 곳] — /api/market 의 거래대금 상위 정렬 리스트 */
 export function LeadingStocksView() {
   const { selectStock, selected, autoRefreshTick } = useApp();
-  const [market, setMarket] = useState<HeatmapMarketFilter>("ALL");
-  const { data, error, loading, refreshing, refresh, retry } = useHeatmap(market, autoRefreshTick);
+  const [market, setMarket] = useState<MarketScope>("ALL");
+  const { data, error, loading, refreshing, refresh, retry } = useMarketSnapshot(market, autoRefreshTick);
   const list = data?.top_trading ?? [];
 
   return (

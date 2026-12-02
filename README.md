@@ -8,7 +8,7 @@
 | --- | --- |
 | **Phase 1** | Next.js + Tailwind, Supabase 스키마·시드, 반응형 2단/서랍, 큰 글씨·다크모드, PIN 관심종목 |
 | **Phase 2** | DART corpCode 매핑(`npm run seed:dart`), `[이슈·뉴스]`(구글 뉴스 RSS + DART 7일 공시 + Gemini 요약, 10분 캐시, 기사 읽기 모드), `[재무 체크]`(CFS→OFS 폴백 + 코드 신호등 + Gemini 2줄 해설, 14일 캐시) |
-| **Phase 3** | `[시장 히트맵]`(ECharts 트리맵, 거래대금/시총 토글, 900px 미만 섹터 축약), `[오늘 돈 몰리는 곳]`, `[차트 분석]`(Lightweight Charts v5 + 4종 프리셋 + 1줄 해설, LLM 미사용) |
+| **Phase 3** | `[오늘 돈 몰리는 곳]`, `[차트 분석]`(Lightweight Charts v5 + 4종 프리셋 + 1줄 해설, LLM 미사용) |
 | **Phase 4** | 아침 1분 브리핑 배치(GitHub Actions 평일 08:15 KST), 상단 브리핑 바 실데이터, PWA(홈 화면 추가), Vercel 배포 |
 | **Phase 5** | 관심종목·상세 헤더 현재가, KIND 업종 기반 섹터 자동 분류 + `seed_sectors.sql`, AI 라우트 PIN 확인·요청 제한, `/api/health/keys` 관리자 잠금, 영문 섞인 종목코드(예: `0004V0`) 지원 |
 
@@ -44,7 +44,7 @@ npm run dev                  # http://localhost:3000
 | GET | `/api/watchlist` | 내 관심종목 (헤더 `x-user-pin-hash` 필수) |
 | POST | `/api/watchlist` body `{ "stock_code": "005930" }` | 추가 (중복 409, 15개 초과 409) |
 | DELETE | `/api/watchlist?code=005930` | 삭제 |
-| GET | `/api/stocks/quotes?codes=005930,000660` | 현재가·등락률 (최대 15개, 히트맵 스냅샷 → 없으면 네이버 개별 시세 90초 캐시) |
+| GET | `/api/stocks/quotes?codes=005930,000660` | 현재가·등락률 (최대 15개, 시장 스냅샷 → 없으면 네이버 개별 시세 90초 캐시) |
 | GET | `/api/stocks/005930/issue?force=false` | 뉴스·공시 요약 (10분 캐시, `force=true`로 새로고침 — PIN 헤더 필요) |
 | GET | `/api/stocks/005930/financials?force=false` | 재무 신호등·표·2줄 해설 (14일 캐시, `force=true`는 PIN 헤더 필요) |
 | GET | `/api/news/read?url=기사주소` | 읽기 모드 본문 추출 (저장·캐시 안 함) |
@@ -92,15 +92,15 @@ npm run seed:dart -- --corp-file=C:\path\corpCode.zip   # DART 다운로드가 �
 ## 폴더 구조
 폴더별 역할과 **여러 곳에서 다시 쓰는 공용 컴포넌트·모듈 목록**은 [ARCHITECTURE.md](./ARCHITECTURE.md)에 정리해 두었어요. 새 기능을 만들 때는 먼저 그 문서에서 쓸 수 있는 조각이 있는지 확인하세요.
 
-## Phase 3: 시장 히트맵 / 차트 분석
+## Phase 3: 시장 스냅샷 / 차트 분석
 
 | GET | 경로 | 설명 |
 | --- | --- | --- |
-| GET | `/api/heatmap?market=ALL\|KOSPI\|KOSDAQ&force=false` | 상위 100종목 + 섹터 요약 + 거래대금 순위 (`heatmap_cache` 2분) |
+| GET | `/api/market?market=ALL\|KOSPI\|KOSDAQ&force=false` | 상위 100종목 + 거래대금 순위 (`heatmap_cache` 2분, 테이블 이름은 예전 그대로) |
 | GET | `/api/stocks/005930/chart?preset=ma\|sr\|bb\|candle\|none` | 최근 6개월 일봉 + 프리셋 오버레이 + 항목별 해설 (서버 메모리 5분) |
 | GET | `/api/stocks/005930/chart/ai` | AI 쉬운 해설 3줄 (같은 일봉 기준 30분 보관, PIN 헤더 필요) |
 
-- **요청 수:** 히트맵은 네이버 금융 시장 목록만 씁니다 — 코스피·코스닥 × (시가총액 상위 100, 거래 상위 100) = **한 번에 4회**. 받은 목록으로 전체·코스피·코스닥 결과를 모두 만들어 저장하므로 필터를 바꿔도 다시 받지 않아요. `force=true`도 30초 안에는 다시 받지 않습니다. 일봉은 종목당 네이버 1회(실패 시 Yahoo `.KS`/`.KQ`).
+- **요청 수:** 시장 스냅샷은 네이버 금융 시장 목록만 씁니다 — 코스피·코스닥 × (시가총액 상위 100, 거래량 상위 100 — 모두 `m.stock.naver.com` 순위 목록) = **한 번에 4회**. 받은 목록으로 전체·코스피·코스닥 결과를 모두 만들어 저장하므로 필터를 바꿔도 다시 받지 않아요. `force=true`도 30초 안에는 다시 받지 않습니다. 일봉은 종목당 네이버 1회(실패 시 Yahoo `.KS`/`.KQ`).
 - 모든 외부 요청은 10초 타임아웃. 시세가 실패하면 마지막 정상 결과를 "이전 시세" 안내와 함께 보여주고, 처음부터 실패하면 503 + 한국어 안내.
 - 섹터는 `stock_master.custom_sector`로 붙이며 미등록 종목은 `기타`. `npm run seed:dart`가 KIND 업종으로 자동 분류하고, 거래대금 상위 대표 종목은 `supabase/seed_sectors.sql`로 정확히 맞춥니다.
 - 이동평균·볼린저·지지저항·매물대·캔들 패턴·1줄 해설은 `src/lib/analysis/`의 TypeScript 코드로만 계산합니다(Gemini 호출 없음).
@@ -184,7 +184,7 @@ npm run briefing:generate                # 실제 저장 → 새로고침하면 
 ## Phase 5: 현재가 / 섹터 정리 / 최소 보안
 ### 현재가
 - `[내 관심종목]` 각 줄 오른쪽과 상세 화면 종목명 옆에 현재가(콤마)와 등락률이 나옵니다.
-- 히트맵 스냅샷(`heatmap_cache`, 2분)에 있는 종목은 외부 요청 없이 그 값을 쓰고, 없는 종목만 네이버 모바일 시세로 보충합니다(동시에 5건, 10초 타임아웃, 서버 메모리 90초). 받지 못한 종목은 "시세 없음"으로만 표시돼요.
+- 시장 스냅샷(`heatmap_cache`, 2분)에 있는 종목은 외부 요청 없이 그 값을 쓰고, 없는 종목만 네이버 모바일 시세로 보충합니다(동시에 5건, 10초 타임아웃, 서버 메모리 90초). 받지 못한 종목은 "시세 없음"으로만 표시돼요.
 
 ### 섹터 정리
 1. `npm run seed:dart` → KIND 업종·주요제품으로 `'기타'`인 종목을 자동 분류
@@ -201,6 +201,20 @@ curl.exe -H "x-admin-secret: 내비밀값" https://내도메인/api/health/keys
 
 ### 영문 섞인 종목코드
 2024년 이후 신규 상장 종목은 `0004V0`처럼 영문이 섞인 코드를 받습니다. 종목코드 검사는 모두 `/^[0-9A-Z]{6}$/`(대문자로 맞춘 뒤)로 통일했어요(`src/lib/stockCode.ts`).
+
+## 테마 순위 (5번째 메인 탭)
+
+5% 넘게 오른 종목을 네이버 증권 테마(`m.stock.naver.com/api/stocks/theme`, 약 265개)로 묶어, 종목이 많은 테마부터 보여 줘요 (2종목 이상, 상위 10개 + 더 보기). 한 종목이 여러 테마에 있으면 테마마다 한 번씩 셉니다. Gemini 는 쓰지 않아요.
+
+| GET | 경로 | 설명 |
+| --- | --- | --- |
+| GET | `/api/themes/rank?day=today\|prev&force=false` | today: 상승률 순위 × 테마 소속표 (2분 캐시) · prev: 저장된 지난 거래일 장 마감 순위 (외부 요청 0회) |
+
+1. Supabase SQL Editor 에서 `supabase/migrations/008_theme_rank.sql` 실행
+2. Actions → **아침 1분 브리핑** → Run workflow 한 번 (테마 소속표 `stock_themes` 첫 채우기). 이후 평일 아침마다 자동 갱신
+3. 로컬에서는 `npm run themes:sync` 로 소속표 갱신 + 전일 순위 저장만 따로 돌릴 수 있어요
+
+전일 순위는 장중에는 네이버에서 다시 받을 수 없어서, 평일 15:40 이후 당일 순위를 계산할 때나 다음 날 아침 작업(장 시작 전 순위 = 지난 거래일 마감) 때 `theme_rank_daily` 에 한 번만 저장해요 (30일 보관).
 
 ## 공시·테마 레이더 (4번째 메인 탭)
 

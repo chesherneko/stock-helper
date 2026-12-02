@@ -65,3 +65,19 @@ export function kstMarketStatus(at: Date = new Date()): MarketStatus {
   if (minutes >= PRE_FROM && minutes < OPEN_FROM) return "PRE_MARKET";
   return "MARKET_CLOSED";
 }
+
+/** YYYYMMDD 에서 days 만큼 옮긴 날짜 (YYYYMMDD) */
+export function shiftYmd(ymd: string, days: number): string {
+  const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8) + days));
+  return d.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+/** 바로 앞 평일 YYYYMMDD (공휴일은 모르므로 필요하면 부르는 쪽이 하루 더 거슬러 감) */
+export function prevWeekday(ymd: string): string {
+  let d = shiftYmd(ymd, -1);
+  for (;;) {
+    const wd = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8))).getUTCDay();
+    if (wd !== 0 && wd !== 6) return d;
+    d = shiftYmd(d, -1);
+  }
+}

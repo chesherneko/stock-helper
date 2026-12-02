@@ -22,7 +22,7 @@ import { AutoRetryNote, EmptyBox, ErrorBox, HintLine, MiniTag, NoticeList, Sourc
  * 답은 각 종목 줄 바로 아래에 붙여 보여 줌.
  */
 
-type Where = "ALL" | "watch" | "leading" | "heatmap";
+type Where = "ALL" | "watch" | "leading";
 
 /** 서버가 그날 결과를 그대로 주므로 브라우저도 1시간 동안은 다시 묻지 않음 */
 const LIST_TTL_MS = 60 * 60_000;
@@ -48,7 +48,6 @@ export function SurgeView() {
       { id: "ALL", label: "전체" },
       { id: "watch", label: "내 관심종목" },
       { id: "leading", label: "돈 몰리는 곳" },
-      { id: "heatmap", label: "시장 히트맵" },
     ] as const
   ).map((c) => ({ ...c, count: items.filter((i) => inWhere(i, c.id)).length }));
   const shown = items.filter((i) => inWhere(i, where));
@@ -125,7 +124,6 @@ export function SurgeView() {
                         <span className="mt-1 flex flex-wrap gap-1">
                           {watchSet.has(i.stock_code) && <MiniTag>관심종목</MiniTag>}
                           {i.seen_in.includes("leading") && <MiniTag>돈 몰리는 곳</MiniTag>}
-                          {i.seen_in.includes("heatmap") && <MiniTag>히트맵</MiniTag>}
                         </span>
                       </span>
                       <span className="shrink-0 text-right">

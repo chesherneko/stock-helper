@@ -18,6 +18,10 @@
  * 5) [공시·테마 레이더] 브리핑 뒤에 직전 평일 DART 공시 전수 스캔 + 키워드 뉴스 1회 갱신 (실패해도 무시)
  *    npm run radar:sync 로 이 단계만 따로 돌릴 수 있어요 (--radar-only).
  *
+ * 6) [테마 순위] 네이버 테마 소속표(약 270회 요청)를 새로 받아 stock_themes 교체 →
+ *    장 시작 전 상승률 순위(= 지난 거래일 마감)로 테마 순위를 계산해 theme_rank_daily 에 없으면 저장 (실패해도 무시)
+ *    npm run themes:sync 로 이 단계만 따로 돌릴 수 있어요 (--themes-only).
+ *
  * 필요한 환경 변수: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY (선택 GEMINI_MODEL, GEMINI_FALLBACK_MODEL)
  *   레이더 단계는 OPENDART_API_KEY 도 필요 (없으면 공시 스캔만 건너뜀)
  * server-only 모듈을 함께 쓰므로 package.json 에서 tsx --conditions=react-server 로 실행합니다.
@@ -29,6 +33,7 @@ loadEnvConfig(process.cwd());
 
 const DRY_RUN = process.argv.includes("--dry-run");
 const RADAR_ONLY = process.argv.includes("--radar-only");
+const THEMES_ONLY = process.argv.includes("--themes-only");
 const IN_ACTIONS = process.env.GITHUB_ACTIONS === "true";
 const DB_TIMEOUT_MS = 10_000;
 
@@ -198,9 +203,31 @@ async function syncRadar() {
   }
 }
 
+/** [테마 순위] 테마 소속표 갱신 + 지난 거래일 마감 순위 저장. 어떤 오류가 나도 실행을 실패로 만들지 않습니다. */
+async function syncThemes() {
+  if (DRY_RUN) return;
+  if (!envValue("NEXT_PUBLIC_SUPABASE_URL") || !envValue("SUPABASE_SERVICE_ROLE_KEY")) {
+    warn("Supabase 값이 없어 테마 순위 준비를 건너뛰어요.");
+    return;
+  }
+  const { syncStockThemes, ensurePrevThemeRank } = await import("../src/lib/services/themeRank");
+  try {
+    console.log(`  🏷️  테마 소속표: ${await syncStockThemes(THEMES_ONLY)}`);
+  } catch (err) {
+    warn(`테마 소속표 갱신 실패(무시, 어제 표를 그대로 써요): ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    console.log(`  🏆 테마 순위: ${await ensurePrevThemeRank()}`);
+  } catch (err) {
+    warn(`테마 순위 저장 실패(무시): ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 async function main() {
+  if (THEMES_ONLY) return syncThemes();
   if (!RADAR_ONLY) await makeBriefing();
   await syncRadar();
+  await syncThemes();
 }
 
 main().catch((err) => fail(err instanceof Error ? (err.stack ?? err.message) : String(err)));

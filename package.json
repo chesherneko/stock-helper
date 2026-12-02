@@ -12,12 +12,12 @@
     "briefing:generate": "tsx --conditions=react-server scripts/generate-morning-briefing.ts",
     "radar:growth": "tsx --conditions=react-server scripts/scan-high-growth.ts",
     "radar:sync": "tsx --conditions=react-server scripts/generate-morning-briefing.ts --radar-only",
+    "themes:sync": "tsx --conditions=react-server scripts/generate-morning-briefing.ts --themes-only",
     "notes:generate": "tsx --conditions=react-server scripts/generate-release-notes.ts"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
     "@supabase/supabase-js": "^2.119.2",
-    "echarts": "^6.1.0",
     "fflate": "^0.8.3",
     "jsdom": "^26.1.0",
     "lightweight-charts": "^5.3.0",

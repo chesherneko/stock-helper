@@ -2,7 +2,7 @@ import "server-only";
 import { timed } from "@/lib/net/timing";
 import type {
   AnalystConsensus,
-  HeatmapItem,
+  MarketItem,
   InvestorDay,
   OhlcvBar,
   OverviewDividendFallback,
@@ -27,7 +27,7 @@ import {
 import { getDailyBarsQuiet } from "./stockChart";
 import { getInvestorFlow } from "./stockInvestors";
 import { getQuotes } from "./watchlistQuotes";
-import { readHeatmapSnapshot } from "./marketHeatmap";
+import { readMarketSnapshot } from "./marketSnapshot";
 
 /**
  * [종목 정보] overview 조립 — 시세·52주·수급·동종업계·애널리스트·배당 보조값.
@@ -141,9 +141,9 @@ function buildDividendFallback(raw: NaverOverviewRaw): OverviewDividendFallback 
   return { dividendYield: key.dividendYield, dps: key.dps };
 }
 
-/** 히트맵 스냅샷(외부 요청 0회)에서 시가총액·PER 보충용 맵 */
-async function snapshotByCode(): Promise<Map<string, HeatmapItem>> {
-  return (await readHeatmapSnapshot()).byCode;
+/** 시장 스냅샷(외부 요청 0회)에서 시가총액·PER 보충용 맵 */
+async function snapshotByCode(): Promise<Map<string, MarketItem>> {
+  return (await readMarketSnapshot()).byCode;
 }
 
 /** 네이버 동일업종이 비었을 때: stock_master 같은 섹터 종목 중 시가총액이 큰 4개 + 시세 */
@@ -249,7 +249,7 @@ async function load(code: string): Promise<{ body: StockOverviewResponse; ok: bo
   const name = master?.stock_name ?? (raw.basic.ok ? raw.basic.value?.stockName : null) ?? code;
   const quote = buildQuote(raw, wise, bars);
 
-  // 수급: integration 의 5거래일 → 없으면 기존 수급 칩 서비스(5분 캐시, trend → frgn 폴백)
+  // 수급: integration 의 5거래일 → 없으면 기존 수급 칩 서비스(5분 캐시, trend)
   let days: InvestorDay[] = raw.integration.ok ? raw.integration.value.investorDays : [];
   if (days.length === 0) {
     const flow = await timed("investors", () => getInvestorFlow(code)).catch(() => null);

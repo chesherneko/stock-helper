@@ -1,17 +1,17 @@
 "use client";
 
-import type { HeatmapMarketFilter, HeatmapResponse } from "@/types";
+import type { MarketScope, MarketSnapshotResponse } from "@/types";
 import { formatKst } from "@/lib/format/date";
 import { Segmented } from "@/components/ui/Segmented";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 
-const MARKET_ITEMS: { value: HeatmapMarketFilter; label: string }[] = [
+const MARKET_ITEMS: { value: MarketScope; label: string }[] = [
   { value: "ALL", label: "전체" },
   { value: "KOSPI", label: "코스피" },
   { value: "KOSDAQ", label: "코스닥" },
 ];
 
-export function MarketFilter({ value, onChange }: { value: HeatmapMarketFilter; onChange: (v: HeatmapMarketFilter) => void }) {
+export function MarketFilter({ value, onChange }: { value: MarketScope; onChange: (v: MarketScope) => void }) {
   return <Segmented label="시장" value={value} onChange={onChange} items={MARKET_ITEMS} />;
 }
 
@@ -21,7 +21,7 @@ export function MarketRefresh({
   refreshing,
   onRefresh,
 }: {
-  data: HeatmapResponse | null;
+  data: MarketSnapshotResponse | null;
   refreshing: boolean;
   onRefresh: () => void;
 }) {

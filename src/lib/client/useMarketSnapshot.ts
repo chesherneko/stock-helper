@@ -1,18 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { HeatmapMarketFilter, HeatmapResponse } from "@/types";
+import type { MarketScope, MarketSnapshotResponse } from "@/types";
 import { api } from "./api";
 
 /**
- * /api/heatmap 로더. [시장 히트맵]과 [오늘 돈 몰리는 곳]이 같은 결과를 나눠 쓰도록
+ * /api/market 로더 ([오늘 돈 몰리는 곳]). 시장(전체·코스피·코스닥)별 결과를
  * 브라우저 메모리에 1분 보관 → 탭을 오갈 때 다시 요청하지 않습니다.
  */
 const CLIENT_TTL_MS = 60 * 1000;
-const memo = new Map<HeatmapMarketFilter, { at: number; data: HeatmapResponse }>();
+const memo = new Map<MarketScope, { at: number; data: MarketSnapshotResponse }>();
 
-export function useHeatmap(market: HeatmapMarketFilter, refreshTick = 0) {
-  const [data, setData] = useState<HeatmapResponse | null>(() => memo.get(market)?.data ?? null);
+export function useMarketSnapshot(market: MarketScope, refreshTick = 0) {
+  const [data, setData] = useState<MarketSnapshotResponse | null>(() => memo.get(market)?.data ?? null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!memo.has(market));
   const [refreshing, setRefreshing] = useState(false);
@@ -37,7 +37,7 @@ export function useHeatmap(market: HeatmapMarketFilter, refreshTick = 0) {
       else if (!force) setData(null);
       setError(null);
       try {
-        const res = await api.getHeatmap(market, force, ctrl.signal);
+        const res = await api.getMarketSnapshot(market, force, ctrl.signal);
         if (ctrl.signal.aborted) return;
         memo.set(market, { at: Date.now(), data: res });
         setData(res);

@@ -1,5 +1,5 @@
 import "server-only";
-import type { StockMaster } from "@/types";
+import type { StockMaster, ThemeRankPayload, ThemeTag } from "@/types";
 import { SEED_STOCKS } from "@/lib/data/seedStocks";
 
 /**
@@ -31,6 +31,10 @@ interface MemoryDb {
   issueCache: Map<string, MemoryCacheRow>;
   financialCache: Map<string, MemoryCacheRow>;
   heatmapCache: Map<string, MemoryCacheRow>;
+  /** [테마 순위] 종목코드 → 소속 테마 (stock_themes 대체) */
+  themeMembers: Map<string, ThemeTag[]>;
+  /** [테마 순위] 거래일 → 장 마감 순위 (theme_rank_daily 대체) */
+  themeDaily: Map<string, ThemeRankPayload>;
   /** [공시·테마 레이더] 테이블별 행 (키 = 기본키). 값 모양은 repo/radar.ts 가 정함 */
   radar: Record<RadarTable, Map<string, Record<string, unknown>>>;
 }
@@ -60,6 +64,8 @@ export function memDb(): MemoryDb {
       issueCache: new Map(),
       financialCache: new Map(),
       heatmapCache: new Map(),
+      themeMembers: new Map(),
+      themeDaily: new Map(),
       radar: emptyRadar(),
     };
   }
@@ -67,6 +73,8 @@ export function memDb(): MemoryDb {
   g.__stockHelperMemDb.issueCache ??= new Map();
   g.__stockHelperMemDb.financialCache ??= new Map();
   g.__stockHelperMemDb.heatmapCache ??= new Map();
+  g.__stockHelperMemDb.themeMembers ??= new Map();
+  g.__stockHelperMemDb.themeDaily ??= new Map();
   g.__stockHelperMemDb.radar ??= emptyRadar();
   return g.__stockHelperMemDb;
 }

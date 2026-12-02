@@ -19,8 +19,8 @@ permissions:
 jobs:
   generate:
     runs-on: ubuntu-latest
-    # 브리핑(1분 안팎) + 전일 공시 레이더 스캔(최대 4분) + 키워드 뉴스
-    timeout-minutes: 10
+    # 브리핑(1분 안팎) + 전일 공시 레이더 스캔(최대 4분) + 키워드 뉴스 + 테마 소속표(1~2분)
+    timeout-minutes: 12
     env:
       TZ: Asia/Seoul
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}

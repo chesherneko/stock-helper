@@ -281,7 +281,7 @@ export function TopBriefingBar() {
                 onClick={toggleAutoRefresh}
                 icon={<Timer className="size-[1.15rem]" aria-hidden />}
               >
-                <span title="켜 두면 장중(평일 08:55~15:35)에 화면이 보일 때만 2분마다 히트맵·관심종목 시세를 새로 받아요">
+                <span title="켜 두면 장중(평일 08:55~15:35)에 화면이 보일 때만 2분마다 돈 몰리는 곳·관심종목 시세를 새로 받아요">
                   자동 갱신
                 </span>
                 {autoRefresh && (

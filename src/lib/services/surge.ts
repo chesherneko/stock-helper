@@ -1,6 +1,6 @@
 import "server-only";
 import type {
-  HeatmapItem,
+  MarketItem,
   StockIssue,
   MarketSnapshotItem,
   SurgeCoverage,
@@ -25,7 +25,8 @@ import { filterNews } from "@/lib/analysis/newsFilter";
 import { pickSurgeNews, surgeNewsLabel, surgeNewsTiming, type PickedSurgeNews } from "@/lib/analysis/surgeNews";
 import { readCache } from "@/lib/repo/cache";
 import { stockNames } from "@/lib/analysis/stockAliases";
-import { getHeatmap } from "./marketHeatmap";
+import { getMarketSnapshot } from "./marketSnapshot";
+import { mapLimit } from "@/lib/async/mapLimit";
 import { resolveStock } from "./resolveStock";
 import { collectSources } from "./stockIssue";
 
@@ -91,19 +92,6 @@ const g = globalThis as unknown as {
 const evalStore = (g.__surgeEval ??= new Map());
 const aiStore = (g.__surgeAi ??= new Map());
 
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
-}
-
 /** 종목 1개 일봉 판정 (30분 보관). 일봉을 못 받으면 null */
 async function evaluate(c: Candidate, today: string): Promise<Eval | null> {
   const hit = evalStore.get(c.stock_code);
@@ -130,9 +118,9 @@ function toCandidate(i: MarketSnapshotItem): Candidate {
   return { stock_code: i.stock_code, stock_name: i.stock_name, market: i.market };
 }
 
-async function marketSnapshot(): Promise<{ items: HeatmapItem[]; top: HeatmapItem[] }> {
+async function marketSnapshot(): Promise<{ items: MarketItem[]; top: MarketItem[] }> {
   try {
-    const h = await getHeatmap("ALL", false);
+    const h = await getMarketSnapshot("ALL", false);
     return { items: h.items, top: h.top_trading };
   } catch {
     return { items: [], top: [] };
@@ -258,14 +246,13 @@ export async function getSurgeList(extraCodes: string[]): Promise<SurgeResponse>
     });
   }
 
-  const heat = new Map(snap.items.map((i) => [i.stock_code, i]));
+  const snapByCode = new Map(snap.items.map((i) => [i.stock_code, i]));
   const lead = new Map(snap.top.map((i) => [i.stock_code, i]));
   const items: SurgeItem[] = await Promise.all(
     hits.map(async (h) => {
-      const live = heat.get(h.stock_code) ?? lead.get(h.stock_code);
+      const live = snapByCode.get(h.stock_code) ?? lead.get(h.stock_code);
       const master = live ? null : await getStock(h.stock_code).catch(() => null);
       const seen_in: SurgeSeenIn[] = [];
-      if (heat.has(h.stock_code)) seen_in.push("heatmap");
       if (lead.has(h.stock_code)) seen_in.push("leading");
       const market = h.market === "KOSPI" || h.market === "KOSDAQ" ? h.market : (master?.market ?? "UNKNOWN");
       return {

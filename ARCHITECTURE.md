@@ -34,7 +34,7 @@ src/
 ├── app/                    page, layout, api/* (라우트는 서비스 호출만)
 ├── components/
 │   ├── layout/             AppProvider(전역 상태), ResponsiveShell, TopBriefingBar, SearchBox, PinModal, FeedbackModal, WhatsNewModal(새 기능 공지)
-│   ├── main/               메인 탭: MainTabs, WatchlistView, MarketHeatmap, LeadingStocksView, SurgeView(급등 장대양봉), MarketCommon
+│   ├── main/               메인 탭: MainTabs, WatchlistView, LeadingStocksView, SurgeView(급등 장대양봉), ThemeRankView(테마 순위), MarketCommon
 │   │   └── radar/          [공시·테마 레이더]: RadarView, DartRadarPanel, KeywordNewsPanel, radarCommon
 │   ├── detail/             종목 상세: DetailPanel(PC)·DetailDrawer(모바일), IssueTab, ChartTab, ChartHelpModal, HelpGuide, WatchNotesBar
 │   │   ├── stock-info/     [종목 정보] 탭 카드들 + common(InfoCard 등)
@@ -95,7 +95,7 @@ const close = useCallback(() => setReading(null), []);
 | `HintLine` | 목록 위 한두 줄 설명 | 레이더 |
 | `AutoRetryNote` | AI 자동 재시도 진행 안내 (`useAutoRetry` 와 짝) | 이슈, 차트, 재무, 기사 요약 |
 | `MiniTag` / `SourceTag` / `AiMark` | 작은 회색 꼬리표 / [AI 요약]·[기본 정리] / 문장 끝 [AI] | 이슈·차트·재무, 레이더 카드, 기사 요약 |
-| `LoadingBox` / `SkeletonLines` | "…모으고 있어요" + 스켈레톤 / 스켈레톤 줄만 | 이슈, 히트맵, 순위, 레이더, 기사 |
+| `LoadingBox` / `SkeletonLines` | "…모으고 있어요" + 스켈레톤 / 스켈레톤 줄만 | 이슈, 순위, 레이더, 기사 |
 | `Badge` | 색 배지(호재·악재 등) | 여러 곳 |
 | `ChangeRate` / `QuoteCell` | 등락률(▲▼ 색) / 현재가 + 등락률 | 목록·상세 |
 | `StockAvatar` | 종목 이니셜 아바타 | 목록·상세 |
@@ -109,7 +109,7 @@ const close = useCallback(() => setReading(null), []);
 | `detail/oscillatorZonesPrimitive.ts` | 차트 하단 0~100 보조지표 칸의 과매수·과매도 음영 + 칸 제목 (lightweight-charts 프리미티브) |
 | `detail/OscillatorFigure.tsx` | 도움말 스토캐스틱·RSI 설명 그림 (SVG, 라이트/다크 자동) |
 | `detail/stock-info/common.tsx` | `SECTIONS`, `InfoCard`, `CollapsedCard`, `CardSkeleton`, `Expand`, `Stat`, `KeyValue` |
-| `main/MarketCommon.tsx` | `MarketFilter`(전체·코스피·코스닥), `MarketRefresh` — 히트맵·순위 공용 |
+| `main/MarketCommon.tsx` | `MarketFilter`(전체·코스피·코스닥), `MarketRefresh` — 돈 몰리는 곳(시장 스냅샷) |
 | `main/radar/radarCommon.tsx` | `useRadarData`, `ImpactBadge`, `SyncBar` |
 
 ---
@@ -123,9 +123,9 @@ const close = useCallback(() => setReading(null), []);
 | `resourceCache.ts` | 위 훅 뒤의 메모리 캐시 + 같은 요청 묶기 + 미리 받기(prefetch) |
 | `useAutoRetry` | AI 가 붐빌 때 자동 재시도 타이머 (`AutoRetryNote` 와 짝) |
 | `useDialog(open, onEscape, opts)` | 팝업 공통 동작: Esc 닫기, 첫 초점, 뒤 스크롤 막기, 닫힐 때 초점 되돌리기, 겹친 팝업의 Esc 가로채기 |
-| `useHeatmap`, `useQuotes` | 히트맵·관심종목 시세 (자동 갱신 tick 지원) |
+| `useMarketSnapshot`, `useQuotes` | 시장 스냅샷(돈 몰리는 곳)·관심종목 시세 (자동 갱신 tick 지원) |
 | `useMediaQuery` / `WIDE_QUERY` | 900px 기준 PC/모바일 판별 |
-| `chartTheme`, `heatColor` | 차트·히트맵 색 |
+| `chartTheme` | 차트 색 |
 | `storage.ts` | localStorage 읽기·쓰기 (키 목록 `STORAGE_KEYS`) |
 | `sha256.ts` | PIN 해시 |
 
@@ -135,19 +135,23 @@ const close = useCallback(() => setReading(null), []);
 | --- | --- |
 | `format/money.ts` | `won`, `krw`, `eokText`, `eokCompact`, `pct`(값 없으면 "—") · `formatKrwShort`, `formatEok`, `formatPercent`, `formatShares`(값 없으면 "-") |
 | `format/date.ts` | `formatKst`("11월 28일 오후 5:47"), `timeAgo`("12분 전"), `hhmm`("14:22"), `monthDay`, `dateKo`, `dateShort` |
-| `time/kst.ts` | `kstDate`(YYYY-MM-DD), `kstYmd`(YYYYMMDD), `kstTime`(HH:MM), `kstClock`, `kstMarketStatus` — 서버가 UTC 라 날짜 계산은 꼭 이것으로 |
+| `time/kst.ts` | `kstDate`(YYYY-MM-DD), `kstYmd`(YYYYMMDD), `kstTime`(HH:MM), `kstClock`, `kstMarketStatus`, `shiftYmd`, `prevWeekday` — 서버가 UTC 라 날짜 계산은 꼭 이것으로 |
 | `text/html.ts` | `cleanHtmlText`(기사 제목·요약), `decodeEntities`, `stripTagsLoose`(시세 표 칸) |
 | `math.ts` | `round1`, `round2` |
+| `async/mapLimit.ts` | 동시에 N개씩만 처리 (외부 요청 속도 조절) |
 | `analysis/oscillators.ts` | 스토캐스틱 슬로우(8·2·3)·RSI(9) 계산, 골든·데드크로스·기준선 돌파 신호, 1줄 판단 문구. 차트 하단 보조지표 칸은 `ChartAnalysisResponse.oscillator` 로 내려가 같은 차트의 아래 칸(pane 1)에 그려짐 |
 | `analysis/surgeCandle.ts` | [급등 장대양봉] 전 거래일 10% 이상 상승 + 장대양봉(`candlePatterns.isLongBull` 재사용) 판정, AI 에 줄 사실 문장 |
 | `analysis/surgeNews.ts` | [급등 장대양봉] "왜 올랐나"에 쓸 기사 고르기: 시점(급등 당일 장중·마감 뒤 등)·주가 기사·전망/추측·다른 회사 중심 표시를 붙이고 점수순으로 정렬 |
 | `services/surge.ts` | 급등 장대양봉 후보 고르기(상승률 순위 → 장 시작 전엔 전 종목, 장중엔 거래 상위·관심종목) + 찾은 종목 전부를 Gemini 1회로 "왜 올랐나" 종목별 정리(화면은 각 종목 줄 아래에 표시). 목록·정리 모두 그날 처음 한 번만 만들고 `radar_meta`(surge_list·surge_reasons)에 저장해 하루 종일 재사용. 기사·공시는 `stockIssue.collectSources` 를 함께 씀 |
+| `analysis/themeRank.ts` | [테마 순위] `rankThemes`(5% 이상 → 테마별 묶기 → 종목 수 순, 1종목 테마 제외), `isFinalTradeDate`(15:40 이후면 장 마감 값), `guessTradeDate` |
+| `services/themeRank.ts` | [테마 순위] 당일(상승률 순위 × `stock_themes`, `heatmap_cache` 의 `themes:today` 2분) · 장 마감 값은 `theme_rank_daily` 에 한 번만 저장 · 전일은 저장된 값만 읽음 · 아침 작업용 `syncStockThemes`/`ensurePrevThemeRank`. 테마 분류는 `adapters/naverThemes.ts`(네이버 증권 테마 JSON) |
 | `releaseNotes/commits.ts` | [새 기능 공지] git 기록 읽기, `feat`→새 기능·`fix`/`perf`→자잘한 수정·나머지 뺌, 모으는 기간(지난 공지 끝 ~ 오늘 08:00 KST), Gemini 없을 때 기본 정리, 저장 형식 검사. 매일 `scripts/generate-release-notes.ts` 가 쓰고 화면은 `layout/WhatsNewModal` 이 그날 처음 한 번 띄움 |
 | `stockCode.ts` | `STOCK_CODE_RE`, `normalizeStockCode` |
 | `types/stock.ts` | `marketLabel`(코스피/코스닥), `toStockItem`(시세 항목 → `selectStock` 용 4필드) |
 | `repo/cache.ts` | Supabase 캐시 테이블 읽기·쓰기 (`readCache`/`writeCache`, 인메모리 폴백) |
 | `repo/http.ts`, `repo/errors.ts` | 라우트 오류 응답(`errorResponse`), `RepoError` |
-| `services/marketHeatmap.ts › readHeatmapSnapshot` | 마지막 시장 스냅샷을 종목코드 맵으로 (외부 요청 0회) — 관심종목 시세·동종업계 보충 |
+| `services/marketSnapshot.ts › readMarketSnapshot` | 마지막 시장 스냅샷을 종목코드 맵으로 (외부 요청 0회) — 관심종목 시세·동종업계 보충 |
+| `services/marketSnapshot.ts › sectorMap` | 종목코드들 → 앱 업종(`stock_master.custom_sector`, 우선주는 본주 따라감) — 시장 스냅샷·테마 순위 |
 | `adapters/upstream.ts` | `fetchWithTimeout`, `UpstreamError`, `noticeOf`(외부 오류 → 한국어 안내) |
 | `adapters/dartCommon.ts` | DART 공통 호출·원문 링크·고유번호 목록 |
 | `adapters/env.ts` | API 키 읽기(`cleanEnv`, `dartApiKey`, `geminiApiKeys`…) |

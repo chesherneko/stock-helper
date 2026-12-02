@@ -6,9 +6,11 @@ import type {
   ChartPreset,
   ChartRange,
   FinancialResponse,
-  HeatmapMarketFilter,
+  MarketScope,
+  ThemeRankDay,
+  ThemeRankResponse,
   HighGrowthResponse,
-  HeatmapResponse,
+  MarketSnapshotResponse,
   InvestorFlowResponse,
   NewsReadResponse,
   NewsSummaryResponse,
@@ -109,8 +111,8 @@ export const api = {
       `/api/stocks/${encodeURIComponent(code)}/financials${force ? "?force=true" : ""}`,
       { signal, pinHash: force ? storedPin() : undefined },
     ),
-  getHeatmap: (market: HeatmapMarketFilter, force = false, signal?: AbortSignal) =>
-    request<HeatmapResponse>(`/api/heatmap?market=${market}${force ? "&force=true" : ""}`, { signal }),
+  getMarketSnapshot: (market: MarketScope, force = false, signal?: AbortSignal) =>
+    request<MarketSnapshotResponse>(`/api/market?market=${market}${force ? "&force=true" : ""}`, { signal }),
   getChart: (code: string, preset: ChartPreset, range: ChartRange, signal?: AbortSignal) =>
     request<ChartAnalysisResponse>(
       `/api/stocks/${encodeURIComponent(code)}/chart?preset=${preset}&range=${range}`,
@@ -137,6 +139,9 @@ export const api = {
       signal,
       pinHash: storedPin(),
     }),
+  /** [테마 순위] today: 실시간(2분 캐시) · prev: 저장된 지난 거래일 마감 */
+  getThemeRank: (day: ThemeRankDay, force = false, signal?: AbortSignal) =>
+    request<ThemeRankResponse>(`/api/themes/rank?day=${day}${force ? "&force=true" : ""}`, { signal }),
   /** [새 기능 공지] 최근 7일 공지 (본 것 거르기는 화면에서) */
   getNotices: (signal?: AbortSignal) => request<ReleaseNotesResponse>("/api/notices", { signal }),
 };

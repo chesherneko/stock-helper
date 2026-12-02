@@ -2,13 +2,12 @@ import "server-only";
 import type { InvestorDay, MarketSnapshotItem, OhlcvBar } from "@/types";
 import { STOCK_CODE_RE, normalizeStockCode } from "@/lib/stockCode";
 import { kstYmd } from "@/lib/time/kst";
-import { stripTagsLoose } from "@/lib/text/html";
 
 /**
  * [Phase 3] 시세 데이터 어댑터
  *
  * 요청 수 원칙 (대량 개별 호출 금지):
- *  - 히트맵 스냅샷: 시장 "목록" 엔드포인트만 사용. 코스피·코스닥 × (시가총액 상위, 거래 상위) = 최대 4회.
+ *  - 시장 스냅샷: 시장 "목록" 엔드포인트만 사용. 코스피·코스닥 × (시가총액 상위, 거래 상위) = 최대 4회.
  *    종목마다 개별 시세를 부르지 않습니다.
  *  - 일봉: 종목 1개당 네이버 1회, 실패할 때만 Yahoo 폴백 1~2회.
  *  - 모든 외부 fetch 에 10초 타임아웃(AbortSignal.timeout(10000)).
@@ -91,7 +90,7 @@ export function parseHangeulKrw(v: unknown): number {
   return matched ? total : NaN;
 }
 
-/** ETF·ETN·스팩 등 개별 기업이 아닌 상품은 히트맵에서 제외 */
+/** ETF·ETN·스팩 등 개별 기업이 아닌 상품은 시장 목록에서 제외 */
 const NON_STOCK_RE =
   /^(KODEX|TIGER|KBSTAR|RISE|ACE|SOL|HANARO|KOSEF|ARIRANG|PLUS|KIWOOM|TIMEFOLIO|WOORI|BNK|TREX|UNICORN|FOCUS|마이티|에셋플러스|히어로즈|파워|1Q|VITA|DAISHIN343|ITF|KoAct|TRUSTON)(?=\s|$)|ETN|스팩|선물|인버스|레버리지|\d+호$/i;
 
@@ -100,7 +99,7 @@ export function isPlainStock(name: string): boolean {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 히트맵 스냅샷: 네이버 금융 시장 목록 (최대 4회)
+// 시장 스냅샷: 네이버 금융 시장 목록 (최대 4회)
 // ─────────────────────────────────────────────────────────────
 
 type ListMarket = MarketSnapshotItem["market"];
@@ -116,6 +115,8 @@ interface NaverMobileStock {
   accumulatedTradingValueKrwHangeul?: string;
   marketValue?: string; // 억원
   marketValueHangeul?: string;
+  /** 시세 시각 (예: "2026-12-02T15:30:00+09:00") */
+  localTradedAt?: string;
 }
 
 /** 등락 방향(code/name)으로 부호를 붙인 숫자 (네이버는 하락에도 양수로 줄 때가 있음) */
@@ -156,45 +157,6 @@ export function parseNaverMarketValue(json: unknown, market: ListMarket): Market
   return out;
 }
 
-/**
- * finance.naver.com 거래상위(sise_quant) 표 HTML → 스냅샷.
- * 열 순서는 머리글(<th>)을 읽어 찾고, 단위는 거래대금 백만원 · 시가총액 억원.
- */
-export function parseNaverQuantHtml(html: string, market: ListMarket): MarketSnapshotItem[] {
-  const table = html.match(/<table[^>]*class="type_2"[^>]*>([\s\S]*?)<\/table>/i)?.[1] ?? html;
-  const headers = [...table.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)].map((m) => stripTagsLoose(m[1]));
-  const col = (label: string, fallback: number) => {
-    const i = headers.findIndex((h) => h.replace(/\s/g, "").startsWith(label));
-    return i >= 0 ? i : fallback;
-  };
-  const iPrice = col("현재가", 2);
-  const iRate = col("등락률", 4);
-  const iTv = col("거래대금", 6);
-  const iCap = col("시가총액", 9);
-
-  const out: MarketSnapshotItem[] = [];
-  for (const row of table.split(/<tr[\s>]/i)) {
-    const code = row.match(/code=([0-9A-Za-z]{6})(?![0-9A-Za-z])/)?.[1]?.toUpperCase();
-    if (!code) continue;
-    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTagsLoose(m[1]));
-    const name = row.match(/<a[^>]*code=[0-9A-Za-z]{6}[^>]*>([\s\S]*?)<\/a>/i)?.[1];
-    if (!name || cells.length <= Math.max(iPrice, iRate, iTv, iCap)) continue;
-    const stockName = stripTagsLoose(name);
-    if (!isPlainStock(stockName)) continue;
-    const item: MarketSnapshotItem = {
-      stock_code: code,
-      stock_name: stockName,
-      market,
-      price: parseNum(cells[iPrice]),
-      change_pct: parseNum(cells[iRate]),
-      trading_value: parseNum(cells[iTv]) * 1e6,
-      market_cap: parseNum(cells[iCap]) * 1e8,
-    };
-    if (isValidSnapshot(item)) out.push(item);
-  }
-  return out;
-}
-
 function isValidSnapshot(i: MarketSnapshotItem): boolean {
   return (
     Number.isFinite(i.price) &&
@@ -208,25 +170,86 @@ function isValidSnapshot(i: MarketSnapshotItem): boolean {
 }
 
 const LIST_SIZE = 100;
-const MARKETS: { market: ListMarket; sosok: 0 | 1 }[] = [
-  { market: "KOSPI", sosok: 0 },
-  { market: "KOSDAQ", sosok: 1 },
+const MARKETS: { market: ListMarket }[] = [
+  { market: "KOSPI" },
+  { market: "KOSDAQ" },
 ];
 
-/** m.stock.naver.com 순위 목록 (marketValue: 시가총액 상위 · up: 상승률 상위) — 응답 모양이 같음 */
-async function fetchMobileList(kind: "marketValue" | "up", market: ListMarket, label: string): Promise<MarketSnapshotItem[]> {
+/** m.stock.naver.com 순위 목록 (marketValue: 시가총액 상위 · up: 상승률 상위 · quantTop: 거래량 상위) — 응답 모양이 같음 */
+type MobileListKind = "marketValue" | "up" | "quantTop";
+
+async function fetchMobileJson(kind: MobileListKind, market: ListMarket, label: string, page = 1): Promise<unknown> {
   const text = await getText(
     "네이버 금융",
-    `https://m.stock.naver.com/api/stocks/${kind}/${market}?page=1&pageSize=${LIST_SIZE}`,
+    `https://m.stock.naver.com/api/stocks/${kind}/${market}?page=${page}&pageSize=${LIST_SIZE}`,
     { referer: "https://m.stock.naver.com/" },
   );
-  let json: unknown;
   try {
-    json = JSON.parse(text);
+    return JSON.parse(text);
   } catch (err) {
     throw new MarketDataError(`네이버 금융 ${label} 목록을 읽지 못했어요.`, { cause: err });
   }
-  return parseNaverMarketValue(json, market);
+}
+
+async function fetchMobileList(kind: MobileListKind, market: ListMarket, label: string): Promise<MarketSnapshotItem[]> {
+  return parseNaverMarketValue(await fetchMobileJson(kind, market, label), market);
+}
+
+/** 순위 목록 JSON 에서 가장 늦은 시세 날짜 (KST YYYY-MM-DD, 없으면 "") */
+export function latestTradeDate(json: unknown): string {
+  const stocks = (json as { stocks?: NaverMobileStock[] } | null)?.stocks;
+  if (!Array.isArray(stocks)) return "";
+  let best = "";
+  for (const s of stocks) {
+    const d = toIsoDate(s?.localTradedAt);
+    if (d > best) best = d;
+  }
+  return best;
+}
+
+/**
+ * [테마 순위] 코스피·코스닥 상승률 순위에서 minPct 이상 오른 종목 전부.
+ * 한 페이지(100개)의 마지막 종목도 minPct 이상이면 다음 페이지를 더 받습니다 (시장별 최대 maxPages).
+ * trade_date 는 응답의 시세 시각에서 읽고, 없으면 "".
+ */
+export async function fetchRisingAtLeast(
+  minPct: number,
+  maxPages = 5,
+): Promise<{ items: MarketSnapshotItem[]; trade_date: string; notices: string[] }> {
+  const perMarket = async (market: ListMarket) => {
+    const items: MarketSnapshotItem[] = [];
+    let date = "";
+    for (let page = 1; page <= maxPages; page++) {
+      const json = await fetchMobileJson("up", market, "상승률", page);
+      const raw = (json as { stocks?: NaverMobileStock[] } | null)?.stocks ?? [];
+      items.push(...parseNaverMarketValue(json, market));
+      const d = latestTradeDate(json);
+      if (d > date) date = d;
+      const last = raw[raw.length - 1];
+      const lastRate = last ? signedRatio(last.fluctuationsRatio, last.compareToPreviousPrice) : NaN;
+      if (raw.length < LIST_SIZE || !(lastRate >= minPct)) break;
+    }
+    return { items: items.filter((i) => i.change_pct >= minPct), date };
+  };
+  const settled = await Promise.allSettled(MARKETS.map(({ market }) => perMarket(market)));
+  const items: MarketSnapshotItem[] = [];
+  const failed: string[] = [];
+  let trade_date = "";
+  let firstError: unknown = null;
+  settled.forEach((r, i) => {
+    if (r.status === "fulfilled") {
+      items.push(...r.value.items);
+      if (r.value.date > trade_date) trade_date = r.value.date;
+    } else {
+      failed.push(MARKETS[i].market === "KOSPI" ? "코스피" : "코스닥");
+      firstError ??= r.reason;
+    }
+  });
+  if (failed.length === MARKETS.length) {
+    throw firstError instanceof MarketDataError ? firstError : new MarketDataError("상승률 순위를 받지 못했어요.");
+  }
+  const notices = failed.length ? [`${failed.join("·")} 상승률 순위를 받지 못해 빼고 셌어요.`] : [];
+  return { items, trade_date, notices };
 }
 
 function fetchMarketValueList(market: ListMarket): Promise<MarketSnapshotItem[]> {
@@ -249,12 +272,9 @@ export async function fetchRiseList(): Promise<{ items: MarketSnapshotItem[]; no
   return { items, notices };
 }
 
-async function fetchQuantList(market: ListMarket, sosok: 0 | 1): Promise<MarketSnapshotItem[]> {
-  const html = await getText("네이버 금융", `https://finance.naver.com/sise/sise_quant.naver?sosok=${sosok}`, {
-    encoding: "euc-kr",
-    referer: "https://finance.naver.com/sise/",
-  });
-  return parseNaverQuantHtml(html, market);
+/** 거래량 상위 (예전 finance.naver.com sise_quant 는 stock.naver.com 으로 넘어가 모바일 목록을 씀) */
+function fetchQuantList(market: ListMarket): Promise<MarketSnapshotItem[]> {
+  return fetchMobileList("quantTop", market, "거래 상위");
 }
 
 export interface SnapshotResult {
@@ -269,9 +289,9 @@ export interface SnapshotResult {
  * 일부 목록만 실패하면 나머지로 진행하고 안내 문구를 붙입니다. 전부 실패하면 MarketDataError.
  */
 export async function fetchMarketSnapshot(): Promise<SnapshotResult> {
-  const jobs = MARKETS.flatMap(({ market, sosok }) => [
+  const jobs = MARKETS.flatMap(({ market }) => [
     { label: `${market === "KOSPI" ? "코스피" : "코스닥"} 시가총액 상위`, run: () => fetchMarketValueList(market) },
-    { label: `${market === "KOSPI" ? "코스피" : "코스닥"} 거래 상위`, run: () => fetchQuantList(market, sosok) },
+    { label: `${market === "KOSPI" ? "코스피" : "코스닥"} 거래 상위`, run: () => fetchQuantList(market) },
   ]);
   const settled = await Promise.allSettled(jobs.map((j) => j.run()));
 
@@ -446,7 +466,7 @@ export async function fetchDailyBars(code: string, market: string, historyDays =
 }
 
 // ─────────────────────────────────────────────────────────────
-// [Phase 5] 종목 1개 현재가: 네이버 모바일 basic (히트맵 스냅샷에 없는 관심종목 보충용)
+// [Phase 5] 종목 1개 현재가: 네이버 모바일 basic (시장 스냅샷에 없는 관심종목 보충용)
 // ─────────────────────────────────────────────────────────────
 
 export interface BasicQuote {
@@ -484,8 +504,8 @@ export async function fetchNaverQuote(code: string): Promise<BasicQuote> {
 
 // ─────────────────────────────────────────────────────────────
 // [Phase 7] 투자자별 매매동향: 외국인·기관 순매수 수량 (최근 거래일)
-//   1차 m.stock.naver.com/api/stock/{code}/trend (JSON, 요청 1회)
-//   실패하면 finance.naver.com/item/frgn.naver (HTML 표, 요청 1회)
+//   m.stock.naver.com/api/stock/{code}/trend (JSON, 요청 1회)
+//   (예전 받침이던 finance.naver.com/item/frgn.naver 는 stock.naver.com 으로 넘어가 뺐어요)
 // ─────────────────────────────────────────────────────────────
 
 interface NaverTrendRow {
@@ -518,46 +538,19 @@ export function parseNaverTrend(json: unknown): InvestorDay[] {
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 
-/**
- * finance.naver.com/item/frgn.naver 표 HTML → 날짜별 외국인·기관 순매수 (최신이 앞).
- * 열 순서: 날짜, 종가, 전일비, 등락률, 거래량, 기관 순매매량, 외국인 순매매량, 보유주수, 보유율
- */
-export function parseNaverFrgnHtml(html: string): InvestorDay[] {
-  const out: InvestorDay[] = [];
-  for (const row of html.split(/<tr[\s>]/i)) {
-    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => stripTagsLoose(m[1]));
-    if (cells.length < 7 || !/^\d{4}\.\d{2}\.\d{2}$/.test(cells[0])) continue;
-    const institution = parseNum(cells[5]);
-    const foreign = parseNum(cells[6]);
-    if (!Number.isFinite(foreign) || !Number.isFinite(institution)) continue;
-    out.push({ date: toIsoDate(cells[0]), foreign, institution });
-  }
-  return out.sort((a, b) => b.date.localeCompare(a.date));
-}
-
-/** 최근 거래일 외국인·기관 순매수 (10초 타임아웃, 요청 1~2회). 둘 다 실패하면 MarketDataError */
+/** 최근 거래일 외국인·기관 순매수 (10초 타임아웃, 요청 1회). 실패하거나 비어 있으면 MarketDataError */
 export async function fetchInvestorTrend(code: string): Promise<InvestorDay[]> {
-  let firstErr: unknown = null;
+  const text = await getText("네이버 금융", `https://m.stock.naver.com/api/stock/${encodeURIComponent(code)}/trend?pageSize=10`, {
+    referer: "https://m.stock.naver.com/",
+  });
+  let days: InvestorDay[];
   try {
-    const text = await getText("네이버 금융", `https://m.stock.naver.com/api/stock/${encodeURIComponent(code)}/trend?pageSize=10`, {
-      referer: "https://m.stock.naver.com/",
-    });
-    const days = parseNaverTrend(JSON.parse(text));
-    if (days.length > 0) return days;
+    days = parseNaverTrend(JSON.parse(text));
   } catch (err) {
-    firstErr = err;
+    throw err instanceof MarketDataError ? err : new MarketDataError("네이버 금융 투자자 동향을 읽지 못했어요.", { cause: err });
   }
-  try {
-    const html = await getText("네이버 금융", `https://finance.naver.com/item/frgn.naver?code=${encodeURIComponent(code)}`, {
-      encoding: "euc-kr",
-      referer: "https://finance.naver.com/",
-    });
-    const days = parseNaverFrgnHtml(html);
-    if (days.length > 0) return days;
-    throw new MarketDataError("네이버 금융 투자자 동향이 비어 있어요.");
-  } catch (err) {
-    throw err instanceof MarketDataError ? err : new MarketDataError("네이버 금융 투자자 동향을 읽지 못했어요.", { cause: firstErr ?? err });
-  }
+  if (days.length === 0) throw new MarketDataError("네이버 금융 투자자 동향이 비어 있어요.");
+  return days;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -580,7 +573,7 @@ export function parseNaverMarketCap(json: unknown): number | null {
 
 /**
  * [3년 고성장주] 종목 여러 개의 시가총액 (원). 배치 스크립트용.
- * 1) 히트맵에서 쓰는 시가총액 순위 목록(코스피·코스닥)을 100개씩 넘기며 찾고
+ * 1) 시장 스냅샷에서 쓰는 시가총액 순위 목록(코스피·코스닥)을 100개씩 넘기며 찾고
  * 2) 목록에서 못 찾은 종목만 종목별 요약(integration)으로 채웁니다. 요청 사이 200ms.
  */
 export async function fetchNaverMarketCaps(
