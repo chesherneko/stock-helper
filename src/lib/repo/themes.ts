@@ -3,6 +3,7 @@ import type { ThemeRankPayload, ThemeTag } from "@/types";
 import type { ThemeMembership } from "@/lib/adapters/naverThemes";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { memDb } from "./memoryStore";
+import { isFinalTradeDate } from "@/lib/analysis/themeRank";
 
 /**
  * [테마 순위] 저장소 (Supabase stock_themes / theme_rank_daily ↔ 인메모리 폴백).
@@ -104,17 +105,33 @@ export async function readDailyRankBefore(date: string): Promise<ThemeRankPayloa
   return (data?.payload as ThemeRankPayload | undefined) ?? null;
 }
 
-/** 장 마감 순위 저장. 그날 것이 이미 있으면 그대로 둡니다 (한 번 저장하면 바뀌지 않음) */
+/** 저장된 순위가 그 거래일의 확정 값인지 (계산한 시각 기준) */
+function savedFinal(p: ThemeRankPayload): boolean {
+  return !!p.updated_at && isFinalTradeDate(p.trade_date, new Date(p.updated_at));
+}
+
+/**
+ * 장 마감 순위 저장. 그날 것이 이미 확정 값으로 있으면 그대로 두고,
+ * 확정 전(애프터마켓 중)에 저장된 값이면 새 값으로 바꿉니다.
+ */
 export async function saveDailyRank(rank: ThemeRankPayload): Promise<void> {
   const sb = getSupabaseServer();
   if (!sb) {
     const map = memDb().themeDaily;
-    if (!map.has(rank.trade_date)) map.set(rank.trade_date, rank);
+    const prev = map.get(rank.trade_date);
+    if (!prev || !savedFinal(prev)) map.set(rank.trade_date, rank);
     return;
   }
+  const { data: existing } = await sb
+    .from("theme_rank_daily")
+    .select("payload")
+    .eq("trade_date", rank.trade_date)
+    .maybeSingle();
+  const prev = existing?.payload as ThemeRankPayload | undefined;
+  if (prev && savedFinal(prev)) return;
   const { error } = await sb
     .from("theme_rank_daily")
-    .upsert({ trade_date: rank.trade_date, payload: rank }, { onConflict: "trade_date", ignoreDuplicates: true });
+    .upsert({ trade_date: rank.trade_date, payload: rank, saved_at: new Date().toISOString() }, { onConflict: "trade_date" });
   if (error) {
     console.warn("[themes] 장 마감 순위 저장 실패", error.message);
     return;

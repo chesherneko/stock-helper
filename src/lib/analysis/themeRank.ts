@@ -80,11 +80,14 @@ export function rankThemes(
   return { rising_count: hits.length, tagged_count: tagged, themes };
 }
 
-/** 평일 이 시각(KST 분) 이후의 당일 순위는 장 마감 값으로 봅니다 (동시호가·시세 반영 여유 포함) */
-const FINAL_FROM_MINUTES = 15 * 60 + 40;
+/**
+ * 이 시각(KST 분) 이후의 당일 순위는 더 바뀌지 않는 값으로 봅니다.
+ * 네이버 시세는 정규장(15:30) 뒤에도 넥스트레이드 애프터마켓(~20:00) 체결가로 계속 바뀌므로 20:05 부터.
+ */
+const FINAL_FROM_MINUTES = 20 * 60 + 5;
 const OPEN_FROM_MINUTES = 9 * 60;
 
-/** 이 거래일 순위가 더 바뀌지 않는 값인지 (지난 거래일이거나, 오늘 15:40 이후) */
+/** 이 거래일 순위가 더 바뀌지 않는 값인지 (지난 거래일이거나, 오늘 20:05 이후) */
 export function isFinalTradeDate(tradeDate: string, now: Date = new Date()): boolean {
   const today = kstDate(now);
   if (tradeDate < today) return true;
