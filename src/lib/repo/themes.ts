@@ -105,21 +105,23 @@ export async function readDailyRankBefore(date: string): Promise<ThemeRankPayloa
   return (data?.payload as ThemeRankPayload | undefined) ?? null;
 }
 
-/** 저장된 순위가 그 거래일의 확정 값인지 (계산한 시각 기준) */
-function savedFinal(p: ThemeRankPayload): boolean {
-  return !!p.updated_at && isFinalTradeDate(p.trade_date, new Date(p.updated_at));
+/** 저장된 순위가 그 거래일의 확정 값인지 (계산한 시각 기준, 기준 %가 지금과 같을 때만) */
+function savedFinal(p: ThemeRankPayload, next: ThemeRankPayload): boolean {
+  return (
+    p.min_change_pct === next.min_change_pct && !!p.updated_at && isFinalTradeDate(p.trade_date, new Date(p.updated_at))
+  );
 }
 
 /**
  * 장 마감 순위 저장. 그날 것이 이미 확정 값으로 있으면 그대로 두고,
- * 확정 전(애프터마켓 중)에 저장된 값이면 새 값으로 바꿉니다.
+ * 확정 전(애프터마켓 중)에 저장됐거나 기준 %가 바뀌기 전 값이면 새 값으로 바꿉니다.
  */
 export async function saveDailyRank(rank: ThemeRankPayload): Promise<void> {
   const sb = getSupabaseServer();
   if (!sb) {
     const map = memDb().themeDaily;
     const prev = map.get(rank.trade_date);
-    if (!prev || !savedFinal(prev)) map.set(rank.trade_date, rank);
+    if (!prev || !savedFinal(prev, rank)) map.set(rank.trade_date, rank);
     return;
   }
   const { data: existing } = await sb
@@ -128,7 +130,7 @@ export async function saveDailyRank(rank: ThemeRankPayload): Promise<void> {
     .eq("trade_date", rank.trade_date)
     .maybeSingle();
   const prev = existing?.payload as ThemeRankPayload | undefined;
-  if (prev && savedFinal(prev)) return;
+  if (prev && savedFinal(prev, rank)) return;
   const { error } = await sb
     .from("theme_rank_daily")
     .upsert({ trade_date: rank.trade_date, payload: rank, saved_at: new Date().toISOString() }, { onConflict: "trade_date" });
