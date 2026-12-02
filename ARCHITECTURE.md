@@ -144,7 +144,7 @@ const close = useCallback(() => setReading(null), []);
 | `analysis/surgeNews.ts` | [급등 장대양봉] "왜 올랐나"에 쓸 기사 고르기: 시점(급등 당일 장중·마감 뒤 등)·주가 기사·전망/추측·다른 회사 중심 표시를 붙이고 점수순으로 정렬 |
 | `services/surge.ts` | 급등 장대양봉 후보 고르기(상승률 순위 → 장 시작 전엔 전 종목, 장중엔 거래 상위·관심종목) + 찾은 종목 전부를 Gemini 1회로 "왜 올랐나" 종목별 정리(화면은 각 종목 줄 아래에 표시). 목록·정리 모두 그날 처음 한 번만 만들고 `radar_meta`(surge_list·surge_reasons)에 저장해 하루 종일 재사용. 기사·공시는 `stockIssue.collectSources` 를 함께 씀 |
 | `analysis/themeRank.ts` | [테마 순위] `rankThemes`(5% 이상 → 테마별 묶기 → 종목 수 순, 1종목 테마 제외), `isFinalTradeDate`(15:40 이후면 장 마감 값), `guessTradeDate` |
-| `services/themeRank.ts` | [테마 순위] 당일(상승률 순위 × `stock_themes`, `heatmap_cache` 의 `themes:today` 2분) · 장 마감 값은 `theme_rank_daily` 에 한 번만 저장 · 전일은 저장된 값만 읽음 · 아침 작업용 `syncStockThemes`/`ensurePrevThemeRank`. 테마 분류는 `adapters/naverThemes.ts`(네이버 증권 테마 JSON) |
+| `services/themeRank.ts` | [테마 순위] 당일(상승률 순위 × `stock_themes`, 서버 메모리 2분) · 장 마감 값은 `theme_rank_daily` 에 한 번만 저장 · 전일은 저장된 값만 읽음 · 아침 작업용 `syncStockThemes`/`ensurePrevThemeRank`. 테마 분류는 `adapters/naverThemes.ts`(네이버 증권 테마 JSON) |
 | `releaseNotes/commits.ts` | [새 기능 공지] git 기록 읽기, `feat`→새 기능·`fix`/`perf`→자잘한 수정·나머지 뺌, 모으는 기간(지난 공지 끝 ~ 오늘 08:00 KST), Gemini 없을 때 기본 정리, 저장 형식 검사. 매일 `scripts/generate-release-notes.ts` 가 쓰고 화면은 `layout/WhatsNewModal` 이 그날 처음 한 번 띄움 |
 | `stockCode.ts` | `STOCK_CODE_RE`, `normalizeStockCode` |
 | `types/stock.ts` | `marketLabel`(코스피/코스닥), `toStockItem`(시세 항목 → `selectStock` 용 4필드) |
