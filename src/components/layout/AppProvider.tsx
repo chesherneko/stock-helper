@@ -91,7 +91,7 @@ interface AppState {
   marketStatus: MarketStatus;
   autoRefresh: boolean;
   toggleAutoRefresh: () => void;
-  /** 자동 갱신 때마다 1씩 증가 → 히트맵·관심종목 시세가 이 값을 보고 조용히 다시 받음 */
+  /** 자동 갱신 때마다 1씩 증가 → 돈 몰리는 곳·관심종목 시세가 이 값을 보고 조용히 다시 받음 */
   autoRefreshTick: number;
 
   selected: StockSearchItem | null;

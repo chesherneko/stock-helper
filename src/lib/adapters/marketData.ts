@@ -8,7 +8,7 @@ import { stripTagsLoose } from "@/lib/text/html";
  * [Phase 3] 시세 데이터 어댑터
  *
  * 요청 수 원칙 (대량 개별 호출 금지):
- *  - 히트맵 스냅샷: 시장 "목록" 엔드포인트만 사용. 코스피·코스닥 × (시가총액 상위, 거래 상위) = 최대 4회.
+ *  - 시장 스냅샷: 시장 "목록" 엔드포인트만 사용. 코스피·코스닥 × (시가총액 상위, 거래 상위) = 최대 4회.
  *    종목마다 개별 시세를 부르지 않습니다.
  *  - 일봉: 종목 1개당 네이버 1회, 실패할 때만 Yahoo 폴백 1~2회.
  *  - 모든 외부 fetch 에 10초 타임아웃(AbortSignal.timeout(10000)).
@@ -91,7 +91,7 @@ export function parseHangeulKrw(v: unknown): number {
   return matched ? total : NaN;
 }
 
-/** ETF·ETN·스팩 등 개별 기업이 아닌 상품은 히트맵에서 제외 */
+/** ETF·ETN·스팩 등 개별 기업이 아닌 상품은 시장 목록에서 제외 */
 const NON_STOCK_RE =
   /^(KODEX|TIGER|KBSTAR|RISE|ACE|SOL|HANARO|KOSEF|ARIRANG|PLUS|KIWOOM|TIMEFOLIO|WOORI|BNK|TREX|UNICORN|FOCUS|마이티|에셋플러스|히어로즈|파워|1Q|VITA|DAISHIN343|ITF|KoAct|TRUSTON)(?=\s|$)|ETN|스팩|선물|인버스|레버리지|\d+호$/i;
 
@@ -100,7 +100,7 @@ export function isPlainStock(name: string): boolean {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 히트맵 스냅샷: 네이버 금융 시장 목록 (최대 4회)
+// 시장 스냅샷: 네이버 금융 시장 목록 (최대 4회)
 // ─────────────────────────────────────────────────────────────
 
 type ListMarket = MarketSnapshotItem["market"];
@@ -446,7 +446,7 @@ export async function fetchDailyBars(code: string, market: string, historyDays =
 }
 
 // ─────────────────────────────────────────────────────────────
-// [Phase 5] 종목 1개 현재가: 네이버 모바일 basic (히트맵 스냅샷에 없는 관심종목 보충용)
+// [Phase 5] 종목 1개 현재가: 네이버 모바일 basic (시장 스냅샷에 없는 관심종목 보충용)
 // ─────────────────────────────────────────────────────────────
 
 export interface BasicQuote {
@@ -580,7 +580,7 @@ export function parseNaverMarketCap(json: unknown): number | null {
 
 /**
  * [3년 고성장주] 종목 여러 개의 시가총액 (원). 배치 스크립트용.
- * 1) 히트맵에서 쓰는 시가총액 순위 목록(코스피·코스닥)을 100개씩 넘기며 찾고
+ * 1) 시장 스냅샷에서 쓰는 시가총액 순위 목록(코스피·코스닥)을 100개씩 넘기며 찾고
  * 2) 목록에서 못 찾은 종목만 종목별 요약(integration)으로 채웁니다. 요청 사이 200ms.
  */
 export async function fetchNaverMarketCaps(

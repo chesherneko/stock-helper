@@ -19,11 +19,11 @@ export interface SurgeItem {
   volume_ratio: number;
   /** 오늘 현재 등락률 (시장 스냅샷에 있을 때만) */
   today_change_pct: number | null;
-  /** 이 종목이 함께 보이는 곳 (시장 히트맵·오늘 돈 몰리는 곳). 관심종목은 화면이 직접 붙임 */
+  /** 이 종목이 함께 보이는 곳 (오늘 돈 몰리는 곳). 관심종목은 화면이 직접 붙임 */
   seen_in: SurgeSeenIn[];
 }
 
-export type SurgeSeenIn = "heatmap" | "leading";
+export type SurgeSeenIn = "leading";
 
 /** "all": 장 시작 전·휴장일이라 전 종목 상승 순위에서 찾음 / "partial": 장중이라 거래 많은 종목·관심종목 중에서 찾음 */
 export type SurgeCoverage = "all" | "partial";

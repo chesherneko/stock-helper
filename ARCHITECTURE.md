@@ -34,7 +34,7 @@ src/
 ├── app/                    page, layout, api/* (라우트는 서비스 호출만)
 ├── components/
 │   ├── layout/             AppProvider(전역 상태), ResponsiveShell, TopBriefingBar, SearchBox, PinModal, FeedbackModal, WhatsNewModal(새 기능 공지)
-│   ├── main/               메인 탭: MainTabs, WatchlistView, MarketHeatmap, LeadingStocksView, SurgeView(급등 장대양봉), MarketCommon
+│   ├── main/               메인 탭: MainTabs, WatchlistView, LeadingStocksView, SurgeView(급등 장대양봉), MarketCommon
 │   │   └── radar/          [공시·테마 레이더]: RadarView, DartRadarPanel, KeywordNewsPanel, radarCommon
 │   ├── detail/             종목 상세: DetailPanel(PC)·DetailDrawer(모바일), IssueTab, ChartTab, ChartHelpModal, HelpGuide, WatchNotesBar
 │   │   ├── stock-info/     [종목 정보] 탭 카드들 + common(InfoCard 등)
@@ -95,7 +95,7 @@ const close = useCallback(() => setReading(null), []);
 | `HintLine` | 목록 위 한두 줄 설명 | 레이더 |
 | `AutoRetryNote` | AI 자동 재시도 진행 안내 (`useAutoRetry` 와 짝) | 이슈, 차트, 재무, 기사 요약 |
 | `MiniTag` / `SourceTag` / `AiMark` | 작은 회색 꼬리표 / [AI 요약]·[기본 정리] / 문장 끝 [AI] | 이슈·차트·재무, 레이더 카드, 기사 요약 |
-| `LoadingBox` / `SkeletonLines` | "…모으고 있어요" + 스켈레톤 / 스켈레톤 줄만 | 이슈, 히트맵, 순위, 레이더, 기사 |
+| `LoadingBox` / `SkeletonLines` | "…모으고 있어요" + 스켈레톤 / 스켈레톤 줄만 | 이슈, 순위, 레이더, 기사 |
 | `Badge` | 색 배지(호재·악재 등) | 여러 곳 |
 | `ChangeRate` / `QuoteCell` | 등락률(▲▼ 색) / 현재가 + 등락률 | 목록·상세 |
 | `StockAvatar` | 종목 이니셜 아바타 | 목록·상세 |
@@ -109,7 +109,7 @@ const close = useCallback(() => setReading(null), []);
 | `detail/oscillatorZonesPrimitive.ts` | 차트 하단 0~100 보조지표 칸의 과매수·과매도 음영 + 칸 제목 (lightweight-charts 프리미티브) |
 | `detail/OscillatorFigure.tsx` | 도움말 스토캐스틱·RSI 설명 그림 (SVG, 라이트/다크 자동) |
 | `detail/stock-info/common.tsx` | `SECTIONS`, `InfoCard`, `CollapsedCard`, `CardSkeleton`, `Expand`, `Stat`, `KeyValue` |
-| `main/MarketCommon.tsx` | `MarketFilter`(전체·코스피·코스닥), `MarketRefresh` — 히트맵·순위 공용 |
+| `main/MarketCommon.tsx` | `MarketFilter`(전체·코스피·코스닥), `MarketRefresh` — 돈 몰리는 곳(시장 스냅샷) |
 | `main/radar/radarCommon.tsx` | `useRadarData`, `ImpactBadge`, `SyncBar` |
 
 ---
@@ -123,9 +123,9 @@ const close = useCallback(() => setReading(null), []);
 | `resourceCache.ts` | 위 훅 뒤의 메모리 캐시 + 같은 요청 묶기 + 미리 받기(prefetch) |
 | `useAutoRetry` | AI 가 붐빌 때 자동 재시도 타이머 (`AutoRetryNote` 와 짝) |
 | `useDialog(open, onEscape, opts)` | 팝업 공통 동작: Esc 닫기, 첫 초점, 뒤 스크롤 막기, 닫힐 때 초점 되돌리기, 겹친 팝업의 Esc 가로채기 |
-| `useHeatmap`, `useQuotes` | 히트맵·관심종목 시세 (자동 갱신 tick 지원) |
+| `useMarketSnapshot`, `useQuotes` | 시장 스냅샷(돈 몰리는 곳)·관심종목 시세 (자동 갱신 tick 지원) |
 | `useMediaQuery` / `WIDE_QUERY` | 900px 기준 PC/모바일 판별 |
-| `chartTheme`, `heatColor` | 차트·히트맵 색 |
+| `chartTheme` | 차트 색 |
 | `storage.ts` | localStorage 읽기·쓰기 (키 목록 `STORAGE_KEYS`) |
 | `sha256.ts` | PIN 해시 |
 
@@ -147,7 +147,7 @@ const close = useCallback(() => setReading(null), []);
 | `types/stock.ts` | `marketLabel`(코스피/코스닥), `toStockItem`(시세 항목 → `selectStock` 용 4필드) |
 | `repo/cache.ts` | Supabase 캐시 테이블 읽기·쓰기 (`readCache`/`writeCache`, 인메모리 폴백) |
 | `repo/http.ts`, `repo/errors.ts` | 라우트 오류 응답(`errorResponse`), `RepoError` |
-| `services/marketHeatmap.ts › readHeatmapSnapshot` | 마지막 시장 스냅샷을 종목코드 맵으로 (외부 요청 0회) — 관심종목 시세·동종업계 보충 |
+| `services/marketSnapshot.ts › readMarketSnapshot` | 마지막 시장 스냅샷을 종목코드 맵으로 (외부 요청 0회) — 관심종목 시세·동종업계 보충 |
 | `adapters/upstream.ts` | `fetchWithTimeout`, `UpstreamError`, `noticeOf`(외부 오류 → 한국어 안내) |
 | `adapters/dartCommon.ts` | DART 공통 호출·원문 링크·고유번호 목록 |
 | `adapters/env.ts` | API 키 읽기(`cleanEnv`, `dartApiKey`, `geminiApiKeys`…) |

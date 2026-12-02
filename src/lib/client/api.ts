@@ -6,9 +6,9 @@ import type {
   ChartPreset,
   ChartRange,
   FinancialResponse,
-  HeatmapMarketFilter,
+  MarketScope,
   HighGrowthResponse,
-  HeatmapResponse,
+  MarketSnapshotResponse,
   InvestorFlowResponse,
   NewsReadResponse,
   NewsSummaryResponse,
@@ -109,8 +109,8 @@ export const api = {
       `/api/stocks/${encodeURIComponent(code)}/financials${force ? "?force=true" : ""}`,
       { signal, pinHash: force ? storedPin() : undefined },
     ),
-  getHeatmap: (market: HeatmapMarketFilter, force = false, signal?: AbortSignal) =>
-    request<HeatmapResponse>(`/api/heatmap?market=${market}${force ? "&force=true" : ""}`, { signal }),
+  getMarketSnapshot: (market: MarketScope, force = false, signal?: AbortSignal) =>
+    request<MarketSnapshotResponse>(`/api/market?market=${market}${force ? "&force=true" : ""}`, { signal }),
   getChart: (code: string, preset: ChartPreset, range: ChartRange, signal?: AbortSignal) =>
     request<ChartAnalysisResponse>(
       `/api/stocks/${encodeURIComponent(code)}/chart?preset=${preset}&range=${range}`,

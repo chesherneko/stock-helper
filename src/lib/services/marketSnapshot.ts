@@ -1,27 +1,23 @@
 import "server-only";
 import type {
-  HeatmapItem,
-  HeatmapMarketFilter,
-  HeatmapPayload,
-  HeatmapResponse,
-  MarketSnapshotItem,
-  SectorSummary,
+  MarketItem,
+  MarketScope,
+  MarketSnapshotPayload,
+  MarketSnapshotResponse,
 } from "@/types";
-import { HEATMAP_MARKETS } from "@/types";
+import { MARKET_SCOPES } from "@/types";
 import { readCache, writeCache } from "@/lib/repo/cache";
 import { RepoError } from "@/lib/repo/errors";
 import { memDb } from "@/lib/repo/memoryStore";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { MarketDataError, fetchMarketSnapshot } from "@/lib/adapters/marketData";
-import { round2 } from "@/lib/math";
 
 /** heatmap_cache 2분 TTL. force=true 여도 30초 안에 다시 받지 않음 (외부 요청 폭주 방지) */
-export const HEATMAP_TTL_MS = 2 * 60 * 1000;
+export const MARKET_SNAPSHOT_TTL_MS = 2 * 60 * 1000;
 const FORCE_MIN_INTERVAL_MS = 30 * 1000;
-const MAX_TILES = 100;
+const MAX_ITEMS = 100;
 const TRADING_FIRST = 60; // 거래대금 상위 60 + 시가총액 상위로 100개까지 채움
 const TOP_TRADING_LIST = 30;
-const SATURATION: Record<MarketSnapshotItem["market"], number> = { KOSPI: 5, KOSDAQ: 10 };
 
 /** 우선주(005935 삼성전자우 등)는 끝자리만 다르고 앞 5자리가 본주와 같음 → 본주 코드(끝자리 0) */
 export function commonStockCode(code: string): string | null {
@@ -45,7 +41,7 @@ async function sectorMap(codes: string[]): Promise<Map<string, string>> {
   } else {
     const { data, error } = await sb.from("stock_master").select("stock_code, custom_sector").in("stock_code", lookup);
     if (error) {
-      console.warn("[heatmap] stock_master 섹터 조회 실패 → 모두 '기타'", error.message);
+      console.warn("[market] stock_master 섹터 조회 실패 → 모두 '기타'", error.message);
       return new Map();
     }
     for (const row of (data ?? []) as { stock_code: string; custom_sector: string | null }[]) {
@@ -63,8 +59,8 @@ async function sectorMap(codes: string[]): Promise<Map<string, string>> {
   return map;
 }
 
-/** 데모(인메모리) 모드: 히트맵에서 처음 본 종목도 상세 탭이 열리도록 메모리 종목표에 추가 */
-function rememberInDemo(items: HeatmapItem[]) {
+/** 데모(인메모리) 모드: 시장 스냅샷에서 처음 본 종목도 상세 탭이 열리도록 메모리 종목표에 추가 */
+function rememberInDemo(items: MarketItem[]) {
   if (getSupabaseServer()) return;
   const stocks = memDb().stocks;
   const now = new Date().toISOString();
@@ -83,66 +79,46 @@ function rememberInDemo(items: HeatmapItem[]) {
 }
 
 /** 거래대금 상위 + 시가총액 상위를 합쳐 중복 없이 최대 100개 */
-export function pickTiles(candidates: HeatmapItem[]): HeatmapItem[] {
+export function pickSnapshotItems(candidates: MarketItem[]): MarketItem[] {
   const byTv = [...candidates].sort((a, b) => b.trading_value - a.trading_value);
   const byCap = [...candidates].sort((a, b) => b.market_cap - a.market_cap);
-  const picked = new Map<string, HeatmapItem>();
+  const picked = new Map<string, MarketItem>();
   for (const i of byTv.slice(0, TRADING_FIRST)) picked.set(i.stock_code, i);
   for (const i of [...byCap, ...byTv]) {
-    if (picked.size >= MAX_TILES) break;
+    if (picked.size >= MAX_ITEMS) break;
     picked.set(i.stock_code, i);
   }
   return [...picked.values()];
 }
 
-export function summarizeSectors(items: HeatmapItem[]): SectorSummary[] {
-  const groups = new Map<string, HeatmapItem[]>();
-  for (const i of items) {
-    const g = groups.get(i.custom_sector) ?? [];
-    g.push(i);
-    groups.set(i.custom_sector, g);
-  }
-  return [...groups.entries()]
-    .map(([sector, list]) => ({
-      sector,
-      count: list.length,
-      avg_change_pct: round2(list.reduce((s, i) => s + i.change_pct, 0) / list.length),
-      total_trading_value: list.reduce((s, i) => s + i.trading_value, 0),
-      total_market_cap: list.reduce((s, i) => s + i.market_cap, 0),
-      saturation_pct: round2(list.reduce((s, i) => s + SATURATION[i.market], 0) / list.length),
-    }))
-    .sort((a, b) => b.total_trading_value - a.total_trading_value);
-}
-
-export function buildPayload(all: HeatmapItem[], market: HeatmapMarketFilter, updatedAt: string): HeatmapPayload {
+export function buildPayload(all: MarketItem[], market: MarketScope, updatedAt: string): MarketSnapshotPayload {
   const candidates = market === "ALL" ? all : all.filter((i) => i.market === market);
-  const items = pickTiles(candidates);
+  const items = pickSnapshotItems(candidates);
   return {
     market,
     items,
-    sectors: summarizeSectors(items),
     top_trading: [...candidates].sort((a, b) => b.trading_value - a.trading_value).slice(0, TOP_TRADING_LIST),
     updated_at: updatedAt,
   };
 }
 
 /** 같은 순간 여러 요청이 와도 외부 수집은 한 번만 */
-const g = globalThis as unknown as { __heatmapInflight?: Promise<{ payloads: Map<HeatmapMarketFilter, HeatmapPayload>; notices: string[] }> };
+const g = globalThis as unknown as { __marketSnapshotInflight?: Promise<{ payloads: Map<MarketScope, MarketSnapshotPayload>; notices: string[] }> };
 
 async function refreshAll() {
   const snap = await fetchMarketSnapshot();
   const sectors = await sectorMap(snap.items.map((i) => i.stock_code));
-  const joined: HeatmapItem[] = snap.items.map((i) => ({ ...i, custom_sector: sectors.get(i.stock_code) ?? "기타" }));
+  const joined: MarketItem[] = snap.items.map((i) => ({ ...i, custom_sector: sectors.get(i.stock_code) ?? "기타" }));
   const updatedAt = new Date().toISOString();
-  const payloads = new Map<HeatmapMarketFilter, HeatmapPayload>();
+  const payloads = new Map<MarketScope, MarketSnapshotPayload>();
   // 한 번 받은 목록으로 전체·코스피·코스닥 3가지를 모두 만들어 저장 → 필터를 바꿔도 다시 받지 않음
-  for (const m of HEATMAP_MARKETS) {
+  for (const m of MARKET_SCOPES) {
     const p = buildPayload(joined, m, updatedAt);
     payloads.set(m, p);
-    await writeCache("heatmap_cache", m, p, HEATMAP_TTL_MS);
+    await writeCache("heatmap_cache", m, p, MARKET_SNAPSHOT_TTL_MS);
   }
   rememberInDemo(payloads.get("ALL")?.items ?? []);
-  console.info("[heatmap]", JSON.stringify({ requests: snap.requests, stocks: snap.items.length }));
+  console.info("[market]", JSON.stringify({ requests: snap.requests, stocks: snap.items.length }));
   return { payloads, notices: snap.notices };
 }
 
@@ -150,22 +126,22 @@ async function refreshAll() {
  * 마지막으로 저장된 전체 시장 스냅샷(만료된 것도 포함)을 종목코드로 찾는 맵. 외부 요청 0회.
  * 관심종목 시세·종목 정보(동종업계 시가총액) 보충에 함께 씁니다.
  */
-export async function readHeatmapSnapshot(): Promise<{ byCode: Map<string, HeatmapItem>; updatedAt: string; fresh: boolean }> {
-  const snap = await readCache<HeatmapPayload>("heatmap_cache", "ALL", { allowExpired: true }).catch(() => null);
-  const byCode = new Map<string, HeatmapItem>();
+export async function readMarketSnapshot(): Promise<{ byCode: Map<string, MarketItem>; updatedAt: string; fresh: boolean }> {
+  const snap = await readCache<MarketSnapshotPayload>("heatmap_cache", "ALL", { allowExpired: true }).catch(() => null);
+  const byCode = new Map<string, MarketItem>();
   for (const i of [...(snap?.payload.items ?? []), ...(snap?.payload.top_trading ?? [])]) byCode.set(i.stock_code, i);
   const updatedAt = snap?.payload.updated_at ?? "";
-  const fresh = !!snap && Date.now() - new Date(updatedAt).getTime() < HEATMAP_TTL_MS;
+  const fresh = !!snap && Date.now() - new Date(updatedAt).getTime() < MARKET_SNAPSHOT_TTL_MS;
   return { byCode, updatedAt, fresh };
 }
 
-export function parseMarket(raw: string | null): HeatmapMarketFilter {
+export function parseMarket(raw: string | null): MarketScope {
   const v = (raw ?? "ALL").toUpperCase();
-  return (HEATMAP_MARKETS as readonly string[]).includes(v) ? (v as HeatmapMarketFilter) : "ALL";
+  return (MARKET_SCOPES as readonly string[]).includes(v) ? (v as MarketScope) : "ALL";
 }
 
-export async function getHeatmap(market: HeatmapMarketFilter, force: boolean): Promise<HeatmapResponse> {
-  const fresh = await readCache<HeatmapPayload>("heatmap_cache", market);
+export async function getMarketSnapshot(market: MarketScope, force: boolean): Promise<MarketSnapshotResponse> {
+  const fresh = await readCache<MarketSnapshotPayload>("heatmap_cache", market);
   if (fresh) {
     const age = Date.now() - new Date(fresh.updated_at).getTime();
     if (!force || age < FORCE_MIN_INTERVAL_MS) {
@@ -174,23 +150,23 @@ export async function getHeatmap(market: HeatmapMarketFilter, force: boolean): P
   }
 
   try {
-    g.__heatmapInflight ??= refreshAll().finally(() => {
-      g.__heatmapInflight = undefined;
+    g.__marketSnapshotInflight ??= refreshAll().finally(() => {
+      g.__marketSnapshotInflight = undefined;
     });
-    const { payloads, notices } = await g.__heatmapInflight;
+    const { payloads, notices } = await g.__marketSnapshotInflight;
     const p = payloads.get(market)!;
     return {
       ...p,
       cached: false,
       stale: false,
-      expires_at: new Date(new Date(p.updated_at).getTime() + HEATMAP_TTL_MS).toISOString(),
+      expires_at: new Date(new Date(p.updated_at).getTime() + MARKET_SNAPSHOT_TTL_MS).toISOString(),
       notices,
     };
   } catch (err) {
     const reason = err instanceof MarketDataError ? err.message : "시세를 정리하는 중 문제가 생겼어요.";
-    if (!(err instanceof MarketDataError)) console.error("[heatmap] unexpected", err);
+    if (!(err instanceof MarketDataError)) console.error("[market] unexpected", err);
     // 외부 시세 장애: 만료됐더라도 마지막 정상 결과를 안내와 함께 반환
-    const last = await readCache<HeatmapPayload>("heatmap_cache", market, { allowExpired: true });
+    const last = await readCache<MarketSnapshotPayload>("heatmap_cache", market, { allowExpired: true });
     if (last) {
       return {
         ...last.payload,

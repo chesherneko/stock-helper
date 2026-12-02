@@ -1,6 +1,6 @@
 import "server-only";
 import type {
-  HeatmapItem,
+  MarketItem,
   StockIssue,
   MarketSnapshotItem,
   SurgeCoverage,
@@ -25,7 +25,7 @@ import { filterNews } from "@/lib/analysis/newsFilter";
 import { pickSurgeNews, surgeNewsLabel, surgeNewsTiming, type PickedSurgeNews } from "@/lib/analysis/surgeNews";
 import { readCache } from "@/lib/repo/cache";
 import { stockNames } from "@/lib/analysis/stockAliases";
-import { getHeatmap } from "./marketHeatmap";
+import { getMarketSnapshot } from "./marketSnapshot";
 import { resolveStock } from "./resolveStock";
 import { collectSources } from "./stockIssue";
 
@@ -130,9 +130,9 @@ function toCandidate(i: MarketSnapshotItem): Candidate {
   return { stock_code: i.stock_code, stock_name: i.stock_name, market: i.market };
 }
 
-async function marketSnapshot(): Promise<{ items: HeatmapItem[]; top: HeatmapItem[] }> {
+async function marketSnapshot(): Promise<{ items: MarketItem[]; top: MarketItem[] }> {
   try {
-    const h = await getHeatmap("ALL", false);
+    const h = await getMarketSnapshot("ALL", false);
     return { items: h.items, top: h.top_trading };
   } catch {
     return { items: [], top: [] };
@@ -258,14 +258,13 @@ export async function getSurgeList(extraCodes: string[]): Promise<SurgeResponse>
     });
   }
 
-  const heat = new Map(snap.items.map((i) => [i.stock_code, i]));
+  const snapByCode = new Map(snap.items.map((i) => [i.stock_code, i]));
   const lead = new Map(snap.top.map((i) => [i.stock_code, i]));
   const items: SurgeItem[] = await Promise.all(
     hits.map(async (h) => {
-      const live = heat.get(h.stock_code) ?? lead.get(h.stock_code);
+      const live = snapByCode.get(h.stock_code) ?? lead.get(h.stock_code);
       const master = live ? null : await getStock(h.stock_code).catch(() => null);
       const seen_in: SurgeSeenIn[] = [];
-      if (heat.has(h.stock_code)) seen_in.push("heatmap");
       if (lead.has(h.stock_code)) seen_in.push("leading");
       const market = h.market === "KOSPI" || h.market === "KOSDAQ" ? h.market : (master?.market ?? "UNKNOWN");
       return {
