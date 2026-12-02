@@ -16,7 +16,7 @@ import { sectorMap } from "./marketSnapshot";
 
 /**
  * [테마 순위]
- *  - 당일: 상승률 순위(5% 이상) × 테마 소속표 → 테마별 종목 수 순. 서버 메모리에 2분 보관
+ *  - 당일: 상승률 순위(15% 이상) × 테마 소속표 → 테마별 종목 수 순. 서버 메모리에 2분 보관
  *    (heatmap_cache 는 cache_key 가 ALL·KOSPI·KOSDAQ 만 되도록 막혀 있어 쓰지 않음)
  *  - 애프터마켓까지 끝난 뒤(20:05~)나 다음 날 계산한 값은 그 거래일 확정 순위로 theme_rank_daily 에 저장
  *    (확정 전에 저장된 값은 덮어씀. 평일 20:15 Actions "테마 순위 장 마감 저장"이 매일 확실히 저장)
@@ -142,5 +142,5 @@ export async function ensurePrevThemeRank(): Promise<string> {
   const r = res.rank;
   if (!r) return "순위 없음";
   const top = r.themes.slice(0, 3).map((t) => `${t.theme_name} ${t.count}`).join(", ");
-  return `${r.trade_date}${r.final ? " 마감" : " 장중"} · 5% 이상 ${r.rising_count}종목 · 테마 ${r.themes.length}개${top ? ` (${top})` : ""}`;
+  return `${r.trade_date}${r.final ? " 마감" : " 장중"} · ${r.min_change_pct}% 이상 ${r.rising_count}종목 · 테마 ${r.themes.length}개${top ? ` (${top})` : ""}`;
 }

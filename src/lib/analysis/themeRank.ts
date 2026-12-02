@@ -3,7 +3,7 @@ import { round2 } from "@/lib/math";
 import { kstClock, kstDate, kstYmd, prevWeekday } from "@/lib/time/kst";
 
 /** [테마 순위] 이만큼(%) 이상 오른 종목만 셉니다 */
-export const THEME_MIN_CHANGE_PCT = 5;
+export const THEME_MIN_CHANGE_PCT = 15;
 /** 기준 이상 종목이 이 수보다 적은 테마는 순위에서 뺍니다 */
 export const THEME_MIN_STOCKS = 2;
 

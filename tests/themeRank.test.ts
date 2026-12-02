@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ThemeTag } from "@/types";
-import { guessTradeDate, isFinalTradeDate, rankThemes, type RisingStock } from "@/lib/analysis/themeRank";
+import { THEME_MIN_CHANGE_PCT, guessTradeDate, isFinalTradeDate, rankThemes as rankWith, type RisingStock } from "@/lib/analysis/themeRank";
 import { parseThemeList, parseThemeMembers } from "@/lib/adapters/naverThemes";
 import { latestTradeDate } from "@/lib/adapters/marketData";
 
@@ -14,6 +14,21 @@ const stock = (code: string, rate: number): RisingStock => ({
 const tag = (no: string, name = `테마${no}`): ThemeTag => ({ theme_no: no, theme_name: name });
 
 describe("테마 순위 계산", () => {
+  // 아래 예시는 기준 5% 로 계산 (실제 기준은 THEME_MIN_CHANGE_PCT)
+  const rankThemes = (rising: RisingStock[], themesOf: Map<string, ThemeTag[]>) =>
+    rankWith(rising, themesOf, { minChangePct: 5 });
+
+  it("기본 기준은 15%", () => {
+    expect(THEME_MIN_CHANGE_PCT).toBe(15);
+    const r = rankWith([stock("000001", 15), stock("000002", 14.99), stock("000003", 20)], new Map([
+      ["000001", [tag("1")]],
+      ["000002", [tag("1")]],
+      ["000003", [tag("1")]],
+    ]));
+    expect(r.rising_count).toBe(2);
+    expect(r.themes[0].stocks.map((s) => s.stock_code)).toEqual(["000003", "000001"]);
+  });
+
   const themesOf = new Map<string, ThemeTag[]>([
     ["000001", [tag("1", "로봇"), tag("2", "2차전지")]],
     ["000002", [tag("1", "로봇")]],
