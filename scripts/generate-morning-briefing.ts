@@ -22,6 +22,8 @@
  *    장 시작 전 상승률 순위(= 지난 거래일 마감)로 테마 순위를 계산해 theme_rank_daily 에 없으면 저장 (실패해도 무시)
  *    npm run themes:sync 로 이 단계만 따로 돌릴 수 있어요 (--themes-only).
  *
+ * 7) [오늘의 후보] 어제 저녁 후보에 밤사이 악재 공시가 나왔는지 다시 확인해 주의 문구를 붙임 (실패해도 무시)
+ *
  * 필요한 환경 변수: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY (선택 GEMINI_MODEL, GEMINI_FALLBACK_MODEL)
  *   레이더 단계는 OPENDART_API_KEY 도 필요 (없으면 공시 스캔만 건너뜀)
  * server-only 모듈을 함께 쓰므로 package.json 에서 tsx --conditions=react-server 로 실행합니다.
@@ -223,11 +225,23 @@ async function syncThemes() {
   }
 }
 
+/** [오늘의 후보] 어제 저녁 후보에 밤사이 악재 공시가 나왔는지 다시 확인 (최대 8종목, 실패해도 무시) */
+async function recheckScreener() {
+  if (DRY_RUN || !envValue("NEXT_PUBLIC_SUPABASE_URL") || !envValue("SUPABASE_SERVICE_ROLE_KEY")) return;
+  try {
+    const { recheckOvernight } = await import("../src/lib/services/screener");
+    console.log(`  🎯 오늘의 후보 재확인: ${await recheckOvernight()}`);
+  } catch (err) {
+    warn(`오늘의 후보 재확인 실패(무시): ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 async function main() {
   if (THEMES_ONLY) return syncThemes();
   if (!RADAR_ONLY) await makeBriefing();
   await syncRadar();
   await syncThemes();
+  await recheckScreener();
 }
 
 main().catch((err) => fail(err instanceof Error ? (err.stack ?? err.message) : String(err)));

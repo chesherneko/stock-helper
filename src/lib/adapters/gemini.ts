@@ -1175,6 +1175,135 @@ export async function explainSurgeReasons(
 }
 
 // ─────────────────────────────────────────────────────────────
+// ⑨ [오늘의 후보] 감별기 브리핑 — 종목은 코드가 고르고, Gemini 는 배경·주의점 문장만 (1회 호출)
+// ─────────────────────────────────────────────────────────────
+
+const SCREENER_SCHEMA: Schema = {
+  type: "OBJECT",
+  properties: {
+    flow_summary: {
+      type: "STRING",
+      description: "최근 자금이 어느 테마에서 어느 테마로 옮겨 가는지, 주도 테마가 얼마나 지쳤는지 쉬운 한국어 2~3문장, 220자 이내",
+    },
+    emerging_keywords: {
+      type: "ARRAY",
+      items: { type: "STRING" },
+      maxItems: 3,
+      description: "기사 제목에 실제로 나온 낱말 중, 테마 목록에는 없는 새 재료 키워드 (없으면 빈 배열). 각 12자 이내",
+    },
+    items: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          index: { type: "INTEGER" },
+          reason: { type: "STRING", description: "통계 수치와 회사 고유 재료(기사)를 이어 왜 후보에 올랐는지 1~2문장, 120자 이내" },
+          cautions: {
+            type: "ARRAY",
+            items: { type: "STRING" },
+            minItems: 1,
+            maxItems: 3,
+            description: "들어가기 전에 보고 빠질지 판단할 위험 근거 1~3줄, 각 80자 이내. 반드시 1줄 이상",
+          },
+        },
+        required: ["index", "reason", "cautions"],
+        propertyOrdering: ["index", "reason", "cautions"],
+      },
+    },
+  },
+  required: ["flow_summary", "emerging_keywords", "items"],
+  propertyOrdering: ["flow_summary", "emerging_keywords", "items"],
+};
+
+const SCREENER_SYSTEM = [
+  "너는 주식 1차 감별기의 결과를 주식 초보자에게 설명하는 도우미다. 오를 종목을 맞히거나 추천하지 않는다.",
+  "종목은 이미 코드가 통계로 골랐다. 새 종목을 더하거나 빼지 않고, 주어진 종목만 설명한다.",
+  "입력의 '사실'·'테마 흐름'·'시장 신호등'·'기사' 제목에 있는 숫자와 내용만 쓴다. 입력에 없는 숫자·사건·전망을 만들지 않는다.",
+  "대통령·정치인·관세·금리 같은 거시 이야기는 쓰지 않고, 회사 고유 재료(실적·수주·계약·리포트)와 숫자에 집중한다.",
+  "reason 은 통계(거래대금·거래량·테마 단계·실적)와 기사 속 회사 재료를 이어 쓴다. 기사가 없으면 통계만으로 쓴다.",
+  "cautions 는 반드시 1줄 이상 쓴다: 단기 과열(거래량 폭증·이격·윗꼬리·누적 상승), 테마 피로, 실적 약점, 시장 신호등처럼 '보고 빠질지 판단할 근거'를 구체적으로.",
+  "매수·매도를 권하지 않는다. 읽는 사람을 나이나 호칭(어르신 등)으로 부르지 않고 쉬운 존댓말(~해요)로 쓴다.",
+].join("\n");
+
+export interface ScreenerExplainItem {
+  index: number;
+  stockName: string;
+  facts: string[];
+  news: { title: string; press: string; date: string }[];
+}
+
+export interface ScreenerExplainInput {
+  tradeDate: string;
+  marketFacts: string[];
+  themeFacts: string[];
+  themeNames: string[];
+  items: ScreenerExplainItem[];
+}
+
+export interface ScreenerExplainOutput {
+  flow_summary: string | null;
+  emerging_keywords: string[];
+  items: Map<number, { reason: string | null; cautions: string[] }>;
+}
+
+export async function explainScreener(input: ScreenerExplainInput, budgetMs = 60_000): Promise<ScreenerExplainOutput> {
+  const prompt = [
+    `## ${input.tradeDate} 장 마감 기준 감별 결과`,
+    "### 시장 신호등",
+    ...input.marketFacts.map((f) => `- ${f}`),
+    "### 최근 테마 흐름 (점수 상위, 코드 판정)",
+    ...(input.themeFacts.length ? input.themeFacts.map((f) => `- ${f}`) : ["- (기록 없음)"]),
+    "### 감별기가 고른 종목",
+    ...input.items.map((it) =>
+      [
+        `[${it.index}] ${it.stockName}`,
+        ...it.facts.map((f) => `- 사실: ${f}`),
+        ...(it.news.length ? it.news.map((n) => `- 기사: ${n.title} (${n.press}, ${n.date})`) : ["- 기사: 없음"]),
+      ].join("\n"),
+    ),
+    "",
+    "flow_summary, emerging_keywords, 종목별 reason·cautions 를 JSON 으로 써 주세요.",
+  ].join("\n");
+  const byIndex = new Map(input.items.map((it) => [it.index, it]));
+  const common = [...input.marketFacts, ...input.themeFacts];
+  const allTitles = input.items.flatMap((it) => it.news.map((n) => n.title));
+  const themeNames = input.themeNames.map((t) => t.replace(/\s+/g, ""));
+
+  return generateJson(
+    SCREENER_SYSTEM,
+    prompt,
+    SCREENER_SCHEMA,
+    (raw) => {
+      if (!isObj(raw) || !Array.isArray(raw.items)) throw new SchemaError("items");
+      let flow = str(raw.flow_summary, 260);
+      if (flow && !numbersAreGrounded([flow], common)) flow = null;
+      const emerging = (Array.isArray(raw.emerging_keywords) ? raw.emerging_keywords : [])
+        .map((k) => str(k, 14))
+        .filter((k): k is string => !!k && allTitles.some((t) => t.includes(k)) && !themeNames.some((t) => t.includes(k.replace(/\s+/g, ""))))
+        .slice(0, 3);
+      const items = new Map<number, { reason: string | null; cautions: string[] }>();
+      for (const r of raw.items) {
+        if (!isObj(r) || typeof r.index !== "number") continue;
+        const src = byIndex.get(r.index);
+        if (!src) continue;
+        const grounds = [src.stockName, ...src.facts, ...src.news.map((n) => n.title), ...common];
+        let reason = str(r.reason, 160);
+        if (reason && !numbersAreGrounded([reason], grounds)) reason = null;
+        const cautions = (Array.isArray(r.cautions) ? r.cautions : [])
+          .map((c) => str(c, 110))
+          .filter((c): c is string => !!c && numbersAreGrounded([c], grounds))
+          .slice(0, 3);
+        items.set(r.index, { reason, cautions });
+      }
+      if (!items.size && !flow) throw new SchemaError("쓸 수 있는 문장 없음");
+      return { flow_summary: flow, emerging_keywords: emerging, items };
+    },
+    false,
+    budgetMs,
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
 // ⑧ [새 기능 공지] 전날 합쳐진 변경 → 사용자용 짧은 공지 (종류 나누기는 코드, Gemini 는 문장만)
 // ─────────────────────────────────────────────────────────────
 

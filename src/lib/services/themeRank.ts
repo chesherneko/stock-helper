@@ -12,7 +12,7 @@ import {
   themesForCodes,
 } from "@/lib/repo/themes";
 import { kstDate } from "@/lib/time/kst";
-import { sectorMap } from "./marketSnapshot";
+import { sectorMap } from "./sector";
 
 /**
  * [테마 순위]

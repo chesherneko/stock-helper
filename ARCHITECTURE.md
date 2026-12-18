@@ -34,7 +34,7 @@ src/
 ├── app/                    page, layout, api/* (라우트는 서비스 호출만)
 ├── components/
 │   ├── layout/             AppProvider(전역 상태), ResponsiveShell, TopBriefingBar, SearchBox, PinModal, FeedbackModal, WhatsNewModal(새 기능 공지)
-│   ├── main/               메인 탭: MainTabs, WatchlistView, LeadingStocksView, SurgeView(급등 장대양봉), ThemeRankView(테마 순위), MarketCommon
+│   ├── main/               메인 탭: MainTabs, WatchlistView, LeadingStocksView, SurgeView(급등 장대양봉), ThemeRankView(테마 순위), ScreenerView(오늘의 후보), MarketCommon
 │   │   └── radar/          [공시·테마 레이더]: RadarView, DartRadarPanel, KeywordNewsPanel, radarCommon
 │   ├── detail/             종목 상세: DetailPanel(PC)·DetailDrawer(모바일), IssueTab, ChartTab, ChartHelpModal, HelpGuide, WatchNotesBar
 │   │   ├── stock-info/     [종목 정보] 탭 카드들 + common(InfoCard 등)
@@ -151,7 +151,16 @@ const close = useCallback(() => setReading(null), []);
 | `repo/cache.ts` | Supabase 캐시 테이블 읽기·쓰기 (`readCache`/`writeCache`, 인메모리 폴백) |
 | `repo/http.ts`, `repo/errors.ts` | 라우트 오류 응답(`errorResponse`), `RepoError` |
 | `services/marketSnapshot.ts › readMarketSnapshot` | 마지막 시장 스냅샷을 종목코드 맵으로 (외부 요청 0회) — 관심종목 시세·동종업계 보충 |
-| `services/marketSnapshot.ts › sectorMap` | 종목코드들 → 앱 업종(`stock_master.custom_sector`, 우선주는 본주 따라감) — 시장 스냅샷·테마 순위 |
+| `services/sector.ts` | `sectorMap`(종목코드들 → 앱 업종 `stock_master.custom_sector`, 우선주는 본주 따라감), `commonStockCode` — 시장 스냅샷·테마 순위 |
+| `analysis/screenerRules.ts` | [오늘의 후보] 컷 기준(`CUT`), 단계별 점수(거래 활력 25·실적 20·차트 35), 차트·공시 탈락 규칙, 후보 고르기(`selectPicks`), 근거 숫자·주의할 점 |
+| `analysis/themeFlow.ts` | [오늘의 후보] 테마 하루 점수·순위, 흐름 단계(유입·확산·과열·이탈·관찰 중) 판정과 테마 점수 20 |
+| `analysis/marketLight.ts` | [오늘의 후보] 코스피·코스닥 지수로 시장 신호등(초록·노랑·빨강)과 최대 후보 수 |
+| `analysis/noiseNews.ts` | [오늘의 후보] 정치·거시 기사 빼고 회사 기사 우선, 7일 안 기사만 |
+| `analysis/pickReturns.ts` | [오늘의 후보] 고른 뒤 3·5거래일 수익률(종가·다음 날 시가 기준)과 지수 비교 |
+| `services/screener.ts` | [오늘의 후보] 장 마감 시세 저장(`recordMarketDay`) → 감별(`runScreener`) → 사후 수익률·아침 재확인 · 화면용 `getScreener` |
+| `repo/screener.ts` | 감별기 테이블(일별 시세·테마 통계·흐름·실적표·결과·후보) 읽기·쓰기, 인메모리 폴백 |
+| `adapters/marketIndex.ts` | 코스피·코스닥 일별 지수 (`fetchIndexDays`) |
+| `adapters/marketData.ts › parseMobileStockQuotes`, `fetchTopListQuotes` | 네이버 모바일 시세 목록 파싱(테마 소속·순위 공용), 거래 상위·상승 상위 4개 목록 |
 | `adapters/upstream.ts` | `fetchWithTimeout`, `UpstreamError`, `noticeOf`(외부 오류 → 한국어 안내) |
 | `adapters/dartCommon.ts` | DART 공통 호출·원문 링크·고유번호 목록 |
 | `adapters/env.ts` | API 키 읽기(`cleanEnv`, `dartApiKey`, `geminiApiKeys`…) |

@@ -13,7 +13,8 @@
     "radar:growth": "tsx --conditions=react-server scripts/scan-high-growth.ts",
     "radar:sync": "tsx --conditions=react-server scripts/generate-morning-briefing.ts --radar-only",
     "themes:sync": "tsx --conditions=react-server scripts/generate-morning-briefing.ts --themes-only",
-    "notes:generate": "tsx --conditions=react-server scripts/generate-release-notes.ts"
+    "notes:generate": "tsx --conditions=react-server scripts/generate-release-notes.ts",
+    "screener:run": "tsx --conditions=react-server scripts/run-screener.ts"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
