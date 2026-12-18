@@ -18,7 +18,7 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       TZ: Asia/Seoul
       OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
@@ -41,5 +41,5 @@ jobs:
             echo "::error::GitHub Secrets 에 다음 값이 없어요:$missing (Settings → Secrets and variables → Actions)"
             exit 1
           fi
-      # 10개 묶음 × 2개 연도 ≈ 540회를 순차 + 400ms 간격으로 (Open DART IP 차단 방지, 약 4~5분)
+      # 10개 묶음 ≈ 270회 + 후보만 한 해 앞 보고서, 동시 2건 + 400ms 간격 (Open DART IP 차단 방지, 느린 날 약 25분)
       - run: npm run radar:growth

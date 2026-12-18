@@ -89,6 +89,26 @@ export function buildOpSeries(
   return { corp_code: corpCode, fs_div: fs, op_profits: years.map((year) => ({ year, amount: merged.get(year)! })) };
 }
 
+/**
+ * 기준 연도 보고서(최근 3개년)만 보고 "4개년째를 더 물어볼 만한지".
+ * 3개년 모두 흑자 + 2개 구간 모두 +25% 이상인 회사만 한 해 앞 보고서가 필요합니다
+ * (나머지는 4개년째가 어떻든 evaluateGrowth 를 통과할 수 없음). DART 호출을 크게 줄이려고 씁니다.
+ */
+export function needsEarlierYear(
+  latest: Partial<Record<FsDivCode, Map<number, number>>> | undefined,
+  baseYear: number,
+): boolean {
+  const fs: FsDivCode | null = latest?.CFS?.has(baseYear) ? "CFS" : latest?.OFS?.has(baseYear) ? "OFS" : null;
+  if (!fs) return false;
+  const years = latest![fs]!;
+  const amounts = [baseYear - 2, baseYear - 1, baseYear].map((y) => years.get(y));
+  // 앞 두 해가 이 보고서에 없으면 한 해 앞 보고서로 채워야 하므로 물어봄
+  if (amounts[0] === undefined || amounts[1] === undefined) return amounts[2]! > 0;
+  const [a, b, c] = amounts as number[];
+  if (!(a > 0 && b > 0 && c > 0)) return false;
+  return (b - a) / a >= MIN_GROWTH && (c - b) / b >= MIN_GROWTH;
+}
+
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
 /** 4개년 모두 흑자 + 3개 구간 모두 +25% 이상이면 통과 */
