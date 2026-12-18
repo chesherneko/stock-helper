@@ -3,7 +3,7 @@
  *
  * Open DART 는 짧은 시간에 요청이 몰리면 IP 를 24시간 막을 수 있어요.
  * 레이더·배치에서 부르는 모든 DART 요청은 반드시 이 파일의 dartLimitedJson / dartLimitedDocument 를 거칩니다.
- *  - 동시에 최대 concurrency 건 (레이더 2, 고성장주 배치 1)
+ *  - 동시에 최대 concurrency 건 (레이더 2, 고성장주 배치 2)
  *  - 요청 "시작" 사이 최소 minIntervalMs (레이더 250ms → 초당 4회, 분당 240회 미만)
  *  - 응답 status "020"(요청 제한 초과) 또는 HTTP 429·403 이 오면 그 자리에서 회로를 끊고(trip)
  *    이후 요청은 보내지 않고 DartCircuitOpenError 로 바로 실패시킵니다. 호출 측은 지금까지 결과만 저장하고 멈춥니다.
@@ -124,6 +124,8 @@ export interface DartRetryOptions {
   delayMs?: (attempt: number) => number;
   /** 재시도 직전 알림 (로그용) */
   onRetry?: (attempt: number, err: UpstreamError) => void;
+  /** 요청 1건 시간 제한 (ms, 기본 15초). DART 가 느린 날 배치에서 늘려 씀 */
+  timeoutMs?: number;
 }
 
 const DEFAULT_RETRY_DELAYS = [10_000, 30_000, 60_000];
@@ -149,7 +151,7 @@ export async function dartLimitedJson(
   const retries = Math.max(0, retry.retries ?? 0);
   for (let attempt = 0; ; attempt++) {
     try {
-      return await dartJsonOnce(limiter, apiKey, path, params);
+      return await dartJsonOnce(limiter, apiKey, path, params, retry.timeoutMs ?? 15_000);
     } catch (err) {
       if (!(err instanceof UpstreamError) || !err.retryable || err instanceof DartCircuitOpenError || attempt >= retries) throw err;
       retry.onRetry?.(attempt + 1, err);
@@ -164,12 +166,13 @@ async function dartJsonOnce(
   apiKey: string,
   path: string,
   params: Record<string, string>,
+  timeoutMs: number,
 ): Promise<DartJson> {
   return limiter.run(async () => {
     const qs = new URLSearchParams({ crtfc_key: apiKey, ...params });
     let res: Response;
     try {
-      res = await fetchWithTimeout("dart", `${DART_BASE}/${path}?${qs.toString()}`, {}, 15_000);
+      res = await fetchWithTimeout("dart", `${DART_BASE}/${path}?${qs.toString()}`, {}, timeoutMs);
     } catch (err) {
       // 연결 실패·시간 초과는 잠시 뒤 풀릴 수 있음
       if (err instanceof UpstreamError) throw new UpstreamError("dart", "error", err.message, { cause: err.cause, retryable: true });

@@ -11,7 +11,7 @@ import {
   judgeDisclosure,
   xmlToText,
 } from "@/lib/analysis/dartRadarRules";
-import { buildOpSeries, defaultBaseYear, evaluateGrowth, opProfitsByCorp } from "@/lib/analysis/highGrowth";
+import { buildOpSeries, defaultBaseYear, evaluateGrowth, needsEarlierYear, opProfitsByCorp } from "@/lib/analysis/highGrowth";
 import { buildStockMatcher, clusterKeywordNews } from "@/lib/analysis/keywordNews";
 import { DartCircuitOpenError, DartRateLimiter, dartLimitedJson, fetchSplittingOnError } from "@/lib/adapters/dartRateLimiter";
 import { UpstreamError } from "@/lib/adapters/upstream";
@@ -304,6 +304,33 @@ describe("DART JSON 응답 처리·다시 시도", () => {
     const lim = new DartRateLimiter({ concurrency: 1, minIntervalMs: 250 });
     await expect(dartLimitedJson(lim, "k", "x.json", {}, { retries: 3, delayMs: () => 1 })).rejects.toThrow("010");
     expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("한 해 앞 보고서가 필요한 회사만 고르기", () => {
+  const entry = (a: number | undefined, b: number | undefined, c: number) => {
+    const m = new Map<number, number>([[2025, c]]);
+    if (b !== undefined) m.set(2024, b);
+    if (a !== undefined) m.set(2023, a);
+    return { CFS: m };
+  };
+  it("최근 3개년이 모두 흑자이고 두 구간 모두 +25% 이상이면 물어본다", () => {
+    expect(needsEarlierYear(entry(100, 130, 170), 2025)).toBe(true);
+  });
+  it("한 구간이라도 +25% 미만이거나 적자가 있으면 묻지 않는다 (어차피 탈락)", () => {
+    expect(needsEarlierYear(entry(100, 120, 170), 2025)).toBe(false);
+    expect(needsEarlierYear(entry(-10, 130, 170), 2025)).toBe(false);
+    expect(needsEarlierYear(entry(100, 130, 0), 2025)).toBe(false);
+  });
+  it("기준 연도 실적이 없으면 묻지 않고, 앞 해가 비어 있으면 흑자일 때만 물어본다", () => {
+    expect(needsEarlierYear(undefined, 2025)).toBe(false);
+    expect(needsEarlierYear(entry(undefined, undefined, 50), 2025)).toBe(true);
+    expect(needsEarlierYear(entry(undefined, undefined, -5), 2025)).toBe(false);
+  });
+  it("물어보지 않은 회사는 4개년 판정에서도 통과할 수 없다", () => {
+    // 2022 값이 무엇이든 2024→2025 가 +20% 라 탈락
+    expect(evaluateGrowth([2022, 2023, 2024, 2025].map((year, i) => ({ year, amount: [50, 100, 130, 156][i] }))).qualified).toBe(false);
+    expect(needsEarlierYear(entry(100, 130, 156), 2025)).toBe(false);
   });
 });
 
