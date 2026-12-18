@@ -6,8 +6,9 @@
  *   npm run radar:growth -- --year=2025  # 기준 사업연도 직접 지정
  *
  * Open DART IP 차단 방지
- *  - stock_master 코스피·코스닥 종목(corp_code 있는 것)을 100개씩 묶어 fnlttMultiAcnt.json 호출
- *  - 묶음 × 2개 연도(기준연도, 기준연도-1) ≈ 54회를 동시성 1(순차) + 호출 사이 400ms 로 (약 30~40초)
+ *  - stock_master 코스피·코스닥 종목(corp_code 있는 것)을 10개씩 묶어 fnlttMultiAcnt.json 호출
+ *    (2026-12 부터 DART 가 20개 남짓 넘는 묶음에 빈 응답만 보내서 100개 → 10개로 줄임)
+ *  - 묶음 × 2개 연도(기준연도, 기준연도-1) ≈ 540회를 동시성 1(순차) + 호출 사이 400ms 로 (약 4~5분)
  *  - status 020 · HTTP 429/403 이 오면 즉시 멈추고 DB 는 건드리지 않음 (지난번 결과 유지)
  *  - 점검 안내 HTML·빈 응답·5xx·시간 초과 같은 일시 오류는 묶음마다 최대 3번 다시 시도,
  *    그래도 안 되면 묶음을 반씩 쪼개 다시 묻고 끝내 안 되는 작은 묶음만 건너뜀 (전체 5% 넘으면 멈춤)
@@ -29,7 +30,7 @@ loadEnvConfig(process.cwd());
 const DRY_RUN = process.argv.includes("--dry-run");
 const YEAR_ARG = Number(process.argv.find((a) => a.startsWith("--year="))?.slice("--year=".length));
 const IN_ACTIONS = process.env.GITHUB_ACTIONS === "true";
-const CHUNK = 100;
+const CHUNK = 10;
 const DB_TIMEOUT_MS = 15_000;
 
 function warn(msg: string) {
@@ -99,7 +100,7 @@ async function main() {
 
   // 2) DART 다중회사 주요계정 (동시성 1, 400ms)
   const limiter = new DartRateLimiter({ concurrency: 1, minIntervalMs: 400 });
-  // 다시 시도해도 안 되는 묶음은 반으로 쪼개 다시 묻고(최소 13개), 그래도 안 되는 작은 묶음만 건너뜀.
+  // 다시 시도해도 안 되는 묶음은 반으로 쪼개 다시 묻고(최소 3개), 그래도 안 되는 작은 묶음만 건너뜀.
   // 건너뛴 종목이 전체의 5%를 넘으면 DART 자체 문제로 보고 멈춤 (DB 는 그대로).
   const maxSkipped = Math.floor(corpCodes.length * 0.05);
   const fetchYear = async (year: number): Promise<MultiAcntRow[]> => {
@@ -126,7 +127,7 @@ async function main() {
           return (json.list ?? []) as MultiAcntRow[];
         },
         {
-          minSize: 13,
+          minSize: 3,
           maxSkipped: maxSkipped - skipped.length,
           onSplit: (codes) => warn(`${label} — ${codes.length}개 묶음을 반으로 나눠 다시 물어봐요.`),
           onSkip: (codes) => {
@@ -137,7 +138,7 @@ async function main() {
       );
       rows.push(...got.rows);
       skipped.push(...got.skipped);
-      if ((i + 1) % 10 === 0) console.log(`  · ${year}년 ${i + 1}/${chunks.length} 묶음`);
+      if ((i + 1) % 50 === 0) console.log(`  · ${year}년 ${i + 1}/${chunks.length} 묶음`);
     }
     if (skipped.length) warn(`${year}년 — DART 가 끝내 답하지 않은 ${skipped.length}개 종목은 빼고 판정했어요.`);
     return rows;
