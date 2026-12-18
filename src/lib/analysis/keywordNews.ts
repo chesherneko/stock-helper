@@ -1,6 +1,6 @@
 /**
  * [공시·테마 레이더] 키워드 뉴스 — 코드 규칙 (SPEC_RADAR 1.2, 4.2).
- * DART 에 나오지 않는 인물(이재명·트럼프·젠슨황)과 비밀유지로 가려진 빅테크·빅파마 계약,
+ * DART 에 나오지 않는(비밀유지로 가려진) 빅테크·빅파마 계약과
  * 그리고 주제·형식 키워드(조단위 계약·기술이전·비만·데이터센터·단독)를 구글 뉴스 RSS 로 보완합니다.
  * 네트워크를 쓰지 않는 순수 함수만 둡니다.
  */
@@ -72,21 +72,6 @@ const EXCLUSIVE_EXCLUDE_RE = /(전속\s*계약|소속사|열애|결혼|이혼|(?
  * 단독은 맨 끝(다른 키워드에 안 걸린 단독 기사만). 대신 [단독] 머리말 기사는 키워드와 상관없이 단독 배지가 붙습니다.
  */
 export const KEYWORD_QUERIES: KeywordQuery[] = [
-  {
-    keyword: "LEE_JM",
-    query: "이재명 (증시 OR 주가 OR 관련주 OR 수혜주 OR 코스피 OR 정책) when:2d",
-    accepts: has(/이재명|李대통령|李 대통령/),
-  },
-  {
-    keyword: "TRUMP",
-    query: "트럼프 (증시 OR 관세 OR 관련주 OR 수혜주 OR 코스피 OR 주가) when:2d",
-    accepts: has(/트럼프|Trump/i),
-  },
-  {
-    keyword: "JENSEN_HUANG",
-    query: '(젠슨황 OR "젠슨 황") when:2d',
-    accepts: has(/젠슨\s*황|Jensen\s*Huang/i),
-  },
   {
     keyword: "GLOBAL_DEAL",
     query:

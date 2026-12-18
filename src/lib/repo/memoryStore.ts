@@ -18,7 +18,7 @@ export interface MemoryWatchRow {
   memo?: string | null;
 }
 
-/** 캐시 테이블(stock_issue_cache, financial_cache, heatmap_cache)의 인메모리 대체 */
+/** 캐시 테이블(stock_issue_cache, financial_cache)의 인메모리 대체 */
 export interface MemoryCacheRow {
   payload: unknown;
   expires_at: string;
@@ -30,7 +30,6 @@ interface MemoryDb {
   watchlists: MemoryWatchRow[];
   issueCache: Map<string, MemoryCacheRow>;
   financialCache: Map<string, MemoryCacheRow>;
-  heatmapCache: Map<string, MemoryCacheRow>;
   /** [테마 순위] 종목코드 → 소속 테마 (stock_themes 대체) */
   themeMembers: Map<string, ThemeTag[]>;
   /** [테마 순위] 거래일 → 장 마감 순위 (theme_rank_daily 대체) */
@@ -63,7 +62,6 @@ export function memDb(): MemoryDb {
       watchlists: [],
       issueCache: new Map(),
       financialCache: new Map(),
-      heatmapCache: new Map(),
       themeMembers: new Map(),
       themeDaily: new Map(),
       radar: emptyRadar(),
@@ -72,7 +70,6 @@ export function memDb(): MemoryDb {
   // 예전 버전에서 만들어진 객체(핫 리로드)에도 캐시 맵을 보충
   g.__stockHelperMemDb.issueCache ??= new Map();
   g.__stockHelperMemDb.financialCache ??= new Map();
-  g.__stockHelperMemDb.heatmapCache ??= new Map();
   g.__stockHelperMemDb.themeMembers ??= new Map();
   g.__stockHelperMemDb.themeDaily ??= new Map();
   g.__stockHelperMemDb.radar ??= emptyRadar();

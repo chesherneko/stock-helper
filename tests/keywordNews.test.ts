@@ -89,18 +89,18 @@ describe("키워드 뉴스 — 묶기", () => {
     expect(out.map((c) => c.lead.title)).toEqual(["가온전선, 美 AI 데이터센터용 배전케이블 540억원 수주"]);
   });
 
-  it("여러 키워드에 걸리면 앞 순서 키워드에 두고, 인물 키워드는 종목명이 없어도 받는다", () => {
+  it("여러 키워드에 걸리면 앞 순서 키워드에 두고, 빅테크·빅파마 키워드는 종목명이 없어도 받는다", () => {
     const title = "[단독] 한미약품, 비만약 1조원 규모 기술수출 계약";
     const out = clusterKeywordNews(
       [
         { keyword: "EXCLUSIVE", items: [news(title, 5)] },
         { keyword: "OBESITY", items: [news(title, 5)] },
         { keyword: "MEGA_CONTRACT", items: [news(title, 5)] },
-        { keyword: "TRUMP", items: [news("트럼프, 반도체 관세 언급", 4)] },
+        { keyword: "GLOBAL_DEAL", items: [news("아마존, 국내 업체와 AI 서버 공급계약", 4)] },
       ],
       hasStock,
     );
-    expect(out.map((c) => c.keyword)).toEqual(["TRUMP", "MEGA_CONTRACT"]);
+    expect(out.map((c) => c.keyword)).toEqual(["GLOBAL_DEAL", "MEGA_CONTRACT"]);
     expect(out[1].size).toBe(3);
     expect(isExclusiveTitle(out[1].lead.title)).toBe(true);
   });

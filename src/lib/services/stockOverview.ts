@@ -2,7 +2,6 @@ import "server-only";
 import { timed } from "@/lib/net/timing";
 import type {
   AnalystConsensus,
-  MarketItem,
   InvestorDay,
   OhlcvBar,
   OverviewDividendFallback,
@@ -27,7 +26,7 @@ import {
 import { getDailyBarsQuiet } from "./stockChart";
 import { getInvestorFlow } from "./stockInvestors";
 import { getQuotes } from "./watchlistQuotes";
-import { readMarketSnapshot } from "./marketSnapshot";
+import { readLatestQuotes } from "@/lib/repo/screener";
 
 /**
  * [종목 정보] overview 조립 — 시세·52주·수급·동종업계·애널리스트·배당 보조값.
@@ -141,14 +140,11 @@ function buildDividendFallback(raw: NaverOverviewRaw): OverviewDividendFallback 
   return { dividendYield: key.dividendYield, dps: key.dps };
 }
 
-/** 시장 스냅샷(외부 요청 0회)에서 시가총액·PER 보충용 맵 */
-async function snapshotByCode(): Promise<Map<string, MarketItem>> {
-  return (await readMarketSnapshot()).byCode;
-}
-
 /** 네이버 동일업종이 비었을 때: stock_master 같은 섹터 종목 중 시가총액이 큰 4개 + 시세 */
 async function sectorFallbackPeers(code: string, sector: string): Promise<PeerStockItem[]> {
-  const [list, snap] = await Promise.all([listStocksBySector(sector), snapshotByCode()]);
+  const list = await listStocksBySector(sector);
+  // 마지막 장 마감 시세(외부 요청 0회)의 시가총액으로 큰 종목 고르기
+  const snap = (await readLatestQuotes(list.map((s) => s.stock_code)).catch(() => null))?.byCode ?? new Map();
   const picked = list
     .filter((s) => s.stock_code !== code)
     .sort((a, b) => (snap.get(b.stock_code)?.market_cap ?? 0) - (snap.get(a.stock_code)?.market_cap ?? 0))

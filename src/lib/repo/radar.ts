@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { RadarExtractedMeta, RadarImpact, RadarTag } from "@/types";
+import { NEWS_KEYWORDS, type RadarExtractedMeta, type RadarImpact, type RadarTag } from "@/types";
 import type { DartListRow } from "@/lib/analysis/dartRadarRules";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { memDb, type RadarTable } from "./memoryStore";
@@ -309,16 +309,18 @@ export async function saveMeta(
 // 키워드 뉴스
 // ─────────────────────────────────────────────────────────────
 
+/** 지금 쓰는 키워드의 기사만 (예전에 모은 이재명·트럼프·젠슨황 기사는 표에 남아 있어도 읽지 않음) */
 export async function listNews(sinceIso: string, sb: SupabaseClient | null = getSupabaseServer()): Promise<NewsRow[]> {
   if (!sb) {
     return ([...mem("keyword_news_items").values()] as unknown as NewsRow[])
-      .filter((r) => r.published_at >= sinceIso)
+      .filter((r) => r.published_at >= sinceIso && (NEWS_KEYWORDS as readonly string[]).includes(r.keyword_tag))
       .sort((a, b) => b.published_at.localeCompare(a.published_at));
   }
   const { data, error } = await sb
     .from("keyword_news_items")
     .select("*")
     .gte("published_at", sinceIso)
+    .in("keyword_tag", [...NEWS_KEYWORDS])
     .order("published_at", { ascending: false })
     .limit(400);
   warn("키워드 뉴스 조회", error);

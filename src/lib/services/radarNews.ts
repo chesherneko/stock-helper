@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { NewsKeyword, RadarNewsItem, RadarNewsResponse, StockSearchItem } from "@/types";
-import { NEWS_KEYWORDS, NEWS_KEYWORD_LABEL } from "@/types";
+import { NEWS_KEYWORD_LABEL } from "@/types";
 import { geminiApiKeys } from "@/lib/adapters/env";
 import { summarizeKeywordNews } from "@/lib/adapters/gemini";
 import { searchNewsQuery, type NewsItem } from "@/lib/adapters/googleNews";
@@ -40,7 +40,8 @@ function parseStocks(raw: unknown): StockSearchItem[] {
 
 function toItem(r: NewsRow): RadarNewsItem {
   const stocks = parseStocks(r.matched_stocks);
-  const keyword = (NEWS_KEYWORDS as readonly string[]).includes(r.keyword_tag) ? (r.keyword_tag as NewsKeyword) : "GLOBAL_DEAL";
+  // listNews 가 지금 쓰는 키워드만 읽어 옴
+  const keyword = r.keyword_tag as NewsKeyword;
   return {
     id: r.id,
     keyword,

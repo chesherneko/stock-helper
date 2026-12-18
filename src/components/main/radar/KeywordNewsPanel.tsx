@@ -23,7 +23,7 @@ function inKeyword(item: RadarNewsItem, kw: KeywordFilter): boolean {
   return item.keyword === kw;
 }
 
-/** [키워드 뉴스] DART 에 나오지 않는 인물·글로벌 계약·주제 키워드 기사 (최근 48시간) */
+/** [키워드 뉴스] DART 에 나오지 않는 글로벌 계약·주제 키워드 기사 (최근 48시간) */
 export function KeywordNewsPanel() {
   const { selectStock, selected } = useApp();
   const [kw, setKw] = useState<KeywordFilter>("ALL");
@@ -46,7 +46,7 @@ export function KeywordNewsPanel() {
   return (
     <div className="flex flex-col gap-3">
       <SyncBar syncedLabel={data?.synced_at ? `${hhmm(data.synced_at)} 기준` : null} refreshing={refreshing} onRefresh={refresh} />
-      <HintLine>공시에는 나오지 않는 인물 발언, 글로벌 계약, 단독·조단위 계약·기술이전·비만·데이터센터 기사를 모았어요. 주제 키워드는 상장 종목 이름이 나온 기사만 보여 드려요. 기사 제목을 누르면 본문을 읽을 수 있어요.</HintLine>
+      <HintLine>공시에는 나오지 않는 글로벌 계약, 단독·조단위 계약·기술이전·비만·데이터센터 기사를 모았어요. 주제 키워드는 상장 종목 이름이 나온 기사만 보여 드려요. 기사 제목을 누르면 본문을 읽을 수 있어요.</HintLine>
       {data && <NoticeList notices={data.notices} />}
       <ChipGroup<KeywordFilter> layout="scroll" label="키워드 고르기" items={chips} value={kw} onChange={setKw} />
 
