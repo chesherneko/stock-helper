@@ -16,6 +16,7 @@
  *  2) 최근 4개 사업연도 영업이익이 모두 0 초과
  *  3) 3개 구간 성장률이 모두 +25% 이상
  * 통과 종목만 네이버 시가총액을 1건씩(200ms 간격) 받아 [시가총액순] 정렬에 씁니다.
+ * [오늘의 후보] 같은 응답으로 전 종목의 최근 연도 영업이익·증가율·적자 여부를 stock_fundamentals 에도 저장합니다 (추가 호출 없음).
  *
  * 필요한 환경 변수: OPENDART_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
@@ -52,7 +53,7 @@ interface StockRow {
 
 async function main() {
   const { DartRateLimiter, DartCircuitOpenError, dartLimitedJson } = await import("../src/lib/adapters/dartRateLimiter");
-  const { opProfitsByCorp, buildOpSeries, evaluateGrowth, defaultBaseYear } = await import("../src/lib/analysis/highGrowth");
+  const { opProfitsByCorp, buildOpSeries, evaluateGrowth, defaultBaseYear, latestFundamental } = await import("../src/lib/analysis/highGrowth");
   const { fetchNaverMarketCaps } = await import("../src/lib/adapters/marketData");
   type MultiAcntRow = import("../src/lib/analysis/highGrowth").MultiAcntRow;
 
@@ -147,8 +148,12 @@ async function main() {
   const previous = opProfitsByCorp(previousRows, baseYear - 1);
   const now = new Date().toISOString();
   const qualified: Record<string, unknown>[] = [];
+  /** [오늘의 후보] 전 종목 최근 연도 실적 (같은 응답, 추가 호출 없음) */
+  const fundamentals: Record<string, unknown>[] = [];
   let withSeries = 0;
   for (const [corp, stock] of byCorp) {
+    const fund = latestFundamental(latest.get(corp), previous.get(corp), baseYear);
+    if (fund) fundamentals.push({ stock_code: stock.stock_code, base_year: baseYear, ...fund, updated_at: now });
     const series = buildOpSeries(corp, latest.get(corp), previous.get(corp), baseYear);
     if (!series) continue;
     withSeries++;
@@ -207,6 +212,20 @@ async function main() {
   const { error: delError } = await db.from("high_growth_stocks").delete().lt("updated_at", now);
   if (delError) warn(`이번에 빠진 종목 정리 실패: ${delError.message}`);
   console.log(`✅ high_growth_stocks 갱신 완료 (기준 ${baseYear}년, ${qualified.length}종목)`);
+
+  // 6) [오늘의 후보] 전 종목 실적표 (009_screener.sql 이 없으면 경고만)
+  if (fundamentals.length < corpCodes.length * 0.3) {
+    warn(`실적이 있는 종목이 ${fundamentals.length}개뿐이라 stock_fundamentals 는 지난번 값을 그대로 둡니다.`);
+    return;
+  }
+  for (let i = 0; i < fundamentals.length; i += 500) {
+    const { error } = await db.from("stock_fundamentals").upsert(fundamentals.slice(i, i + 500), { onConflict: "stock_code" });
+    if (error) {
+      warn(`stock_fundamentals 저장 실패: ${error.message} (009_screener.sql 을 실행했는지 확인해 주세요)`);
+      return;
+    }
+  }
+  console.log(`✅ stock_fundamentals 갱신 완료 (${fundamentals.length}종목, 적자 ${fundamentals.filter((f) => f.loss_latest).length}종목)`);
 }
 
 main().catch((err) => fail(err instanceof Error ? (err.stack ?? err.message) : String(err)));

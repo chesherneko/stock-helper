@@ -1,0 +1,42 @@
+name: 오늘의 후보 (장 마감 정리)
+
+on:
+  schedule:
+    # 평일 20:15 KST (= 11:15 UTC). 넥스트레이드 애프터마켓(~20:00)까지 끝난 뒤
+    #  테마·전 종목 시세 저장 → 테마 순위 확정 저장 → 종목 감별 → 사후 수익률 채우기.
+    # GitHub 스케줄은 늦게 돌 수 있지만, 다음 날 장 시작 전까지만 돌면 값은 같아요. 받침으로 21:30 한 번 더(그날 결과가 있으면 건너뜀).
+    - cron: "15 11 * * 1-5"
+    - cron: "30 12 * * 1-5"
+  workflow_dispatch: # Actions 탭의 "Run workflow" 버튼으로 수동 실행
+
+concurrency:
+  group: screener
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    # 테마 수집(30~40초) + 일봉 약 40회 + DART 약 15~30회 + 뉴스 + Gemini 1회
+    timeout-minutes: 12
+    env:
+      TZ: Asia/Seoul
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      # 공시·분기 실적 확인용 (없으면 실적표가 있는 종목만 남기고 공시 확인은 건너뜀)
+      OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
+      # AI 설명용 (없으면 코드 문장만)
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+      GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+      GEMINI_FALLBACK_MODEL: ${{ secrets.GEMINI_FALLBACK_MODEL }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run screener:run

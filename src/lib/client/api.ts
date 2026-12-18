@@ -1,4 +1,5 @@
 import type {
+  ScreenerResponse,
   ApiErrorBody,
   BriefingTodayResponse,
   ChartAiResponse,
@@ -142,6 +143,8 @@ export const api = {
   /** [테마 순위] today: 실시간(2분 캐시) · prev: 저장된 지난 거래일 마감 */
   getThemeRank: (day: ThemeRankDay, force = false, signal?: AbortSignal) =>
     request<ThemeRankResponse>(`/api/themes/rank?day=${day}${force ? "&force=true" : ""}`, { signal }),
+  /** [오늘의 후보] 저장된 가장 최근 감별 결과 */
+  getScreener: (signal?: AbortSignal) => request<ScreenerResponse>("/api/screener", { signal }),
   /** [새 기능 공지] 최근 7일 공지 (본 것 거르기는 화면에서) */
   getNotices: (signal?: AbortSignal) => request<ReleaseNotesResponse>("/api/notices", { signal }),
 };

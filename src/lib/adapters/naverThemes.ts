@@ -2,14 +2,18 @@ import "server-only";
 import type { ThemeTag } from "@/types";
 import { mapLimit } from "@/lib/async/mapLimit";
 import { normalizeStockCode, STOCK_CODE_RE } from "@/lib/stockCode";
-import { MarketDataError, getText } from "./marketData";
+import { MarketDataError, getText, parseMobileStockQuotes, type MobileStockQuote } from "./marketData";
+
+/** [오늘의 후보] 테마 종목 목록에 함께 오는 종목 시세 */
+export type ThemeStockQuote = MobileStockQuote;
 
 /**
  * [테마 순위] 네이버 증권 테마 분류 (m.stock.naver.com JSON).
  *  - 테마 목록: /api/stocks/theme?page=N&pageSize=100 (약 265개 → 3회)
  *  - 테마별 종목: /api/stocks/theme/{no}?page=1&pageSize=100 (테마당 1회, 100개 넘으면 다음 페이지)
  * 옛 finance.naver.com 테마 페이지는 stock.naver.com 으로 넘어가 쓰지 않습니다.
- * 전체가 약 270회 요청이라 하루 한 번 아침 작업에서만 받습니다.
+ * 전체가 약 270회 요청이라 아침 작업과 저녁 감별 작업에서만 받습니다.
+ * [오늘의 후보] 테마 종목 응답에는 종목마다 시세·거래대금·시가총액·거래정지 여부가 함께 와서, 감별기의 전 종목 시세로 그대로 씁니다.
  */
 
 const BASE = "https://m.stock.naver.com/api/stocks/theme";
@@ -71,15 +75,15 @@ export async function fetchThemeList(): Promise<ThemeTag[]> {
   return [...all.values()];
 }
 
-async function fetchThemeMembers(no: string): Promise<string[]> {
-  const codes: string[] = [];
+async function fetchThemeMembers(no: string): Promise<ThemeStockQuote[]> {
+  const byCode = new Map<string, ThemeStockQuote>();
   for (let page = 1; page <= MAX_PAGES; page++) {
     const json = await getJson(`${BASE}/${encodeURIComponent(no)}?page=${page}&pageSize=${PAGE_SIZE}`);
-    codes.push(...parseThemeMembers(json));
+    for (const q of parseMobileStockQuotes(json)) if (!byCode.has(q.stock_code)) byCode.set(q.stock_code, q);
     await sleep(PAUSE_MS);
     if (page * PAGE_SIZE >= totalOf(json)) break;
   }
-  return [...new Set(codes)];
+  return [...byCode.values()];
 }
 
 export interface ThemeMembership extends ThemeTag {
@@ -87,22 +91,35 @@ export interface ThemeMembership extends ThemeTag {
 }
 
 /**
- * 전체 테마 → 종목 소속표. 일부 테마가 실패해도 나머지로 진행하고 실패 수를 알려 줍니다.
+ * 전체 테마 → 종목 소속표 + 소속 종목 시세(같은 응답에 들어 있어 추가 요청 없음).
+ * 일부 테마가 실패해도 나머지로 진행하고 실패 수를 알려 줍니다.
  * 절반 넘게 실패하면 (차단·형식 변경) MarketDataError — 어제 소속표를 지우지 않도록.
  */
-export async function fetchThemeMemberships(): Promise<{ rows: ThemeMembership[]; themes: number; failed: number }> {
+export async function fetchThemeMemberships(): Promise<{
+  rows: ThemeMembership[];
+  themes: number;
+  failed: number;
+  /** 종목코드 → 시세 (여러 테마에 나와도 하나) */
+  quotes: Map<string, ThemeStockQuote>;
+  /** 테마별 소속 종목 시세 (성공한 테마만) */
+  members: { theme: ThemeTag; quotes: ThemeStockQuote[] }[];
+}> {
   const themes = await fetchThemeList();
   let failed = 0;
   const lists = await mapLimit(themes, CONCURRENCY, async (t) => {
     try {
-      return (await fetchThemeMembers(t.theme_no)).map((stock_code) => ({ ...t, stock_code }));
+      return { theme: t, quotes: await fetchThemeMembers(t.theme_no) };
     } catch {
       failed++;
-      return [];
+      return null;
     }
   });
   if (failed > themes.length / 2) {
     throw new MarketDataError(`테마 ${themes.length}개 중 ${failed}개를 받지 못했어요.`);
   }
-  return { rows: lists.flat(), themes: themes.length, failed };
+  const members = lists.filter((l): l is { theme: ThemeTag; quotes: ThemeStockQuote[] } => !!l);
+  const quotes = new Map<string, ThemeStockQuote>();
+  for (const m of members) for (const q of m.quotes) if (!quotes.has(q.stock_code)) quotes.set(q.stock_code, q);
+  const rows = members.flatMap((m) => m.quotes.map((q) => ({ ...m.theme, stock_code: q.stock_code })));
+  return { rows, themes: themes.length, failed, quotes, members };
 }

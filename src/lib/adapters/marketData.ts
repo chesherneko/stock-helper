@@ -272,6 +272,95 @@ export async function fetchRiseList(): Promise<{ items: MarketSnapshotItem[]; no
   return { items, notices };
 }
 
+/**
+ * [오늘의 후보] m.stock.naver.com 종목 목록(테마 종목·거래 상위·상승률 등, 응답 모양이 같음)의 종목 시세 (금액 단위: 원)
+ */
+export interface MobileStockQuote {
+  stock_code: string;
+  stock_name: string;
+  market: "KOSPI" | "KOSDAQ";
+  close: number;
+  change_pct: number;
+  volume: number;
+  trading_value: number;
+  market_cap: number;
+  trade_stopped: boolean;
+  /** 시세 날짜 (KST YYYY-MM-DD) */
+  trade_date: string;
+  /** 보통주가 아닌 이름(ETF·스팩 등)이면 false */
+  plain: boolean;
+}
+
+interface RawThemeStock {
+  itemCode?: unknown;
+  stockName?: unknown;
+  stockEndType?: unknown;
+  closePriceRaw?: unknown;
+  closePrice?: unknown;
+  fluctuationsRatio?: unknown;
+  compareToPreviousPrice?: { name?: string; code?: string };
+  accumulatedTradingVolumeRaw?: unknown;
+  accumulatedTradingValueRaw?: unknown;
+  marketValueRaw?: unknown;
+  tradeStopType?: { name?: unknown };
+  stockExchangeType?: { code?: unknown };
+  localTradedAt?: unknown;
+}
+
+/** 종목 목록 JSON → 종목 시세 (ETF 등 stock 이 아닌 것·형식이 이상한 종목은 뺌) */
+export function parseMobileStockQuotes(json: unknown): MobileStockQuote[] {
+  const stocks = (json as { stocks?: RawThemeStock[] } | null)?.stocks;
+  if (!Array.isArray(stocks)) throw new MarketDataError("네이버 금융 종목 목록 형식이 바뀌었어요.");
+  const out: MobileStockQuote[] = [];
+  for (const s of stocks) {
+    if (s?.stockEndType && s.stockEndType !== "stock") continue;
+    const code = normalizeStockCode(String(s?.itemCode ?? ""));
+    const name = String(s?.stockName ?? "").trim();
+    const ex = String(s?.stockExchangeType?.code ?? "");
+    const market = ex === "KS" ? "KOSPI" : ex === "KQ" ? "KOSDAQ" : null;
+    if (!STOCK_CODE_RE.test(code) || !name || !market) continue;
+    const close = parseNum(s.closePriceRaw ?? s.closePrice);
+    const change_pct = signedRatio(s.fluctuationsRatio, s.compareToPreviousPrice);
+    if (!(close > 0) || !Number.isFinite(change_pct)) continue;
+    const num = (v: unknown) => {
+      const n = parseNum(v);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+    out.push({
+      stock_code: code,
+      stock_name: name,
+      market,
+      close,
+      change_pct,
+      volume: num(s.accumulatedTradingVolumeRaw),
+      trading_value: num(s.accumulatedTradingValueRaw),
+      market_cap: num(s.marketValueRaw),
+      trade_stopped: String(s.tradeStopType?.name ?? "TRADING") !== "TRADING",
+      trade_date: toIsoDate(s.localTradedAt),
+      plain: isPlainStock(name),
+    });
+  }
+  return out;
+}
+
+/** [오늘의 후보] 코스피·코스닥 거래 상위·상승률 상위 각 100종목 시세 (요청 4회, 일부 실패는 건너뜀) — 테마 밖 종목 보충용 */
+export async function fetchTopListQuotes(): Promise<{ quotes: MobileStockQuote[]; failed: number }> {
+  const jobs = MARKETS.flatMap(({ market }) => (["quantTop", "up"] as const).map((kind) => ({ kind, market })));
+  const settled = await Promise.allSettled(jobs.map((j) => fetchMobileJson(j.kind, j.market, "종목")));
+  const quotes: MobileStockQuote[] = [];
+  let failed = 0;
+  for (const r of settled) {
+    if (r.status === "fulfilled") {
+      try {
+        quotes.push(...parseMobileStockQuotes(r.value));
+      } catch {
+        failed++;
+      }
+    } else failed++;
+  }
+  return { quotes, failed };
+}
+
 /** 거래량 상위 (예전 finance.naver.com sise_quant 는 stock.naver.com 으로 넘어가 모바일 목록을 씀) */
 function fetchQuantList(market: ListMarket): Promise<MarketSnapshotItem[]> {
   return fetchMobileList("quantTop", market, "거래 상위");

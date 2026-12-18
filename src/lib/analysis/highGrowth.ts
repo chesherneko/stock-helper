@@ -115,3 +115,36 @@ export function evaluateGrowth(opProfits: { year: number; amount: number }[]): G
 export function defaultBaseYear(kstYear: number, kstMonth: number): number {
   return kstMonth >= 4 ? kstYear - 1 : kstYear - 2;
 }
+
+export interface LatestFundamental {
+  fs_div: FsDivCode;
+  /** 오래된 해 → 최근 해 (있는 해만) */
+  op_profits: { year: number; amount: number }[];
+  /** 최근 1년 영업이익 증가율 (%). 두 해 모두 흑자일 때만 */
+  op_growth_pct: number | null;
+  /** 기준 연도 영업이익 ≤ 0 */
+  loss_latest: boolean;
+}
+
+/**
+ * [오늘의 후보] 고성장 판정과 같은 응답으로 전 종목 "최근 연도 실적" 한 줄 (stock_fundamentals).
+ * 4개년이 다 없어도 기준 연도만 있으면 만듭니다. 연결(CFS) 우선, 없으면 개별(OFS).
+ */
+export function latestFundamental(
+  latest: Partial<Record<FsDivCode, Map<number, number>>> | undefined,
+  previous: Partial<Record<FsDivCode, Map<number, number>>> | undefined,
+  baseYear: number,
+): LatestFundamental | null {
+  const fs: FsDivCode | null = latest?.CFS?.has(baseYear) ? "CFS" : latest?.OFS?.has(baseYear) ? "OFS" : null;
+  if (!fs) return null;
+  const merged = new Map<number, number>(latest?.[fs] ?? []);
+  for (const [y, v] of previous?.[fs] ?? []) if (!merged.has(y)) merged.set(y, v);
+  const op_profits = [...merged.entries()]
+    .filter(([y]) => y <= baseYear && y >= baseYear - 3)
+    .sort((a, b) => a[0] - b[0])
+    .map(([year, amount]) => ({ year, amount }));
+  const cur = merged.get(baseYear)!;
+  const prev = merged.get(baseYear - 1);
+  const op_growth_pct = prev !== undefined && prev > 0 && cur > 0 ? round2(((cur - prev) / prev) * 100) : null;
+  return { fs_div: fs, op_profits, op_growth_pct, loss_latest: cur <= 0 };
+}
