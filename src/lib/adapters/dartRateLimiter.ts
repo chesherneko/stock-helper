@@ -241,3 +241,50 @@ export async function dartLimitedDocument(
     throw new UpstreamError("dart", "error", `Open DART 원문을 받지 못했어요 (status ${status || "?"}).`);
   });
 }
+
+/** fetchSplittingOnError 옵션 */
+export interface SplitFetchOptions {
+  /** 이보다 작은 묶음은 더 쪼개지 않고 건너뜀 */
+  minSize: number;
+  /** 건너뛴 코드가 이 수를 넘으면 마지막 오류로 실패 (DART 자체가 멈춘 경우 오래 끌지 않게) */
+  maxSkipped: number;
+  /** 묶음을 반으로 쪼개기 직전 알림 (로그용) */
+  onSplit?: (codes: string[], err: UpstreamError) => void;
+  /** 끝내 못 받은 작은 묶음을 건너뛸 때 알림 (로그용) */
+  onSkip?: (codes: string[], err: UpstreamError) => void;
+}
+
+/**
+ * 여러 회사를 한 번에 묻는 DART API(fnlttMultiAcnt 등)용.
+ * 묶음이 다시 시도해도 일시 오류(빈 응답·점검 HTML 등)로 실패하면 반으로 쪼개서 다시 묻고,
+ * minSize 이하 묶음까지 실패하면 그 묶음만 건너뜁니다.
+ * 요청 제한(DartCircuitOpenError)·인증키 오류처럼 다시 해도 안 되는 오류는 그대로 던집니다.
+ * fetchChunk 의 두 번째 인자는 쪼갠 깊이(처음 묶음 0) — 깊을수록 재시도를 줄이는 데 씁니다.
+ */
+export async function fetchSplittingOnError<T>(
+  codes: string[],
+  fetchChunk: (codes: string[], depth: number) => Promise<T[]>,
+  opts: SplitFetchOptions,
+): Promise<{ rows: T[]; skipped: string[] }> {
+  const rows: T[] = [];
+  const skipped: string[] = [];
+  const visit = async (part: string[], depth: number): Promise<void> => {
+    try {
+      rows.push(...(await fetchChunk(part, depth)));
+    } catch (err) {
+      if (!(err instanceof UpstreamError) || !err.retryable || err instanceof DartCircuitOpenError) throw err;
+      if (part.length <= opts.minSize) {
+        skipped.push(...part);
+        opts.onSkip?.(part, err);
+        if (skipped.length > opts.maxSkipped) throw err;
+        return;
+      }
+      opts.onSplit?.(part, err);
+      const mid = Math.ceil(part.length / 2);
+      await visit(part.slice(0, mid), depth + 1);
+      await visit(part.slice(mid), depth + 1);
+    }
+  };
+  await visit(codes, 0);
+  return { rows, skipped };
+}
