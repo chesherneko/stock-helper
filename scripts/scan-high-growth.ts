@@ -9,7 +9,8 @@
  *  - stock_master 코스피·코스닥 종목(corp_code 있는 것)을 100개씩 묶어 fnlttMultiAcnt.json 호출
  *  - 묶음 × 2개 연도(기준연도, 기준연도-1) ≈ 54회를 동시성 1(순차) + 호출 사이 400ms 로 (약 30~40초)
  *  - status 020 · HTTP 429/403 이 오면 즉시 멈추고 DB 는 건드리지 않음 (지난번 결과 유지)
- *  - 점검 안내 HTML·잘린 응답·5xx·시간 초과 같은 일시 오류는 묶음마다 최대 3번 다시 시도
+ *  - 점검 안내 HTML·빈 응답·5xx·시간 초과 같은 일시 오류는 묶음마다 최대 3번 다시 시도,
+ *    그래도 안 되면 묶음을 반씩 쪼개 다시 묻고 끝내 안 되는 작은 묶음만 건너뜀 (전체 5% 넘으면 멈춤)
  *
  * 판정 (100% 코드, src/lib/analysis/highGrowth.ts)
  *  1) 연결(CFS) 우선, 없으면 개별(OFS) — 두 보고서는 같은 구분만 섞음
@@ -52,7 +53,7 @@ interface StockRow {
 }
 
 async function main() {
-  const { DartRateLimiter, DartCircuitOpenError, dartLimitedJson } = await import("../src/lib/adapters/dartRateLimiter");
+  const { DartRateLimiter, DartCircuitOpenError, dartLimitedJson, fetchSplittingOnError } = await import("../src/lib/adapters/dartRateLimiter");
   const { opProfitsByCorp, buildOpSeries, evaluateGrowth, defaultBaseYear, latestFundamental } = await import("../src/lib/analysis/highGrowth");
   const { fetchNaverMarketCaps } = await import("../src/lib/adapters/marketData");
   type MultiAcntRow = import("../src/lib/analysis/highGrowth").MultiAcntRow;
@@ -98,24 +99,47 @@ async function main() {
 
   // 2) DART 다중회사 주요계정 (동시성 1, 400ms)
   const limiter = new DartRateLimiter({ concurrency: 1, minIntervalMs: 400 });
+  // 다시 시도해도 안 되는 묶음은 반으로 쪼개 다시 묻고(최소 13개), 그래도 안 되는 작은 묶음만 건너뜀.
+  // 건너뛴 종목이 전체의 5%를 넘으면 DART 자체 문제로 보고 멈춤 (DB 는 그대로).
+  const maxSkipped = Math.floor(corpCodes.length * 0.05);
   const fetchYear = async (year: number): Promise<MultiAcntRow[]> => {
     const rows: MultiAcntRow[] = [];
+    const skipped: string[] = [];
     for (const [i, chunk] of chunks.entries()) {
-      const json = await dartLimitedJson(limiter, dartKey, "fnlttMultiAcnt.json", {
-        corp_code: chunk.join(","),
-        bsns_year: String(year),
-        reprt_code: "11011",
-      }, {
-        // 점검·과부하로 가끔 엉뚱한 응답이 오면 10초 → 30초 → 60초 뒤 다시 (요청 제한 신호는 재시도 없이 멈춤)
-        retries: 3,
-        onRetry: (n, err) => {
-          const why = err.cause instanceof Error ? err.cause.message : err.message;
-          warn(`${year}년 ${i + 1}/${chunks.length} 묶음 — ${why} → ${n}번째 다시 시도`);
+      const label = `${year}년 ${i + 1}/${chunks.length} 묶음`;
+      const got = await fetchSplittingOnError<MultiAcntRow>(
+        chunk,
+        async (codes, depth) => {
+          const json = await dartLimitedJson(limiter, dartKey, "fnlttMultiAcnt.json", {
+            corp_code: codes.join(","),
+            bsns_year: String(year),
+            reprt_code: "11011",
+          }, {
+            // 점검·과부하로 가끔 엉뚱한 응답이 오면 10초 → 30초 → 60초 뒤 다시 (쪼갠 묶음은 10초 뒤 1번만)
+            // 요청 제한 신호는 재시도 없이 멈춤
+            retries: depth === 0 ? 3 : 1,
+            onRetry: (n, err) => {
+              const why = err.cause instanceof Error ? err.cause.message : err.message;
+              warn(`${label}${depth ? `(${codes.length}개로 쪼갠 묶음)` : ""} — ${why} → ${n}번째 다시 시도`);
+            },
+          });
+          return (json.list ?? []) as MultiAcntRow[];
         },
-      });
-      rows.push(...((json.list ?? []) as MultiAcntRow[]));
+        {
+          minSize: 13,
+          maxSkipped: maxSkipped - skipped.length,
+          onSplit: (codes) => warn(`${label} — ${codes.length}개 묶음을 반으로 나눠 다시 물어봐요.`),
+          onSkip: (codes) => {
+            const names = codes.map((c) => byCorp.get(c)?.stock_name ?? c).join(", ");
+            warn(`${label} — ${codes.length}개 종목은 이번에 건너뛰어요: ${names}`);
+          },
+        },
+      );
+      rows.push(...got.rows);
+      skipped.push(...got.skipped);
       if ((i + 1) % 10 === 0) console.log(`  · ${year}년 ${i + 1}/${chunks.length} 묶음`);
     }
+    if (skipped.length) warn(`${year}년 — DART 가 끝내 답하지 않은 ${skipped.length}개 종목은 빼고 판정했어요.`);
     return rows;
   };
 

@@ -13,7 +13,8 @@ import {
 } from "@/lib/analysis/dartRadarRules";
 import { buildOpSeries, defaultBaseYear, evaluateGrowth, opProfitsByCorp } from "@/lib/analysis/highGrowth";
 import { buildStockMatcher, clusterKeywordNews } from "@/lib/analysis/keywordNews";
-import { DartCircuitOpenError, DartRateLimiter, dartLimitedJson } from "@/lib/adapters/dartRateLimiter";
+import { DartCircuitOpenError, DartRateLimiter, dartLimitedJson, fetchSplittingOnError } from "@/lib/adapters/dartRateLimiter";
+import { UpstreamError } from "@/lib/adapters/upstream";
 
 /** DART XML 표 흉내: [["이름", "값", ...], ...] → <TABLE> */
 function table(rows: string[][]): string {
@@ -303,6 +304,68 @@ describe("DART JSON 응답 처리·다시 시도", () => {
     const lim = new DartRateLimiter({ concurrency: 1, minIntervalMs: 250 });
     await expect(dartLimitedJson(lim, "k", "x.json", {}, { retries: 3, delayMs: () => 1 })).rejects.toThrow("010");
     expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("여러 회사 묶음이 계속 실패하면 쪼개서 다시 묻기", () => {
+  const flaky = () => new UpstreamError("dart", "error", "Open DART 응답을 읽지 못했어요.", { retryable: true });
+  const codes = Array.from({ length: 100 }, (_, i) => String(i).padStart(8, "0"));
+
+  it("문제 종목이 든 쪽만 계속 쪼개고, 끝내 안 되는 작은 묶음만 건너뛴다", async () => {
+    const bad = codes[37];
+    const asked: number[] = [];
+    const { rows, skipped } = await fetchSplittingOnError(
+      codes,
+      async (part) => {
+        asked.push(part.length);
+        if (part.includes(bad)) throw flaky();
+        return part;
+      },
+      { minSize: 13, maxSkipped: 50 },
+    );
+    expect(skipped).toContain(bad);
+    expect(skipped.length).toBeLessThanOrEqual(13);
+    expect(rows.length + skipped.length).toBe(100);
+    expect(new Set([...rows, ...skipped]).size).toBe(100);
+    expect(asked[0]).toBe(100);
+  });
+  it("한 번 엉뚱한 응답이 와도 쪼갠 묶음이 성공하면 하나도 빠지지 않는다", async () => {
+    let first = true;
+    const { rows, skipped } = await fetchSplittingOnError(
+      codes,
+      async (part, depth) => {
+        if (first) {
+          first = false;
+          expect(depth).toBe(0);
+          throw flaky();
+        }
+        expect(depth).toBe(1);
+        return part;
+      },
+      { minSize: 13, maxSkipped: 5 },
+    );
+    expect(rows).toHaveLength(100);
+    expect(skipped).toHaveLength(0);
+  });
+  it("건너뛸 종목이 한도를 넘으면(DART 자체가 멈춤) 원래 오류로 실패한다", async () => {
+    let calls = 0;
+    await expect(
+      fetchSplittingOnError(codes, async () => {
+        calls++;
+        throw flaky();
+      }, { minSize: 13, maxSkipped: 5 }),
+    ).rejects.toThrow("Open DART 응답을 읽지 못했어요.");
+    expect(calls).toBeLessThan(10);
+  });
+  it("요청 제한 신호는 쪼개지 않고 바로 멈춘다", async () => {
+    let calls = 0;
+    await expect(
+      fetchSplittingOnError(codes, async () => {
+        calls++;
+        throw new DartCircuitOpenError("status 020");
+      }, { minSize: 13, maxSkipped: 50 }),
+    ).rejects.toBeInstanceOf(DartCircuitOpenError);
+    expect(calls).toBe(1);
   });
 });
 
