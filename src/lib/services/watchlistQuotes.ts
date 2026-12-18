@@ -1,16 +1,16 @@
 import "server-only";
-import type { MarketItem, QuotesResponse, StockQuote } from "@/types";
+import type { QuotesResponse, StockQuote } from "@/types";
+import type { UniverseQuote } from "@/lib/analysis/screenerRules";
 import { RepoError } from "@/lib/repo/errors";
 import { WATCHLIST_MAX } from "@/lib/repo/watchlist";
 import { STOCK_CODE_RE, normalizeStockCode } from "@/lib/stockCode";
 import { MarketDataError, fetchNaverQuote } from "@/lib/adapters/marketData";
-import { readMarketSnapshot } from "./marketSnapshot";
+import { readLatestQuotes } from "@/lib/repo/screener";
 
 /**
  * [Phase 5] 관심종목·상세 헤더 현재가.
- *  1) heatmap_cache(전체 시장 스냅샷, 테이블 이름은 예전 그대로) 최신 값에서 먼저 찾음 → 외부 요청 0회
- *  2) 스냅샷에 없는 종목만 네이버 모바일 개별 시세로 보충 (최대 15개, 동시에 5건, 10초 타임아웃)
- *  3) 보충 결과는 서버 메모리에 90초 보관. 일부 실패하면 그 종목만 null
+ *  1) 네이버 모바일 개별 시세 (최대 15개, 동시에 5건, 10초 타임아웃), 서버 메모리에 90초 보관
+ *  2) 받지 못한 종목은 마지막 장 마감 시세(stock_daily_quotes, 외부 요청 0회)로 대신하고, 그것도 없으면 null
  */
 export const QUOTE_TTL_MS = 90 * 1000;
 const CONCURRENCY = 5;
@@ -56,10 +56,10 @@ async function settleLimited<T, R>(items: T[], limit: number, run: (item: T) => 
   return out;
 }
 
-function fromSnapshot(item: MarketItem, asOf: string): StockQuote {
+function fromDailyClose(item: UniverseQuote, asOf: string): StockQuote {
   return {
     stock_code: item.stock_code,
-    price: item.price,
+    price: item.close,
     change_pct: item.change_pct,
     trading_value: item.trading_value,
     source: "snapshot",
@@ -90,29 +90,20 @@ export async function getQuotes(codes: string[]): Promise<QuotesResponse> {
   const notices: string[] = [];
   if (codes.length === 0) return { quotes, notices, updated_at: new Date().toISOString() };
 
-  // 1) 시장 스냅샷 (만료된 것도 읽어 두고, 신선할 때만 바로 사용)
-  const { byCode: snapByCode, updatedAt: snapAt, fresh: snapFresh } = await readMarketSnapshot();
-
-  const missing: string[] = [];
-  for (const c of codes) {
-    const item = snapByCode.get(c);
-    if (item && snapFresh) quotes[c] = fromSnapshot(item, snapAt);
-    else missing.push(c);
-  }
-
-  // 2) 나머지만 네이버 개별 시세로 보충
-  const settled = await settleLimited(missing, CONCURRENCY, fetchOne);
+  const settled = await settleLimited(codes, CONCURRENCY, fetchOne);
+  const failedCodes = codes.filter((_, i) => settled[i].status === "rejected");
+  const daily = failedCodes.length ? await readLatestQuotes(failedCodes).catch(() => null) : null;
   let failed = 0;
   let firstError: unknown = null;
   settled.forEach((r, i) => {
-    const code = missing[i];
+    const code = codes[i];
     if (r.status === "fulfilled") {
       quotes[code] = r.value;
       return;
     }
-    // 개별 시세가 실패하면 오래된 스냅샷 값이라도 보여 줌
-    const old = snapByCode.get(code);
-    if (old) quotes[code] = fromSnapshot(old, snapAt);
+    // 개별 시세가 실패하면 마지막 장 마감 값이라도 보여 줌
+    const old = daily?.byCode.get(code);
+    if (old && daily?.tradeDate) quotes[code] = fromDailyClose(old, `${daily.tradeDate}T06:30:00.000Z`);
     else failed++;
     firstError ??= r.reason;
   });

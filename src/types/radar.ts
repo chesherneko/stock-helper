@@ -86,9 +86,6 @@ export interface RadarDartResponse {
 
 /** 키워드 뉴스 그룹 (SPEC_RADAR 1.2) */
 export const NEWS_KEYWORDS = [
-  "LEE_JM",
-  "TRUMP",
-  "JENSEN_HUANG",
   "GLOBAL_DEAL",
   "EXCLUSIVE",
   "DATA_CENTER",
@@ -99,9 +96,6 @@ export const NEWS_KEYWORDS = [
 export type NewsKeyword = (typeof NEWS_KEYWORDS)[number];
 
 export const NEWS_KEYWORD_LABEL: Record<NewsKeyword, string> = {
-  LEE_JM: "이재명",
-  TRUMP: "트럼프",
-  JENSEN_HUANG: "젠슨황",
   GLOBAL_DEAL: "애플·아마존·빅파마",
   EXCLUSIVE: "단독",
   DATA_CENTER: "데이터센터",

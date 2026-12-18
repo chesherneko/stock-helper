@@ -222,7 +222,7 @@ describe("키워드 뉴스 종목 태깅", () => {
   it("키워드가 제목에 없거나 시황·광고 기사는 빼고, 같은 기사는 묶는다", () => {
     const n = (title: string, h: number) => ({ title, press: `P${h}`, published_at: `2026-11-30T0${h}:00:00Z`, url: `https://x/${h}` });
     const c = clusterKeywordNews([
-      { keyword: "TRUMP", items: [n("트럼프 반도체 관세 발표…삼성전자 영향", 3), n("트럼프 반도체 관세 발표, 삼성전자 영향은", 2), n("[마감시황] 코스피 상승 마감", 4), n("관세 협상 타결", 1)] },
+      { keyword: "GLOBAL_DEAL", items: [n("애플, 삼성전자와 반도체 공급계약 체결", 3), n("애플, 삼성전자와 반도체 공급계약…영향은", 2), n("[마감시황] 코스피 상승 마감", 4), n("반도체 협상 타결", 1)] },
     ]);
     expect(c).toHaveLength(1);
     expect(c[0].size).toBe(2);

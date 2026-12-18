@@ -6,7 +6,6 @@ export * from "./chart";
 export * from "./market";
 export * from "./overview";
 export * from "./radar";
-export * from "./surge";
 export * from "./releaseNotes";
 export * from "./themes";
 export * from "./screener";

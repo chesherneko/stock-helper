@@ -7,11 +7,9 @@ import type {
   ChartPreset,
   ChartRange,
   FinancialResponse,
-  MarketScope,
   ThemeRankDay,
   ThemeRankResponse,
   HighGrowthResponse,
-  MarketSnapshotResponse,
   InvestorFlowResponse,
   NewsReadResponse,
   NewsSummaryResponse,
@@ -23,8 +21,6 @@ import type {
   SearchResponse,
   StockIssueResponse,
   StockOverviewResponse,
-  SurgeReasonsResponse,
-  SurgeResponse,
   WatchlistPatchBody,
   WatchlistResponse,
 } from "@/types";
@@ -112,8 +108,6 @@ export const api = {
       `/api/stocks/${encodeURIComponent(code)}/financials${force ? "?force=true" : ""}`,
       { signal, pinHash: force ? storedPin() : undefined },
     ),
-  getMarketSnapshot: (market: MarketScope, force = false, signal?: AbortSignal) =>
-    request<MarketSnapshotResponse>(`/api/market?market=${market}${force ? "&force=true" : ""}`, { signal }),
   getChart: (code: string, preset: ChartPreset, range: ChartRange, signal?: AbortSignal) =>
     request<ChartAnalysisResponse>(
       `/api/stocks/${encodeURIComponent(code)}/chart?preset=${preset}&range=${range}`,
@@ -132,14 +126,6 @@ export const api = {
   getRadarNews: (force = false, signal?: AbortSignal) =>
     request<RadarNewsResponse>(`/api/radar/news${force ? "?force=true" : ""}`, { signal }),
   getRadarGrowth: (signal?: AbortSignal) => request<HighGrowthResponse>("/api/radar/growth", { signal }),
-  /** [급등 장대양봉] codes: 함께 확인할 관심종목 */
-  getSurge: (codes: string[], signal?: AbortSignal) =>
-    request<SurgeResponse>(`/api/surge?codes=${codes.map(encodeURIComponent).join(",")}`, { signal }),
-  getSurgeReasons: (codes: string[], signal?: AbortSignal) =>
-    request<SurgeReasonsResponse>(`/api/surge/reasons?codes=${codes.map(encodeURIComponent).join(",")}`, {
-      signal,
-      pinHash: storedPin(),
-    }),
   /** [테마 순위] today: 실시간(2분 캐시) · prev: 저장된 지난 거래일 마감 */
   getThemeRank: (day: ThemeRankDay, force = false, signal?: AbortSignal) =>
     request<ThemeRankResponse>(`/api/themes/rank?day=${day}${force ? "&force=true" : ""}`, { signal }),

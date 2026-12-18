@@ -4,7 +4,7 @@ import { getSupabaseServer } from "@/lib/supabase/server";
 import { memDb } from "./memoryStore";
 
 /**
- * 캐시 저장소 (Supabase stock_issue_cache / financial_cache / heatmap_cache ↔ 인메모리 폴백).
+ * 캐시 저장소 (Supabase stock_issue_cache / financial_cache ↔ 인메모리 폴백).
  * 캐시 읽기·쓰기 실패는 화면을 막지 않도록 경고만 남기고 넘어갑니다.
  */
 
@@ -14,16 +14,11 @@ export interface CacheHit<T> {
   updated_at: string;
 }
 
-type Table = "stock_issue_cache" | "financial_cache" | "heatmap_cache";
+type Table = "stock_issue_cache" | "financial_cache";
 
 function memMap(table: Table) {
   const db = memDb();
-  return table === "stock_issue_cache" ? db.issueCache : table === "financial_cache" ? db.financialCache : db.heatmapCache;
-}
-
-/** 테이블별 기본키 열 (heatmap_cache 만 cache_key) */
-function keyColumn(table: Table): "stock_code" | "cache_key" {
-  return table === "heatmap_cache" ? "cache_key" : "stock_code";
+  return table === "stock_issue_cache" ? db.issueCache : db.financialCache;
 }
 
 /**
@@ -42,7 +37,7 @@ export async function readCache<T>(
     if (!row || (!allowExpired && row.expires_at <= nowIso)) return null;
     return row as CacheHit<T>;
   }
-  let query = sb.from(table).select("payload, expires_at, updated_at").eq(keyColumn(table), stockCode);
+  let query = sb.from(table).select("payload, expires_at, updated_at").eq("stock_code", stockCode);
   if (!allowExpired) query = query.gt("expires_at", nowIso);
   const { data, error } = await timed("db_cache_read", async () => query.maybeSingle());
   if (error) {
@@ -70,9 +65,8 @@ export async function writeCache(
     memMap(table).set(stockCode, row);
     return row;
   }
-  const key = keyColumn(table);
   const { error } = await timed("db_cache_write", async () =>
-    sb.from(table).upsert({ [key]: stockCode, ...extra, ...row }, { onConflict: key }),
+    sb.from(table).upsert({ stock_code: stockCode, ...extra, ...row }, { onConflict: "stock_code" }),
   );
   if (error) console.warn(`[${table}] 캐시 저장 실패`, error.message);
   return row;

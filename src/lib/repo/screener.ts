@@ -146,6 +146,42 @@ export async function readDailyQuotes(tradeDate: string): Promise<UniverseQuote[
   }));
 }
 
+/**
+ * 가장 최근 저장일의 마감 시세 중 codes 만 (관심종목 시세 받침·동종업계 시가총액 보충, 외부 요청 0회).
+ * 표가 없거나 비었으면 빈 맵.
+ */
+export async function readLatestQuotes(codes: string[]): Promise<{ byCode: Map<string, UniverseQuote>; tradeDate: string | null }> {
+  const empty = { byCode: new Map<string, UniverseQuote>(), tradeDate: null };
+  if (codes.length === 0) return empty;
+  const sb = getSupabaseServer();
+  if (!sb) {
+    const dates = [...mem().quotes.keys()].sort();
+    const last = dates.at(-1);
+    if (!last) return empty;
+    const day = mem().quotes.get(last)!;
+    return { byCode: new Map(codes.flatMap((c) => (day.has(c) ? [[c, day.get(c)!] as const] : []))), tradeDate: last };
+  }
+  const latest = await sb.from("stock_daily_quotes").select("trade_date").order("trade_date", { ascending: false }).limit(1);
+  const tradeDate = (latest.data?.[0] as { trade_date?: string } | undefined)?.trade_date;
+  if (latest.error || !tradeDate) return empty;
+  const { data, error } = await sb
+    .from("stock_daily_quotes")
+    .select("stock_code, stock_name, market, close, change_pct, volume, trading_value, market_cap, trade_stopped")
+    .eq("trade_date", tradeDate)
+    .in("stock_code", codes);
+  if (error) return empty;
+  const rows = (data ?? []) as UniverseQuote[];
+  return {
+    byCode: new Map(
+      rows.map((r) => [
+        r.stock_code,
+        { ...r, close: Number(r.close), change_pct: Number(r.change_pct), volume: Number(r.volume), trading_value: Number(r.trading_value), market_cap: Number(r.market_cap) },
+      ]),
+    ),
+    tradeDate,
+  };
+}
+
 // ─────────────────────────────────────────────────────────────
 // 테마 일별 성적·단계
 // ─────────────────────────────────────────────────────────────

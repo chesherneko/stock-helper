@@ -1,5 +1,5 @@
 import "server-only";
-import type { InvestorDay, MarketSnapshotItem, OhlcvBar } from "@/types";
+import type { InvestorDay, Market, OhlcvBar } from "@/types";
 import { STOCK_CODE_RE, normalizeStockCode } from "@/lib/stockCode";
 import { kstYmd } from "@/lib/time/kst";
 
@@ -99,10 +99,21 @@ export function isPlainStock(name: string): boolean {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 시장 스냅샷: 네이버 금융 시장 목록 (최대 4회)
+// 네이버 금융 순위 목록 (시가총액·상승률·거래 상위)
 // ─────────────────────────────────────────────────────────────
 
-type ListMarket = MarketSnapshotItem["market"];
+type ListMarket = Exclude<Market, "UNKNOWN">;
+
+/** 순위 목록에서 받은 종목 1개 (금액 단위: 원) */
+export interface RankListItem {
+  stock_code: string;
+  stock_name: string;
+  market: ListMarket;
+  price: number;
+  change_pct: number;
+  trading_value: number;
+  market_cap: number;
+}
 
 interface NaverMobileStock {
   itemCode?: string;
@@ -130,11 +141,11 @@ export function signedRatio(raw: unknown, direction?: { name?: string; code?: st
   return v;
 }
 
-/** m.stock.naver.com 시가총액 상위 목록 JSON → 스냅샷 */
-export function parseNaverMarketValue(json: unknown, market: ListMarket): MarketSnapshotItem[] {
+/** m.stock.naver.com 순위 목록 JSON → 종목 목록 (시가총액·상승률 목록 공용) */
+export function parseNaverMarketValue(json: unknown, market: ListMarket): RankListItem[] {
   const stocks = (json as { stocks?: NaverMobileStock[] } | null)?.stocks;
   if (!Array.isArray(stocks)) throw new MarketDataError("네이버 금융 시가총액 목록 형식이 바뀌었어요.");
-  const out: MarketSnapshotItem[] = [];
+  const out: RankListItem[] = [];
   for (const s of stocks) {
     const code = normalizeStockCode(String(s.itemCode ?? ""));
     const name = String(s.stockName ?? "").trim();
@@ -143,7 +154,7 @@ export function parseNaverMarketValue(json: unknown, market: ListMarket): Market
     if (!isPlainStock(name)) continue;
     const tvHangeul = parseHangeulKrw(s.accumulatedTradingValueKrwHangeul);
     const capHangeul = parseHangeulKrw(s.marketValueHangeul);
-    const item: MarketSnapshotItem = {
+    const item: RankListItem = {
       stock_code: code,
       stock_name: name,
       market,
@@ -152,12 +163,12 @@ export function parseNaverMarketValue(json: unknown, market: ListMarket): Market
       trading_value: Number.isFinite(tvHangeul) ? tvHangeul : parseNum(s.accumulatedTradingValue) * 1e6,
       market_cap: Number.isFinite(capHangeul) ? capHangeul : parseNum(s.marketValue) * 1e8,
     };
-    if (isValidSnapshot(item)) out.push(item);
+    if (isValidListItem(item)) out.push(item);
   }
   return out;
 }
 
-function isValidSnapshot(i: MarketSnapshotItem): boolean {
+function isValidListItem(i: RankListItem): boolean {
   return (
     Number.isFinite(i.price) &&
     i.price > 0 &&
@@ -191,10 +202,6 @@ async function fetchMobileJson(kind: MobileListKind, market: ListMarket, label: 
   }
 }
 
-async function fetchMobileList(kind: MobileListKind, market: ListMarket, label: string): Promise<MarketSnapshotItem[]> {
-  return parseNaverMarketValue(await fetchMobileJson(kind, market, label), market);
-}
-
 /** 순위 목록 JSON 에서 가장 늦은 시세 날짜 (KST YYYY-MM-DD, 없으면 "") */
 export function latestTradeDate(json: unknown): string {
   const stocks = (json as { stocks?: NaverMobileStock[] } | null)?.stocks;
@@ -215,9 +222,9 @@ export function latestTradeDate(json: unknown): string {
 export async function fetchRisingAtLeast(
   minPct: number,
   maxPages = 5,
-): Promise<{ items: MarketSnapshotItem[]; trade_date: string; notices: string[] }> {
+): Promise<{ items: RankListItem[]; trade_date: string; notices: string[] }> {
   const perMarket = async (market: ListMarket) => {
-    const items: MarketSnapshotItem[] = [];
+    const items: RankListItem[] = [];
     let date = "";
     for (let page = 1; page <= maxPages; page++) {
       const json = await fetchMobileJson("up", market, "상승률", page);
@@ -232,7 +239,7 @@ export async function fetchRisingAtLeast(
     return { items: items.filter((i) => i.change_pct >= minPct), date };
   };
   const settled = await Promise.allSettled(MARKETS.map(({ market }) => perMarket(market)));
-  const items: MarketSnapshotItem[] = [];
+  const items: RankListItem[] = [];
   const failed: string[] = [];
   let trade_date = "";
   let firstError: unknown = null;
@@ -250,26 +257,6 @@ export async function fetchRisingAtLeast(
   }
   const notices = failed.length ? [`${failed.join("·")} 상승률 순위를 받지 못해 빼고 셌어요.`] : [];
   return { items, trade_date, notices };
-}
-
-function fetchMarketValueList(market: ListMarket): Promise<MarketSnapshotItem[]> {
-  return fetchMobileList("marketValue", market, "시가총액");
-}
-
-/**
- * [급등 장대양봉] 코스피·코스닥 상승률 상위 각 100종목 (요청 2회).
- * 네이버 순위는 "가장 최근 거래일" 기준이라, 장 시작 전·휴장일에는 전 거래일 순위가 됩니다.
- */
-export async function fetchRiseList(): Promise<{ items: MarketSnapshotItem[]; notices: string[] }> {
-  const settled = await Promise.allSettled(MARKETS.map(({ market }) => fetchMobileList("up", market, "상승률")));
-  const items: MarketSnapshotItem[] = [];
-  const failed: string[] = [];
-  settled.forEach((r, i) => {
-    if (r.status === "fulfilled") items.push(...r.value);
-    else failed.push(MARKETS[i].market === "KOSPI" ? "코스피" : "코스닥");
-  });
-  const notices = failed.length ? [`${failed.join("·")} 상승률 순위를 받지 못했어요.`] : [];
-  return { items, notices };
 }
 
 /**
@@ -359,53 +346,6 @@ export async function fetchTopListQuotes(): Promise<{ quotes: MobileStockQuote[]
     } else failed++;
   }
   return { quotes, failed };
-}
-
-/** 거래량 상위 (예전 finance.naver.com sise_quant 는 stock.naver.com 으로 넘어가 모바일 목록을 씀) */
-function fetchQuantList(market: ListMarket): Promise<MarketSnapshotItem[]> {
-  return fetchMobileList("quantTop", market, "거래 상위");
-}
-
-export interface SnapshotResult {
-  items: MarketSnapshotItem[];
-  notices: string[];
-  /** 이번 수집에 쓴 외부 요청 수 (로그·검증용) */
-  requests: number;
-}
-
-/**
- * 코스피·코스닥 시가총액 상위 + 거래 상위 목록을 한 번에(병렬 4회) 받아 중복 제거.
- * 일부 목록만 실패하면 나머지로 진행하고 안내 문구를 붙입니다. 전부 실패하면 MarketDataError.
- */
-export async function fetchMarketSnapshot(): Promise<SnapshotResult> {
-  const jobs = MARKETS.flatMap(({ market }) => [
-    { label: `${market === "KOSPI" ? "코스피" : "코스닥"} 시가총액 상위`, run: () => fetchMarketValueList(market) },
-    { label: `${market === "KOSPI" ? "코스피" : "코스닥"} 거래 상위`, run: () => fetchQuantList(market) },
-  ]);
-  const settled = await Promise.allSettled(jobs.map((j) => j.run()));
-
-  const byCode = new Map<string, MarketSnapshotItem>();
-  const failed: string[] = [];
-  let firstError: unknown = null;
-  settled.forEach((r, i) => {
-    if (r.status === "rejected") {
-      failed.push(jobs[i].label);
-      firstError ??= r.reason;
-      return;
-    }
-    for (const item of r.value) {
-      const prev = byCode.get(item.stock_code);
-      // 같은 종목이 두 목록에 있으면 거래대금이 더 큰(더 최근) 값을 사용
-      if (!prev || item.trading_value > prev.trading_value) byCode.set(item.stock_code, item);
-    }
-  });
-
-  if (byCode.size === 0) {
-    const reason = firstError instanceof MarketDataError ? firstError.message : "시세 목록이 비어 있어요.";
-    throw new MarketDataError(`시장 시세를 받아오지 못했어요. ${reason}`, { cause: firstError });
-  }
-  const notices = failed.length ? [`${failed.join(", ")} 목록을 받지 못해 나머지 목록으로만 그렸어요.`] : [];
-  return { items: [...byCode.values()], notices, requests: jobs.length };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -526,7 +466,7 @@ export interface DailyBarsResult {
 
 /**
  * 일봉 (오름차순). market 이 코스닥이면 Yahoo 폴백 때 .KQ 를 먼저 시도.
- * historyDays: 달력 기준 기간 (급등 장대양봉 판정처럼 최근 한두 달만 필요하면 짧게)
+ * historyDays: 달력 기준 기간 (감별기 차트 점수처럼 최근 몇 달만 필요하면 짧게)
  */
 export async function fetchDailyBars(code: string, market: string, historyDays = HISTORY_DAYS): Promise<DailyBarsResult> {
   let naverReason = "";
@@ -662,7 +602,7 @@ export function parseNaverMarketCap(json: unknown): number | null {
 
 /**
  * [3년 고성장주] 종목 여러 개의 시가총액 (원). 배치 스크립트용.
- * 1) 시장 스냅샷에서 쓰는 시가총액 순위 목록(코스피·코스닥)을 100개씩 넘기며 찾고
+ * 1) 시가총액 순위 목록(코스피·코스닥)을 100개씩 넘기며 찾고
  * 2) 목록에서 못 찾은 종목만 종목별 요약(integration)으로 채웁니다. 요청 사이 200ms.
  */
 export async function fetchNaverMarketCaps(
@@ -675,7 +615,7 @@ export async function fetchNaverMarketCaps(
   const pause = () => new Promise((r) => setTimeout(r, gapMs));
   for (const { market } of MARKETS) {
     for (let page = 1; page <= maxPages && caps.size < want.size; page++) {
-      let items: MarketSnapshotItem[] = [];
+      let items: RankListItem[] = [];
       try {
         const text = await getText(
           "네이버 금융",
